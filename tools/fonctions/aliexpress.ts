@@ -284,6 +284,9 @@ async function cjBuild(pid: string, cat: string, c: any) {
     if (c1) colorPrices[c1] = Math.min(colorPrices[c1] || Infinity, px);
     skus.push({ vid: v.vid, c: c1, s: s1, usd: Number(v.variantSellPrice) });
   }
+  // Prix dégressif : la livraison CJ → agent est payée une fois par commande, donc partagée entre les pièces.
+  const kg0 = cjKg(cheap, d), u0 = Number(cheap.variantSellPrice); const tiers: any[] = [];
+  for (const q of [3, 5, 10]) { const pq = cjPrice(u0, dom.usd / q, kg0, c); if (pq < (tiers.length ? tiers[tiers.length - 1].price : minP) - 50) tiers.push({ minQty: q, price: pq }); }
   const nameFr = (await trFr(String(d.productNameEn || ""))).replace(/\s+/g, " ").trim();
   const name = nameFr.length > 90 ? nameFr.slice(0, 87).replace(/\s+\S*$/, "") + "…" : nameFr;
   const plain = String(d.description || "").replace(/<img[^>]*>/gi, "").replace(/<\/(li|p|div|br)>|<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\n\s*\n+/g, "\n").trim().slice(0, 1200);
@@ -298,6 +301,7 @@ async function cjBuild(pid: string, cat: string, c: any) {
     description: name + "\n\n" + (descFr ? "📋 CARACTÉRISTIQUES\n" + descFr + "\n\n" : "") + (colors.length > 1 ? "🎨 Choix : " + colors.slice(0, 15).join(", ") + "\n" : "") + (sizes.length > 1 ? "📏 Taille : " + sizes.slice(0, 15).join(", ") + "\n\n" : "\n") + "✈️ IMPORTÉ DE CHINE PAR SOUNSOUNI\nPrix tout compris jusqu'à Bamako (achat et transport). Délai : " + delayTxt + ". Livraison à domicile ou en Point de Retrait.\n\n📍 Sounsouni — Bamako, Mali",
     sellerId: "sounsouni-officiel", shopName: "Sounsouni Officiel", sellerName: "Sounsouni Officiel", sellerType: "entreprise", sellerSector: "boutique", sellerPhone: "+22393010123",
     moderationStatus: "approved", moderationReason: null, reportedBy: [], reportReasons: [], reportCount: 0, isQuantifiable: true,
+    tieredPricing: tiers.length ? tiers : undefined,
     createdAt: now, updatedAt: now, postedBy: "cj", originCountry: "Chine", deliveryMaxDays: maxD, importDelay: delayTxt,
     express: { price: minE, delay: c.cnExpMinD + " à " + c.cnExpMaxD + " jours" }, source: "cj", cj: { pid, skus: skus.slice(0, 200), dom: dom.name, domUsd: dom.usd, syncedAt: now },
   };
