@@ -32,7 +32,8 @@ async function call(path: string | null, params: Record<string, string>) {
   const base = Object.keys(p).sort().map((k) => k + p[k]).join("");
   p.sign = await hmac((path || "") + base);
   const url = GW + (path ? "/rest" + path : "/sync");
-  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" }, body: new URLSearchParams(p).toString() });
+  // Interfaces « système » (/rest/auth/...) : en GET comme dans la documentation AliExpress ; les autres en POST.
+  const r = path ? await fetch(url + "?" + new URLSearchParams(p).toString()) : await fetch(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded;charset=utf-8" }, body: new URLSearchParams(p).toString() });
   return await r.json();
 }
 async function getTok() { const { data } = await db().from("api_secrets").select("api_key").eq("partner_id", "aliexpress_token").maybeSingle(); try { return data ? JSON.parse(data.api_key) : null; } catch { return null; } }
