@@ -72,8 +72,11 @@ function toSounsouni(id: string, d: any, cat: string, c: any) {
   const kg = Math.max(kgReal, kgVol);
   const skus = arr(d.ae_item_sku_info_dtos, "ae_item_sku_info_d_t_o").filter((x: any) => Number(x.sku_available_stock) > 0);
   if (!skus.length) return null;
+  // Règle Sounsouni : chaque article importé doit avoir sa vidéo.
+  const vid0 = arr((d.ae_multimedia_info_dto || {}).ae_video_dtos, "ae_video_d_t_o").find((v: any) => v && v.media_url && v.media_status !== "rejected");
+  if (!vid0 && !c.allowNoVideo) return null;
   const colors: string[] = [], sizes: string[] = [], colorPrices: Record<string, number> = {}, skuMap: any[] = [];
-  let minUsd = Infinity, stock = 0, dim1 = "", dim2 = "";
+  let minUsd = Infinity, stock = 0, dim1 = "", dim2 = "", bulkUsd = Infinity, bulkQty = 0;
   for (const k of skus) {
     const usd = Number(k.offer_sale_price || k.sku_price) || 0; if (!usd) continue;
     const props = arr(k.ae_sku_property_dtos, "ae_sku_property_d_t_o");
@@ -84,6 +87,8 @@ function toSounsouni(id: string, d: any, cat: string, c: any) {
     const xof = sellPrice(usd, kg, c);
     if (v1) colorPrices[v1] = Math.min(colorPrices[v1] || Infinity, xof);
     minUsd = Math.min(minUsd, usd); stock += Number(k.sku_available_stock) || 0;
+    const bq = Number(k.sku_bulk_order) || 0, bu = Number(k.offer_bulk_sale_price) || 0;
+    if (bq > 1 && bu > 0 && bu < usd) { bulkQty = Math.max(bulkQty, bq); bulkUsd = Math.min(bulkUsd, bu); }
     skuMap.push({ sku: k.sku_id, attr: k.sku_attr, c: v1, s: v2, usd });
   }
   if (!isFinite(minUsd)) return null;
@@ -95,14 +100,18 @@ function toSounsouni(id: string, d: any, cat: string, c: any) {
   const desc = title + "\n\n" + (props.length ? "📋 CARACTÉRISTIQUES\n" + props.map((p: any) => "- " + p.attr_name + " : " + p.attr_value).join("\n") + "\n\n" : "") +
     (colors.length > 1 ? "🎨 " + (dim1 || "Choix") + " : " + colors.slice(0, 15).join(", ") + "\n" : "") + (sizes.length > 1 ? "📏 " + (dim2 || "Taille") + " : " + sizes.slice(0, 15).join(", ") + "\n\n" : "\n") +
     "✈️ IMPORTÉ DE CHINE PAR SOUNSOUNI\nPrix tout compris jusqu'à Bamako (achat, transport et dédouanement). Délai : " + c.delay + ". Livraison à domicile ou en Point de Retrait.\n\n📍 Sounsouni — Bamako, Mali";
-  const vid = arr((d.ae_multimedia_info_dto || {}).ae_video_dtos, "ae_video_d_t_o")[0];
+  const vid = vid0;
+  // Prix de gros AliExpress (à partir de N pièces) → prix dégressif Sounsouni, transport compris.
+  const tiers: any[] = [];
+  if (bulkQty > 1 && isFinite(bulkUsd)) { const bp = sellPrice(bulkUsd, kg, c); if (bp < price) tiers.push({ minQty: bulkQty, price: bp }); }
   const now = Date.now();
   return {
     id: "ae_" + id, name, price, stock: Math.min(stock, 999), images: imgs, colors: colors.length > 1 ? colors.slice(0, 30) : [], sizes: sizes.length > 1 ? sizes.slice(0, 30) : [],
     colorPrices: colors.length > 1 ? colorPrices : undefined, category: cat, description: desc, country: "Mali",
     sellerId: "sounsouni-officiel", shopName: "Sounsouni Officiel", sellerName: "Sounsouni Officiel", sellerType: "entreprise", sellerSector: "boutique", sellerPhone: "+22393010123",
     moderationStatus: "approved", moderationReason: null, reportedBy: [], reportReasons: [], reportCount: 0, isQuantifiable: true,
-    createdAt: now, updatedAt: now, postedBy: "aliexpress", video: vid ? vid.media_url : undefined,
+    createdAt: now, updatedAt: now, postedBy: "aliexpress", video: vid ? vid.media_url : undefined, videoPoster: vid ? vid.poster_url : undefined,
+    originCountry: "Chine", tieredPricing: tiers.length ? tiers : undefined,
     source: "aliexpress", ae: { id, kg: Math.round(kg * 1000) / 1000, minUsd, skus: skuMap.slice(0, 200), store: (d.ae_store_info || {}).store_name || "", syncedAt: now }, importDelay: c.delay,
   };
 }
@@ -110,10 +119,10 @@ function toSounsouni(id: string, d: any, cat: string, c: any) {
 const BAN = /sexy|lingerie|r[ée]sille|corset|string|[ée]rotique|sex|alcool|vin |bi[èe]re|tabac|cigar|vape|chicha/i;
 async function searchIds(kw: string, n: number, must?: string, not?: string) {
   const at = await accessToken();
-  const r = await call(null, { method: "aliexpress.ds.text.search", access_token: at || "", keyWord: kw, local: "fr_FR", countryCode: "ML", currency: "USD", pageSize: String(Math.min(50, n * 3)), pageIndex: "1", sortBy: "orders,desc" });
+  const r = await call(null, { method: "aliexpress.ds.text.search", access_token: at || "", keyWord: kw, local: "fr_FR", countryCode: "ML", currency: "USD", pageSize: String(Math.min(50, n * 6)), pageIndex: "1", sortBy: "orders,desc" });
   const list = (((r.aliexpress_ds_text_search_response || {}).data || {}).products || {}).selection_search_product || [];
   const mre = must ? new RegExp(must, "i") : null, nre = not ? new RegExp(not, "i") : null;
-  return list.filter((x: any) => Number(x.score || 0) >= 4.5 && !BAN.test(x.title || "") && (!mre || mre.test(x.title || "")) && (!nre || !nre.test(x.title || ""))).map((x: any) => String(x.itemId)).slice(0, n * 2);
+  return list.filter((x: any) => Number(x.score || 0) >= 4.5 && !BAN.test(x.title || "") && (!mre || mre.test(x.title || "")) && (!nre || !nre.test(x.title || ""))).map((x: any) => String(x.itemId)).slice(0, n * 5);
 }
 async function importBatch(plan: { kw: string; cat: string; n: number; must?: string; not?: string }[]) {
   const c = await pricingCfg(), at = await accessToken(); if (!at) return { error: "not_linked" };

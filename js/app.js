@@ -752,6 +752,8 @@ function runBackgroundResync(opts) {
 // le relais automatiquement (voir l'écouteur « error » plus bas).
 var SNS_PHOTO_RE = /^(https:\/\/[^\/]+\/storage\/v1\/object\/public\/photo\/)([^?#]+)$/;
 function snsThumb(u) {
+  // Photos AliExpress : vignette légère servie par AliExpress lui-même.
+  if (/^https:\/\/(ae\d*\.alicdn\.com|ae-pic-[a-z0-9]+\.aliexpress-media\.com)\/kf\/[^?_]+\.(jpe?g|png|webp)$/i.test(u || "")) return u + "_350x350.jpg";
   var m = SNS_PHOTO_RE.exec(u || "");
   if (!m || m[2].indexOf("thumbs/") === 0 || m[2].indexOf("verification/") === 0 || !/\.(jpe?g|png|webp)$/i.test(m[2])) return u;
   return m[1] + "thumbs/" + m[2] + ".webp";
@@ -16973,6 +16975,10 @@ function seededShuffle(arr, seed) {
 }
 
 // Bandeau sur la fiche d'un article vendu dans un autre pays que celui du client.
+function snsOriginBadge(p) {
+  if (!p || !p.originCountry) return "";
+  return '<div style="margin:12px 0 0;padding:9px 12px;border-radius:12px;font-size:12.5px;line-height:1.45;background:linear-gradient(135deg,#fff6d6,#ffe9a8);border:1px solid #e3b743;color:#4a3500;"><b>' + snsCountryFlag(p.originCountry) + ' ' + esc("Importé de " + p.originCountry + " par Sounsouni") + '</b>' + (p.importDelay ? esc(" · livré à Bamako en " + p.importDelay) : "") + '</div>';
+}
 function snsForeignBanner(p) {
   if (!snsMarketSplit() || !p || p.sellerType === "international") return "";
   var pc = snsProductCountry(p), vc = snsViewerCountry();
@@ -17227,7 +17233,7 @@ function productCard(p, disableImageSwipe, compactBadgeLine, marketBadges) {
       // la carte pour la faire glisser (voir hydrateCarouselImages) — sans
       // ça, CHAQUE carte téléchargeait toutes ses photos (jusqu'à 8) dès
       // qu'elle apparaissait, même si personne ne les regardait.
-      for (var pci = 0; pci < p.images.length; pci++) {
+      for (var pci = 0; pci < Math.min(p.images.length, 4); pci++) {
         var slideSrcAttr = (pci === 0 || (window._hydratedCarousels && window._hydratedCarousels[p.id])) ? snsThumbSrc(p.images[pci]) : snsThumbSrc(p.images[pci]).replace(/^src=/, 'data-src=');
         html += '<div style="position:relative;width:100%;height:100%;flex-shrink:0;overflow:hidden;">';
         html += '<img loading="lazy" class="product-image-backdrop" ' + slideSrcAttr + ' alt="" aria-hidden="true" />';
@@ -17236,7 +17242,7 @@ function productCard(p, disableImageSwipe, compactBadgeLine, marketBadges) {
       }
       html += '</div>';
       html += '<div class="carousel-dots">';
-      for (var pdi = 0; pdi < p.images.length; pdi++) {
+      for (var pdi = 0; pdi < Math.min(p.images.length, 4); pdi++) {
         html += '<span class="' + (pdi === 0 ? 'active' : '') + '"></span>';
       }
       html += '</div>';
@@ -17247,7 +17253,9 @@ function productCard(p, disableImageSwipe, compactBadgeLine, marketBadges) {
   } else {
     html += '<span class="emoji-placeholder">' + p.emoji + '</span>';
   }
-  if (p.sellerType === "international" && p.country) {
+  if (p.originCountry) {
+    html += '<span class="origin-ribbon gold">' + snsCountryFlag(p.originCountry) + ' ' + esc(p.originCountry) + '</span>';
+  } else if (p.sellerType === "international" && p.country) {
     html += '<span class="origin-ribbon">' + esc(p.country) + '</span>';
   }
   if (p.video) {
@@ -19219,7 +19227,7 @@ function renderProductModal() {
   html += '</div>';
   html += '<p style="color:var(--text-secondary);font-size:14px;line-height:1.5;margin-top:10px;">' + esc(productDisplayDescription(p)) + '</p>';
   html += renderProductSectorDetails(p);
-  html += snsForeignBanner(p);
+  html += snsOriginBadge(p) + snsForeignBanner(p);
   html += '<div style="display:flex;justify-content:space-between;align-items:center;margin:16px 0;">';
   html += '<span style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;">';
   html += '<span style="font-size:22px;font-weight:800;color:var(--accent);">' + money(tieredPrice, p.country, state.profile ? state.profile.country : null) + '</span>';

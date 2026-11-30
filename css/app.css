@@ -5122,3 +5122,6 @@ body.dark-mode .cat-pill { color: #f3ead2; background: linear-gradient(180deg, #
 /* Réponse immédiate au toucher : pas d'attente du double-tap, retour visuel instantané */
 button, a, [data-action], .chip, .btn { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 button:active, .btn:active, .chip:active, [data-action]:active { filter: brightness(.9); }
+
+/* Bandeau doré « pays d'origine » (articles importés : Chine, Inde…) */
+.origin-ribbon.gold { background: linear-gradient(135deg, #b8860b, #f5d061 45%, #c9971c); color: #3b2a00; font-weight: 800; text-shadow: 0 1px 0 rgba(255,255,255,.35); box-shadow: 0 2px 6px rgba(0,0,0,.25); }
