@@ -11656,7 +11656,7 @@ var GUEST_ALLOWED_ACTIONS = {
   "download-lightbox-image": 1, "share-product": 1, "view-cart-from-product": 1, "view-seller-shop": 1,
   "close-shop-page": 1, "cart-qty": 1, "remove-cart-item": 1, "continue-shopping": 1,
   "toggle-filter-panel": 1, "close-filter-panel": 1, "apply-filter-panel": 1, "reset-market-filters": 1,
-  "set-category": 1, "set-market-sort": 1, "set-sector-filter": 1, "toggle-market-filter": 1,
+  "set-category": 1, "set-market-sort": 1, "set-market-delay": 1, "set-sector-filter": 1, "toggle-market-filter": 1,
   "clear-category-filter": 1, "clear-sector-filter": 1, "clear-shop-filter": 1, "open-new-arrivals-all": 1,
   "close-category-page": 1, "close-search-page": 1, "whatsapp-coming-soon": 1,
   "guest-open-auth": 1, "guest-close-auth-prompt": 1, "guest-open-install": 1, "guest-close-install": 1, "guest-install-download": 1, "guest-close-nudge": 1, "pick-initial-language": 1, "intro-next": 1, "intro-prev": 1, "intro-finish": 1, "guest-open-language": 1, "guest-close-language": 1, "guest-set-language": 1
@@ -11811,6 +11811,7 @@ function filteredProducts(skipValueFilters) {
     }
     if (!skipValueFilters) {
       if (f.inStockOnly && p.stock <= 0) continue;
+      if (f.maxDelay && snsDeliveryMaxDays(p) > Number(f.maxDelay)) continue;
       if (f.onSaleOnly && !(p.oldPrice && p.oldPrice > p.price)) continue;
       if (f.priceMin !== "" && f.priceMin != null && p.price < Number(f.priceMin)) continue;
       if (f.priceMax !== "" && f.priceMax != null && p.price > Number(f.priceMax)) continue;
@@ -12981,6 +12982,13 @@ function snsViewerHasProducts() {
 // Centre de la carte par pays (quand on n'a pas encore la position GPS du client).
 var SNS_COUNTRY_CENTER = { "Mali": [12.6392, -8.0029], "Sénégal": [14.7167, -17.4677], "Burkina Faso": [12.3714, -1.5197], "Côte d'Ivoire": [5.3600, -4.0083], "Niger": [13.5116, 2.1254], "Guinée": [9.6412, -13.5784], "Togo": [6.1319, 1.2228], "Bénin": [6.3703, 2.3912], "Mauritanie": [18.0735, -15.9582], "Cameroun": [4.0511, 9.7679], "Gabon": [0.4162, 9.4673], "Congo-Brazzaville": [-4.2634, 15.2429], "Congo-Kinshasa": [-4.4419, 15.2663], "Gambie": [13.4549, -16.5790], "Nigeria": [6.5244, 3.3792], "Sierra Leone": [8.4657, -13.2317] };
 function snsCountryCenter() { var c = (state.checkoutForm && state.checkoutForm.city) ? countryForCity(state.checkoutForm.city) : snsViewerCountry(); return SNS_COUNTRY_CENTER[c] || SNS_COUNTRY_CENTER["Mali"]; }
+// Délai maximum de livraison d'un article (jours) : importé = délai annoncé, sinon 1 à 3 jours.
+function snsDeliveryMaxDays(p) {
+  if (!p) return 3;
+  if (p.deliveryMaxDays) return Number(p.deliveryMaxDays) || 30;
+  if (p.originCountry) { var m = String(p.importDelay || "").match(/(\d+)\D*$/); return m ? Number(m[1]) : 30; }
+  return 3;
+}
 function snsCountryFlag(c) { var r = COUNTRY_CODES.find(function (x) { return x.country === c; }); return r ? r.label.split(" ")[0] : "🌍"; }
 
 // ===== Chargement à la demande de la partie « pro » (js/app-pro.js) =====
@@ -17177,6 +17185,12 @@ function renderFilterPanel() {
   html += '</div>';
   html += '<label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12.5px;cursor:pointer;"><input type="checkbox" data-action="toggle-market-filter" data-value="inStockOnly" ' + (f.inStockOnly ? 'checked' : '') + ' /> ' + t("filter_in_stock_only") + '</label>';
   html += '<label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12.5px;cursor:pointer;"><input type="checkbox" data-action="toggle-market-filter" data-value="onSaleOnly" ' + (f.onSaleOnly ? 'checked' : '') + ' /> ' + t("filter_on_sale_only") + '</label>';
+  // Délai de livraison : articles du pays (1 à 3 jours) ou importés (délai annoncé).
+  var dly = [["", "Tous"], ["3", "Rapide (1 à 3 jours)"], ["15", "Moins de 15 jours"], ["30", "Moins de 30 jours"]];
+  html += '<label class="field-label" style="margin-top:12px;"><i class="fa-solid fa-truck-fast"></i> Délai de livraison</label>';
+  html += '<div style="display:flex;flex-wrap:wrap;gap:6px;">';
+  dly.forEach(function (d) { html += '<button class="chip ' + (String(f.maxDelay || "") === d[0] ? 'active' : '') + '" style="padding:6px 12px;font-size:11.5px;" data-action="set-market-delay" data-value="' + d[0] + '">' + d[1] + '</button>'; });
+  html += '</div>';
   html += '<button class="link-btn" style="margin-top:12px;" data-action="reset-market-filters">' + t("filter_reset") + '</button>';
   html += '<button class="btn-primary" style="margin-top:14px;" data-action="apply-filter-panel">' + t("filter_see_results") + '</button>';
   html += '</div></div>';
@@ -23210,7 +23224,8 @@ root.addEventListener("click", function(e) {
     case "close-new-arrivals-all": state.showNewArrivalsModal = false; render(); break;
     case "set-market-sort": state.marketFilters.sortBy = value; save(); render(); break;
     case "toggle-market-filter": state.marketFilters[value] = !state.marketFilters[value]; save(); render(); break;
-    case "reset-market-filters": state.marketFilters = { sortBy: "boost", priceMin: "", priceMax: "", inStockOnly: false, onSaleOnly: false, nearbyOnly: false }; save(); render(); break;
+    case "reset-market-filters": state.marketFilters = { sortBy: "boost", priceMin: "", priceMax: "", inStockOnly: false, onSaleOnly: false, nearbyOnly: false, maxDelay: "" }; save(); render(); break;
+    case "set-market-delay": state.marketFilters.maxDelay = value || ""; save(); render(); break;
     case "capture-buyer-gps-market":
       showToast(t("toast_locating"));
       getUserLocation().then(function(loc) {

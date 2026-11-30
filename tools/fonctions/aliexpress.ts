@@ -55,24 +55,36 @@ const page = (_t: string, msg: string, ok: boolean) => new Response(null, { stat
 
 // ===== Import automatique d'articles (catalogue Sounsouni Officiel) =====
 // Réglages modifiables dans app_data/settings « aliexpress_pricing ».
-const DEF_PRICING = { usdToXof: 615, perKg: 10000, minKg: 0.2, margin: 0.20, delay: "15 à 25 jours" };
+// Livraison : AliExpress livre directement à Bamako (prix et délai réels donnés par l'API).
+// Prix = (article + livraison AliExpress) × taux × (1 + marge) + % sur la livraison + frais fixes Sounsouni.
+const DEF_PRICING = { usdToXof: 615, margin: 0.20, shipPct: 0, fixedFee: 0, maxShipF: 15000, maxDays: 30, extraDays: 2, allowNoVideo: true };
 async function pricingCfg() {
   const { data } = await db().from("app_data").select("data").eq("collection", "settings").eq("id", "aliexpress_pricing").maybeSingle();
   return { ...DEF_PRICING, ...((data && data.data) || {}) };
 }
-function sellPrice(usd: number, kg: number, c: any) {
-  const raw = (usd * c.usdToXof + Math.max(kg, c.minKg) * c.perKg) * (1 + c.margin);
+function sellPrice(usd: number, ship: any, c: any) {
+  const shipF = (Number(ship && ship.feeUsd) || 0) * c.usdToXof;
+  const raw = (usd * c.usdToXof + shipF) * (1 + c.margin) + shipF * (Number(c.shipPct) || 0) + (Number(c.fixedFee) || 0);
   return Math.ceil(raw / 100) * 100;
 }
+// Livraison la moins chère vers le Mali pour un article (une seule question à AliExpress).
+async function freightML(id: string, sku: string, at: string) {
+  const r = await call(null, { method: "aliexpress.ds.freight.query", access_token: at, queryDeliveryReq: JSON.stringify({ quantity: 1, shipToCountry: "ML", productId: id, language: "fr_FR", currency: "USD", locale: "fr_FR", selectedSkuId: sku }) });
+  const res = r && r.aliexpress_ds_freight_query_response && r.aliexpress_ds_freight_query_response.result;
+  const opts = arr((res || {}).delivery_options, "delivery_option_d_t_o");
+  if (!opts.length) return null;
+  const o = opts.slice().sort((a: any, b: any) => (Number(a.shipping_fee_cent) || 0) - (Number(b.shipping_fee_cent) || 0))[0];
+  return { feeUsd: Number(o.shipping_fee_cent) || 0, code: o.code, minD: Number(o.min_delivery_days) || 0, maxD: Number(o.max_delivery_days) || 0 };
+}
 const arr = (x: any, k: string) => (x && x[k]) ? (Array.isArray(x[k]) ? x[k] : [x[k]]) : [];
-function toSounsouni(id: string, d: any, cat: string, c: any) {
+function toSounsouni(id: string, d: any, cat: string, c: any, ship: any) {
   const base = d.ae_item_base_info_dto || {}, pk = d.package_info_dto || {};
   const kgReal = Number(pk.gross_weight) || 0.3;
   const kgVol = (Number(pk.package_length) || 0) * (Number(pk.package_width) || 0) * (Number(pk.package_height) || 0) / 6000;
   const kg = Math.max(kgReal, kgVol);
   const skus = arr(d.ae_item_sku_info_dtos, "ae_item_sku_info_d_t_o").filter((x: any) => Number(x.sku_available_stock) > 0);
   if (!skus.length) return null;
-  // Règle Sounsouni : chaque article importé doit avoir sa vidéo.
+  // Vidéo : gardée quand elle existe (plus obligatoire).
   const vid0 = arr((d.ae_multimedia_info_dto || {}).ae_video_dtos, "ae_video_d_t_o").find((v: any) => v && v.media_url && v.media_status !== "rejected");
   if (!vid0 && !c.allowNoVideo) return null;
   const colors: string[] = [], sizes: string[] = [], colorPrices: Record<string, number> = {}, skuMap: any[] = [];
@@ -84,7 +96,7 @@ function toSounsouni(id: string, d: any, cat: string, c: any) {
     const v2 = props[1] ? String(props[1].property_value_definition_name || props[1].sku_property_value) : "";
     if (props[0]) dim1 = props[0].sku_property_name || dim1; if (props[1]) dim2 = props[1].sku_property_name || dim2;
     if (v1 && !colors.includes(v1)) colors.push(v1); if (v2 && !sizes.includes(v2)) sizes.push(v2);
-    const xof = sellPrice(usd, kg, c);
+    const xof = sellPrice(usd, ship, c);
     if (v1) colorPrices[v1] = Math.min(colorPrices[v1] || Infinity, xof);
     minUsd = Math.min(minUsd, usd); stock += Number(k.sku_available_stock) || 0;
     const bq = Number(k.sku_bulk_order) || 0, bu = Number(k.offer_bulk_sale_price) || 0;
@@ -92,18 +104,19 @@ function toSounsouni(id: string, d: any, cat: string, c: any) {
     skuMap.push({ sku: k.sku_id, attr: k.sku_attr, c: v1, s: v2, usd });
   }
   if (!isFinite(minUsd)) return null;
-  const price = sellPrice(minUsd, kg, c);
+  const price = sellPrice(minUsd, ship, c);
+  const delayTxt = (ship.minD + c.extraDays) + " à " + (ship.maxD + c.extraDays) + " jours";
   const imgs = String((d.ae_multimedia_info_dto || {}).image_urls || "").split(";").filter(Boolean).slice(0, 8);
   const props = arr(d.ae_item_properties, "ae_item_property").filter((p: any) => p.attr_name && p.attr_value && !/chimique|NONE/i.test(p.attr_name + p.attr_value) && String(p.attr_value).trim() !== "/").slice(0, 12);
   const title = String(base.subject || "").replace(/\s+/g, " ").trim();
   const name = title.length > 90 ? title.slice(0, 87).replace(/\s+\S*$/, "") + "…" : title;
   const desc = title + "\n\n" + (props.length ? "📋 CARACTÉRISTIQUES\n" + props.map((p: any) => "- " + p.attr_name + " : " + p.attr_value).join("\n") + "\n\n" : "") +
     (colors.length > 1 ? "🎨 " + (dim1 || "Choix") + " : " + colors.slice(0, 15).join(", ") + "\n" : "") + (sizes.length > 1 ? "📏 " + (dim2 || "Taille") + " : " + sizes.slice(0, 15).join(", ") + "\n\n" : "\n") +
-    "✈️ IMPORTÉ DE CHINE PAR SOUNSOUNI\nPrix tout compris jusqu'à Bamako (achat, transport et dédouanement). Délai : " + c.delay + ". Livraison à domicile ou en Point de Retrait.\n\n📍 Sounsouni — Bamako, Mali";
+    "✈️ IMPORTÉ DE CHINE PAR SOUNSOUNI\nPrix tout compris jusqu'à Bamako (achat et transport). Délai : " + delayTxt + ". Livraison à domicile ou en Point de Retrait.\n\n📍 Sounsouni — Bamako, Mali";
   const vid = vid0;
   // Prix de gros AliExpress (à partir de N pièces) → prix dégressif Sounsouni, transport compris.
   const tiers: any[] = [];
-  if (bulkQty > 1 && isFinite(bulkUsd)) { const bp = sellPrice(bulkUsd, kg, c); if (bp < price) tiers.push({ minQty: bulkQty, price: bp }); }
+  if (bulkQty > 1 && isFinite(bulkUsd)) { const bp = sellPrice(bulkUsd, ship, c); if (bp < price) tiers.push({ minQty: bulkQty, price: bp }); }
   const now = Date.now();
   return {
     id: "ae_" + id, name, price, stock: Math.min(stock, 999), images: imgs, colors: colors.length > 1 ? colors.slice(0, 30) : [], sizes: sizes.length > 1 ? sizes.slice(0, 30) : [],
@@ -111,8 +124,8 @@ function toSounsouni(id: string, d: any, cat: string, c: any) {
     sellerId: "sounsouni-officiel", shopName: "Sounsouni Officiel", sellerName: "Sounsouni Officiel", sellerType: "entreprise", sellerSector: "boutique", sellerPhone: "+22393010123",
     moderationStatus: "approved", moderationReason: null, reportedBy: [], reportReasons: [], reportCount: 0, isQuantifiable: true,
     createdAt: now, updatedAt: now, postedBy: "aliexpress", video: vid ? vid.media_url : undefined, videoPoster: vid ? vid.poster_url : undefined,
-    originCountry: "Chine", tieredPricing: tiers.length ? tiers : undefined,
-    source: "aliexpress", ae: { id, kg: Math.round(kg * 1000) / 1000, minUsd, skus: skuMap.slice(0, 200), store: (d.ae_store_info || {}).store_name || "", syncedAt: now }, importDelay: c.delay,
+    originCountry: "Chine", deliveryMaxDays: ship.maxD + c.extraDays, tieredPricing: tiers.length ? tiers : undefined,
+    source: "aliexpress", ae: { id, kg: Math.round(kg * 1000) / 1000, minUsd, skus: skuMap.slice(0, 200), store: (d.ae_store_info || {}).store_name || "", syncedAt: now }, importDelay: delayTxt, ae2: { ship: ship.code, shipUsd: ship.feeUsd },
   };
 }
 // Mots interdits (public malien, règles Sounsouni) et filtre « le titre doit contenir… » par rayon.
@@ -124,24 +137,31 @@ async function searchIds(kw: string, n: number, must?: string, not?: string) {
   const mre = must ? new RegExp(must, "i") : null, nre = not ? new RegExp(not, "i") : null;
   return list.filter((x: any) => Number(x.score || 0) >= 4.5 && !BAN.test(x.title || "") && (!mre || mre.test(x.title || "")) && (!nre || !nre.test(x.title || ""))).map((x: any) => String(x.itemId)).slice(0, n * 5);
 }
-async function importBatch(plan: { kw: string; cat: string; n: number; must?: string; not?: string }[]) {
+async function importBatch(plan: { kw: string; cat: string; n: number; must?: string; not?: string; ids?: string[] }[]) {
   const c = await pricingCfg(), at = await accessToken(); if (!at) return { error: "not_linked" };
   const out: any[] = [], errors: any[] = [];
   for (const pl of plan) {
-    const ids = await searchIds(pl.kw, pl.n, pl.must, pl.not); let got = 0;
+    const ids = (pl as any).ids ? (pl as any).ids.map(String) : await searchIds(pl.kw, pl.n, pl.must, pl.not); let got = 0;
     for (const id of ids) {
       if (got >= pl.n) break;
       try {
-        const r = await call(null, { method: "aliexpress.ds.product.get", access_token: at, product_id: id, ship_to_country: "CN", target_currency: "USD", target_language: "FR" });
+        const r = await call(null, { method: "aliexpress.ds.product.get", access_token: at, product_id: id, ship_to_country: "ML", target_currency: "USD", target_language: "FR" });
         const d = r && r.aliexpress_ds_product_get_response && r.aliexpress_ds_product_get_response.result;
-        const p = d && toSounsouni(id, d, pl.cat, c); if (!p) continue;
+        await new Promise((ok) => setTimeout(ok, 600)); // AliExpress limite le nombre de questions par seconde
+        if (!d) continue;
+        const sk = arr(d.ae_item_sku_info_dtos, "ae_item_sku_info_d_t_o").filter((x: any) => Number(x.sku_available_stock) > 0).sort((a: any, b: any) => Number(a.offer_sale_price || a.sku_price) - Number(b.offer_sale_price || b.sku_price))[0];
+        if (!sk) continue;
+        const ship = await freightML(id, String(sk.sku_id), at);
+        if (!ship) { errors.push(id + " : pas de livraison vers le Mali"); continue; }
+        if (ship.feeUsd * c.usdToXof > c.maxShipF || ship.maxD + c.extraDays > c.maxDays) { errors.push(id + " : livraison trop chère ou trop lente"); continue; }
+        const p = toSounsouni(id, d, pl.cat, c, ship); if (!p) continue;
         const { error } = await db().from("app_data").upsert({ collection: "products", id: p.id, data: JSON.parse(JSON.stringify(p)), updated_at: new Date().toISOString() }, { onConflict: "collection,id" });
         if (error) { errors.push(String(error.message)); continue; }
         out.push({ id: p.id, name: p.name, price: p.price, cat: pl.cat }); got++;
       } catch (e) { errors.push(String(e)); }
     }
   }
-  return { imported: out.length, items: out, errors: errors.slice(0, 5) };
+  return { imported: out.length, items: out, errors: errors.slice(0, 20) };
 }
 function productId(v: string) { const m = String(v || "").match(/(\d{8,})/); return m ? m[1] : ""; }
 Deno.serve(async (req) => {
