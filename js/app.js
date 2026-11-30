@@ -1669,6 +1669,7 @@ var snsLastTap = null;
   function reduced() { try { return window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } }
   document.addEventListener("pointerdown", function(e) {
     snsLastTap = { x: e.clientX, y: e.clientY, at: Date.now() };
+    return; // Effet « goutte d'eau » suspendu (demande d'Issa : il ralentissait le toucher).
     if (e.button && e.button !== 0) return;
     var el = e.target && e.target.closest ? e.target.closest(SEL) : null;
     if (!el || el.classList.contains("modal-overlay") || el.disabled || reduced()) return;
@@ -16259,9 +16260,16 @@ function renderRecommendationsCircles(items) {
     var p = list[i];
     var kind = i >= 4 ? 'rb-small' : (i === 0 ? 'rb-big' : (i === 3 ? 'rb-wide' : 'rb-small'));
     if (n === 2 && i === 1) kind = 'rb-big';
-    var img = (p.images && p.images.length)
-      ? '<img loading="lazy" ' + snsThumbSrc(p.images[0]) + ' alt="" style="object-position:' + imagePositionCss(p.imagePositions, 0) + ';" />'
-      : '<span class="rb-emoji">' + (p.emoji || '🛍️') + '</span>';
+    var img = '<span class="rb-emoji">' + (p.emoji || '🛍️') + '</span>';
+    if (p.images && p.images.length) {
+      // Diaporama : la 1re photo tout de suite, les suivantes chargées seulement quand la section est à l'écran.
+      img = '<div class="rb-slides" data-n="' + Math.min(p.images.length, 5) + '">';
+      for (var si = 0; si < Math.min(p.images.length, 5); si++) {
+        var sAttr = snsThumbSrc(p.images[si]);
+        img += '<img class="rb-slide' + (si === 0 ? ' on' : '') + '" ' + (si === 0 ? 'loading="lazy" ' + sAttr : sAttr.replace(/^src=/, 'data-src=')) + ' alt="" style="object-position:' + imagePositionCss(p.imagePositions, si) + ';" />';
+      }
+      img += '<span class="rb-shine"></span></div>';
+    }
     var price = money(p.price, p.country, state.profile ? state.profile.country : null);
     html += '<div class="reco-circle-item rb-item ' + kind + '" data-action="open-product" data-value="' + p.id + '">';
     if (kind === 'rb-wide') {
@@ -20804,6 +20812,41 @@ root.addEventListener("touchstart", function(e) {
 // défiler le reste du marché — c'est justement ce travail en arrière-plan
 // qui pouvait donner une sensation de "tirage" pendant le défilement. Un
 // seul observateur, réutilisé et réappliqué après chaque rendu.
+// ---------- « Recommandé pour vous » : photos qui défilent ----------
+// Coup de cœur toutes les 2,5 s, les autres toutes les 5 s, avec un éclat
+// lumineux à chaque changement. Seulement quand la section est à l'écran.
+// Le doigt peut faire défiler à la main : le défilement auto s'arrête alors.
+(function () {
+  var t0 = Date.now();
+  function show(box, idx) {
+    var imgs = box.querySelectorAll(".rb-slide"); if (imgs.length < 2) return;
+    idx = (idx + imgs.length) % imgs.length;
+    var im = imgs[idx]; if (im.dataset.src && !im.getAttribute("src")) { im.src = im.dataset.src; im.removeAttribute("data-src"); }
+    imgs.forEach(function (x, k) { x.classList.toggle("on", k === idx); });
+    box.dataset.i = idx;
+    box.classList.remove("flash"); void box.offsetWidth; box.classList.add("flash");
+  }
+  setInterval(function () {
+    var grid = document.querySelector(".reco-circles-grid.in-view"); if (!grid || document.hidden) return;
+    var tick = Math.floor((Date.now() - t0) / 500);
+    grid.querySelectorAll(".rb-slides").forEach(function (box) {
+      if (box.dataset.manual) return;
+      var big = !!box.closest(".rb-big"), every = big ? 5 : 10; // en demi-secondes
+      if (tick % every === 0) show(box, (Number(box.dataset.i) || 0) + 1);
+    });
+  }, 500);
+  // Défilement au doigt
+  var st = null;
+  document.addEventListener("touchstart", function (e) { var b = e.target.closest && e.target.closest(".rb-slides"); if (!b) return; st = { b: b, x: e.touches[0].clientX, y: e.touches[0].clientY, moved: false }; }, { passive: true });
+  document.addEventListener("touchmove", function (e) { if (!st) return; var dx = e.touches[0].clientX - st.x, dy = e.touches[0].clientY - st.y; if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy)) st.moved = dx; }, { passive: true });
+  document.addEventListener("touchend", function () {
+    if (!st) return; var s0 = st; st = null; if (!s0.moved) return;
+    s0.b.dataset.manual = "1"; show(s0.b, (Number(s0.b.dataset.i) || 0) + (s0.moved < 0 ? 1 : -1));
+    window._rbSwipedAt = Date.now();
+  }, { passive: true });
+  // Un glissement ne doit pas ouvrir l'article
+  document.addEventListener("click", function (e) { if (window._rbSwipedAt && Date.now() - window._rbSwipedAt < 400 && e.target.closest && e.target.closest(".rb-slides")) { e.stopPropagation(); e.preventDefault(); } }, true);
+})();
 var visibilityAnimObserver = null;
 function observeVisibilityAnimations() {
   if (!('IntersectionObserver' in window)) return; // navigateur très ancien : tout reste actif comme avant, par sécurité
