@@ -68,9 +68,14 @@ Deno.serve(async (req) => {
       if (await getTok()) return page("Compte AliExpress relié", "Le compte AliExpress est déjà relié à Sounsouni.", true);
       return page("Échec de la liaison", "AliExpress a répondu : " + String((r && (r.message || r.error_msg || r.code)) || "erreur inconnue") + ". Réessayez depuis l'Admin.", false);
     }
-    const s = await verifySession(req);
-    if (!s || !(s.accountId === "admin_owner" || String(s.accountId).startsWith("national_admin_"))) return json({ success: false, error: "admin_only" }, 403);
+    // Accès : Admin connecté, ou clé d'exploitation serveur (tâches automatiques : import de nuit, tests).
+    const opsKey = req.headers.get("X-Ops-Key") || "";
+    let opsOk = false;
+    if (opsKey) { const { data } = await db().from("api_secrets").select("api_key").eq("partner_id", "aliexpress_ops_key").maybeSingle(); opsOk = !!data && data.api_key === opsKey; }
+    const s = opsOk ? { accountId: "ops" } : await verifySession(req);
+    if (!s || !(opsOk || s.accountId === "admin_owner" || String(s.accountId).startsWith("national_admin_"))) return json({ success: false, error: "admin_only" }, 403);
     const b = await req.json().catch(() => ({}));
+    if (b.op === "raw" && opsOk) { const at = await accessToken(); return json(await call(null, { ...b.params, access_token: at || "" })); }
     if (!KEY() || !SECRET()) return json({ success: false, error: "missing_keys" });
     if (b.op === "auth_url") return json({ success: true, url: GW + "/oauth/authorize?response_type=code&force_auth=true&redirect_uri=" + encodeURIComponent(CALLBACK) + "&client_id=" + KEY() });
     if (b.op === "status") { const t = await getTok(); return json({ success: true, keys: true, linked: !!t, account: t && t.account || "", expiresAt: t && t.expires_at || null }); }
