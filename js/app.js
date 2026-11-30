@@ -12994,6 +12994,49 @@ function snsDeliveryMaxDays(p) {
   if (p.originCountry) { var m = String(p.importDelay || "").match(/(\d+)\D*$/); return m ? Number(m[1]) : 30; }
   return 3;
 }
+
+// --- Suivi des commandes importées (AliExpress et futurs fournisseurs) ---
+// Lu dans la collection publique « importOrders » (id = id de la commande),
+// tenue à jour par le serveur. Chargé seulement pour les commandes concernées.
+var SNS_IMPORT_STEPS = [["placed", "Commandée en Chine"], ["shipped", "Expédiée depuis la Chine"], ["arrived", "Arrivée à Bamako"]];
+window._snsImp = window._snsImp || {};
+function snsOrderHasImport(o) { return !!(o && o.items || []).length && o.items.some(function(it) { return String(it.productId || "").indexOf("ae_") === 0; }); }
+function snsImportRec(o) {
+  if (!snsOrderHasImport(o)) return null;
+  var c = window._snsImp[o.id];
+  if (c === undefined && typeof sb !== "undefined" && sb) {
+    window._snsImp[o.id] = null;
+    sb.from("app_data").select("data").eq("collection", "importOrders").eq("id", o.id).maybeSingle().then(function(r) {
+      if (r && r.data && r.data.data) { window._snsImp[o.id] = r.data.data; try { render(); } catch (e) {} }
+    });
+  }
+  return c || null;
+}
+function snsImportTimeline(o, admin) {
+  if (!snsOrderHasImport(o)) return "";
+  var rec = snsImportRec(o), st = rec ? rec.state : "to_place";
+  var idx = st === "arrived" ? 2 : st === "shipped" ? 1 : st === "placed" ? 0 : -1;
+  var h = '<div style="margin:6px 0;padding:8px 10px;border-radius:10px;background:rgba(201,162,39,.12);font-size:12px;">';
+  h += '<div style="font-weight:800;margin-bottom:4px;">🇨🇳 Article importé</div><div style="display:flex;gap:6px;flex-wrap:wrap;">';
+  SNS_IMPORT_STEPS.forEach(function(s, i) { h += '<span style="padding:2px 8px;border-radius:999px;' + (i <= idx ? 'background:#1b5e20;color:#fff;' : 'background:rgba(0,0,0,.06);') + '">' + (i <= idx ? '✓ ' : '') + s[1] + '</span>'; });
+  h += '</div>';
+  if (idx < 0) h += '<div style="margin-top:4px;opacity:.75;">' + (o.paymentStatus === "paid" ? "Commande en cours de passage chez le fournisseur…" : "Sera commandée en Chine dès le paiement confirmé.") + '</div>';
+  var so = rec && (rec.supplierOrders || []).filter(function(x) { return x.trackingNo; })[0];
+  if (so) h += '<div style="margin-top:4px;">Suivi : <b>' + esc(so.trackingNo) + '</b>' + (so.lastEvent ? ' · ' + esc(so.lastEvent) : '') + '</div>';
+  if (admin && rec) {
+    if (rec.state === "error") h += '<div style="margin-top:4px;color:var(--danger);">⚠️ ' + esc(rec.msg || "Erreur") + '</div><button class="btn-secondary" style="margin-top:6px;" data-action="imp-retry" data-value="' + esc(o.id) + '">Réessayer</button> ';
+    if (rec.state === "placed") h += '<a class="btn-secondary" style="margin-top:6px;display:inline-block;" href="' + esc(rec.payUrl || "https://www.aliexpress.com/p/order/index.html") + '" target="_blank" rel="noopener">💳 Payer sur AliExpress</a> ';
+    if (rec.state === "placed" || rec.state === "shipped") h += '<button class="btn-primary" style="margin-top:6px;" data-action="imp-arrived" data-value="' + esc(o.id) + '">📦 Arrivé à Bamako</button>';
+    (rec.supplierOrders || []).forEach(function(x) { if (x.id) h += '<div style="opacity:.7;margin-top:2px;">N° AliExpress : ' + esc(x.id) + (x.status ? ' · ' + esc(x.status) : '') + '</div>'; });
+  }
+  return h + '</div>';
+}
+async function snsImpOp(op, id) {
+  try {
+    var r = await fetch("https://oyavnyflqnvqiysgvefl.supabase.co/functions/v1/aliexpress-callback", { method: "POST", headers: { "Content-Type": "application/json", "X-Session-Token": state.sessionToken || "" }, body: JSON.stringify({ op: op, orderId: id }) });
+    var j = await r.json(); delete window._snsImp[id]; showToast(j.success ? "C'est fait" : (j.error || "Échec")); render();
+  } catch (e) { showToast("Échec réseau"); }
+}
 function snsCartHasImport() {
   try { return checkoutItems().some(function (it) { var pr = findProductById(it.productId || it.id); return !!((pr && pr.originCountry) || it.originCountry); }); } catch (e) { return false; }
 }
@@ -17920,6 +17963,7 @@ function renderOrders() {
     }
     html += '</div>';
     html += '</div>';
+    html += snsImportTimeline(o, false);
     for (var k = 0; k < o.items.length; k++) {
       var it = o.items[k];
       var boProd = null;
@@ -21300,6 +21344,8 @@ root.addEventListener("click", function(e) {
   
   if (SNS_PRO_ACTIONS[action]) snsRunProAction(e, btn, action, value, gdl, guestCartBefore, gNudgeShown, actionLabel);
   else switch (action) {
+    case "imp-arrived": { if (confirm("Confirmer : le colis est arrivé à Bamako ?")) snsImpOp("arrived", value); return; }
+    case "imp-retry": { snsImpOp("retry", value); return; }
     case "chat-seller": {
       var pChat = findProductById(value);
       if (pChat) {

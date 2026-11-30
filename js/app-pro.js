@@ -5175,6 +5175,7 @@ __lzPro.renderAdminOrderModal = function renderAdminOrderModal() {
   html += '<div class="modal-sheet">';
   html += '<button class="modal-close" data-action="close-admin-order"><i class="fa-solid fa-xmark"></i></button>';
   html += '<div class="section-title" style="margin-bottom:4px;">Commande #' + o.id.slice(-5).toUpperCase() + '</div>';
+  html += snsImportTimeline(o, true);
   if (o.intlShipping) html += '<div style="margin:6px 0 10px;padding:8px 10px;border-radius:10px;background:rgba(27,94,32,.1);font-size:12.5px;font-weight:700;">🌍 Livraison internationale : ' + snsCountryFlag(o.intlShipping.from) + ' ' + esc(o.intlShipping.from) + ' → ' + snsCountryFlag(o.intlShipping.to) + ' ' + esc(o.intlShipping.to) + ' · ' + money(o.intlShipping.fee) + (o.intlShipping.delay ? ' · ' + esc(o.intlShipping.delay) : '') + '</div>';
   html += '<div style="font-size:11.5px;color:var(--text-dim);margin-bottom:16px;">' + new Date(o.createdAt).toLocaleString("fr-FR") + '</div>';
   
@@ -8002,8 +8003,23 @@ __lzPro.renderAdminPays = function () {
   html += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"><button class="btn-secondary" style="flex:1 1 140px;" data-action="adm-pays-route-add"' + (cfg.active.length < 2 ? ' disabled' : '') + '><i class="fa-solid fa-plus"></i> Ajouter une route</button><button class="btn-primary" style="flex:1 1 140px;" data-action="adm-pays-save"><i class="fa-solid fa-save"></i> Enregistrer</button></div>';
   if (cfg.active.length < 2) html += '<div style="font-size:11.5px;color:var(--text-dim);margin-top:6px;">Ouvrez d\'abord un deuxième pays.</div>';
   html += '</div>';
+  // Réglages des prix des articles importés (valables pour tous les fournisseurs étrangers)
+  var P = window._snsImpPricing;
+  if (P === undefined) { window._snsImpPricing = null; admImpCall({ op: "pricing_get" }).then(function (j) { if (j && j.pricing) { window._snsImpPricing = j.pricing; render(); } }); }
+  html += '<div class="card-row" style="flex-direction:column;align-items:stretch;margin-top:12px;"><div style="font-weight:800;margin-bottom:4px;">🇨🇳 Prix des articles importés</div><div style="font-size:11.5px;color:var(--text-dim);margin-bottom:8px;">Prix affiché = (article + livraison fournisseur) × taux × (1 + marge) + part de livraison + frais fixes. Valable pour AliExpress et les futurs fournisseurs.</div>';
+  if (!P) html += '<div style="font-size:12px;">Chargement…</div>';
+  else {
+    [["usdToXof", "Taux (F pour 1 $)"], ["margin", "Marge (0,20 = 20 %)"], ["shipPct", "Part livraison en plus (0,10 = 10 %)"], ["fixedFee", "Frais fixes Sounsouni (F)"], ["maxShipF", "Livraison max acceptée (F)"], ["maxDays", "Délai max accepté (jours)"], ["extraDays", "Jours ajoutés au délai affiché"]].forEach(function (f) {
+      html += '<label style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;margin:3px 0;">' + f[1] + '<input type="number" step="any" data-imp-k="' + f[0] + '" value="' + esc(String(P[f[0]] == null ? "" : P[f[0]])) + '" style="width:110px;"></label>';
+    });
+    html += '<button class="btn-primary" style="margin-top:8px;" data-action="adm-pays-imp-save"><i class="fa-solid fa-save"></i> Enregistrer les prix</button><div style="font-size:11px;color:var(--text-dim);margin-top:4px;">Les articles existants sont recalculés chaque nuit.</div>';
+  }
+  html += '</div>';
   return html;
 };
+function admImpCall(body) {
+  return fetch("https://oyavnyflqnvqiysgvefl.supabase.co/functions/v1/aliexpress-callback", { method: "POST", headers: { "Content-Type": "application/json", "X-Session-Token": state.sessionToken || "" }, body: JSON.stringify(body) }).then(function (r) { return r.json(); }).catch(function () { return null; });
+}
 function admPaysReadRoutes(cfg) {
   document.querySelectorAll("[data-pays-route]").forEach(function (el) {
     var r = cfg.routes[Number(el.getAttribute("data-pays-route"))], k = el.getAttribute("data-k"); if (!r) return;
@@ -8012,6 +8028,7 @@ function admPaysReadRoutes(cfg) {
   return cfg;
 }
 function admPaysAction(e, btn, action, value) {
+  if (action === "adm-pays-imp-save") { var np = {}; document.querySelectorAll("[data-imp-k]").forEach(function (el) { if (el.value !== "") np[el.getAttribute("data-imp-k")] = Number(String(el.value).replace(",", ".")); }); admImpCall({ op: "pricing_set", pricing: np }).then(function (j) { if (j && j.pricing) { window._snsImpPricing = j.pricing; showToast("Prix enregistrés"); render(); } else showToast("Échec"); }); return; }
   var cfg = admPaysCfg();
   if (action === "adm-pays-scope") { state.adminCountryScope = value || null; render(); return; }
   if (action === "adm-pays-add") { var el = document.getElementById("adm-pays-new"); if (el && el.value && cfg.active.indexOf(el.value) === -1) { cfg.active.push(el.value); admPaysSave(admPaysReadRoutes(cfg), el.value + " ouvert"); } return; }

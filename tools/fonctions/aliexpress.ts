@@ -163,6 +163,134 @@ async function importBatch(plan: { kw: string; cat: string; n: number; must?: st
   }
   return { imported: out.length, items: out, errors: errors.slice(0, 20) };
 }
+
+// =====================================================================
+// HUB D'IMPORT GÉNÉRIQUE — commandes vers les fournisseurs étrangers
+// Chaque fournisseur (AliExpress aujourd'hui ; 1688, Alibaba, Inde… demain)
+// est un « provider » avec les mêmes fonctions : placeOrder, track, refresh.
+// Le reste (file d'attente, statuts, collection importOrders, tâche
+// automatique) est commun : un nouveau fournisseur = un nouveau provider.
+// État d'une commande importée : collection « importOrders », id = id de la
+// commande Sounsouni : { orderId, source, state, supplierOrders, tracking, events, msg }
+//   state : to_place → placed (à payer chez le fournisseur) → shipped → arrived | error
+// =====================================================================
+const SOUNSOUNI_ADDR = { contact_person: "SOUNSOUNI", full_name: "SOUNSOUNI", address: "Bougouba, face a Sotelco", address2: "Sounsouni - Reception colis", city: "Bamako", province: "Bamako", country: "ML", zip: "00000", phone_country: "+223", mobile_no: "93010123", locale: "fr_FR" };
+function arr(v: any, k: string): any[] { if (!v) return []; if (Array.isArray(v)) return v; const x = v[k]; return Array.isArray(x) ? x : x ? [x] : []; }
+const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+async function getDoc(col: string, id: string) { const { data } = await db().from("app_data").select("data").eq("collection", col).eq("id", id).maybeSingle(); return data ? data.data : null; }
+async function putDoc(col: string, id: string, d: any) { await db().from("app_data").upsert({ collection: col, id, data: d, updated_at: new Date().toISOString() }, { onConflict: "collection,id" }); }
+function sourceOf(productId: string) { return String(productId || "").startsWith("ae_") ? "aliexpress" : null; }
+
+const PROVIDERS: Record<string, any> = {
+  aliexpress: {
+    label: "AliExpress", payUrl: "https://www.aliexpress.com/p/order/index.html",
+    // Passe UNE commande AliExpress par article (AliExpress découpe de toute façon par vendeur).
+    async placeOrder(lines: any[]) {
+      const at = await accessToken(); if (!at) throw new Error("Compte AliExpress non relié");
+      const out: any[] = [];
+      for (const ln of lines) {
+        const prod = await getDoc("products", ln.productId); if (!prod || !prod.ae) throw new Error("Article introuvable : " + ln.productId);
+        const sku = (prod.ae.skus || []).find((k: any) => (!ln.color || k.c === ln.color) && (!ln.size || k.s === ln.size)) || (prod.ae.skus || [])[0];
+        const ship = prod.ae2 && prod.ae2.ship;
+        const req = { logistics_address: SOUNSOUNI_ADDR, product_items: [{ product_id: Number(prod.ae.id), product_count: Number(ln.qty) || 1, sku_attr: sku ? sku.attr : "", logistics_service_name: ship || undefined, order_memo: "Sounsouni " + ln.orderId }] };
+        const r = await call(null, { method: "aliexpress.ds.order.create", access_token: at, param_place_order_request4_open_api_d_t_o: JSON.stringify(req), ds_extend_request: JSON.stringify({ payment: { pay_currency: "USD" } }) });
+        const res = r && r.aliexpress_ds_order_create_response && r.aliexpress_ds_order_create_response.result;
+        console.log("ds.order.create", JSON.stringify(r).slice(0, 400));
+        if (!res || !res.is_success) throw new Error("AliExpress : " + String((res && (res.error_msg || res.error_code)) || (r && (r.error_response && r.error_response.msg)) || "refus"));
+        const nums = arr(res.order_list, "number"); out.push({ id: String(nums[0] || ""), productId: ln.productId, qty: ln.qty });
+        await sleep(700);
+      }
+      return out;
+    },
+    // Statut + numéro de suivi d'une commande fournisseur.
+    async track(so: any) {
+      const at = await accessToken(); if (!at) return null;
+      const r = await call(null, { method: "aliexpress.trade.ds.order.get", access_token: at, single_order_query: JSON.stringify({ order_id: so.id }) });
+      const res = r && r.aliexpress_trade_ds_order_get_response && r.aliexpress_trade_ds_order_get_response.result;
+      if (!res) return null;
+      const t = await call(null, { method: "aliexpress.ds.order.tracking.get", access_token: at, ae_order_id: so.id, language: "fr_FR" });
+      const tr = t && t.aliexpress_ds_order_tracking_get_response && t.aliexpress_ds_order_tracking_get_response.result;
+      const lines = arr(((tr || {}).data || {}).tracking_detail_line_list, "tracking_detail");
+      const ln0 = lines[0] || {};
+      return { status: String(res.order_status || ""), logistics: String(res.logistics_status || ""), trackingNo: String(ln0.mail_no || ""), carrier: String(ln0.carrier_name || ""), lastEvent: (arr((ln0.detail_node_list || {}), "detail_node")[0] || {}).tracking_detail_desc || "" };
+    },
+    // Remet à jour prix et stock d'un article importé (nuit).
+    async refresh(prod: any, c: any) {
+      const at = await accessToken(); if (!at) return null;
+      const r = await call(null, { method: "aliexpress.ds.product.get", access_token: at, product_id: prod.ae.id, ship_to_country: "ML", target_currency: "USD", target_language: "FR" });
+      const d = r && r.aliexpress_ds_product_get_response && r.aliexpress_ds_product_get_response.result;
+      if (!d) return { gone: !!(r && r.aliexpress_ds_product_get_response) };
+      await sleep(600);
+      const sk = arr(d.ae_item_sku_info_dtos, "ae_item_sku_info_d_t_o").filter((x: any) => Number(x.sku_available_stock) > 0).sort((a: any, b: any) => Number(a.offer_sale_price || a.sku_price) - Number(b.offer_sale_price || b.sku_price))[0];
+      if (!sk) return { gone: true };
+      const ship = await freightML(prod.ae.id, String(sk.sku_id), at);
+      if (!ship || ship.feeUsd * c.usdToXof > c.maxShipF || ship.maxD + c.extraDays > c.maxDays) return { gone: true };
+      const np = toSounsouni(prod.ae.id, d, prod.category, c, ship);
+      return np ? { product: { ...np, createdAt: prod.createdAt || np.createdAt } } : { gone: true };
+    },
+  },
+};
+
+// 1) Commandes payées contenant des articles importés → passées chez le fournisseur.
+async function placePending() {
+  const since = new Date(Date.now() - 20 * 86400000).toISOString();
+  const { data: orders } = await db().from("app_data").select("id,data").eq("collection", "orders").gte("updated_at", since).limit(500);
+  const res: any[] = [];
+  for (const o of orders || []) {
+    const od = o.data || {};
+    if (od.paymentStatus !== "paid" || od.status === "Annulée") continue;
+    const existing = await getDoc("importOrders", o.id);
+    if (existing && existing.state !== "to_place" && existing.state !== "error") continue;
+    if (existing && existing.state === "error" && (existing.tries || 0) >= 3) continue;
+    const det = await getDoc("orderDetails", o.id); const items = (det && det.items) || [];
+    const bySrc: Record<string, any[]> = {};
+    for (const it of items) { const src = sourceOf(it.productId); if (src && !it.refused) (bySrc[src] = bySrc[src] || []).push({ ...it, orderId: o.id }); }
+    for (const src of Object.keys(bySrc)) {
+      const rec: any = existing || { orderId: o.id, source: src, state: "to_place", supplierOrders: [], events: [], tries: 0 };
+      try {
+        const so = await PROVIDERS[src].placeOrder(bySrc[src]);
+        rec.supplierOrders = so; rec.state = "placed"; rec.msg = "Commande passée chez " + PROVIDERS[src].label + " : à payer"; rec.events.push({ at: Date.now(), state: "placed" });
+      } catch (e) { rec.state = "error"; rec.tries = (rec.tries || 0) + 1; rec.msg = String((e as any).message || e); rec.events.push({ at: Date.now(), state: "error", msg: rec.msg }); }
+      rec.payUrl = PROVIDERS[src].payUrl; rec.updatedAt = Date.now();
+      await putDoc("importOrders", o.id, rec); res.push({ order: o.id, state: rec.state, msg: rec.msg });
+    }
+  }
+  return res;
+}
+// 2) Suivi des commandes passées.
+async function syncTracking() {
+  const { data } = await db().from("app_data").select("id,data").eq("collection", "importOrders").limit(500);
+  const res: any[] = [];
+  for (const r of data || []) {
+    const rec = r.data; if (!rec || !["placed", "shipped"].includes(rec.state)) continue;
+    const prov = PROVIDERS[rec.source]; if (!prov) continue;
+    for (const so of rec.supplierOrders || []) {
+      if (!so.id) continue;
+      try { const t = await prov.track(so); if (t) Object.assign(so, t); } catch (_e) { /* on réessaiera */ }
+      await sleep(600);
+    }
+    const anyShipped = (rec.supplierOrders || []).some((so: any) => so.trackingNo || /SHIP|SEND/i.test(so.status + so.logistics));
+    if (anyShipped && rec.state === "placed") { rec.state = "shipped"; rec.events.push({ at: Date.now(), state: "shipped" }); rec.msg = "Expédiée depuis la Chine"; }
+    rec.updatedAt = Date.now(); await putDoc("importOrders", r.id, rec); res.push({ order: r.id, state: rec.state });
+  }
+  return res;
+}
+// 3) Mise à jour des articles importés (par lots, les plus anciens d'abord).
+async function refreshProducts(limit: number) {
+  const c = await pricingCfg();
+  const { data } = await db().from("app_data").select("id,data,updated_at").eq("collection", "products").like("id", "ae\\_%").order("updated_at", { ascending: true }).limit(limit);
+  let upd = 0, removed = 0;
+  for (const r of data || []) {
+    const src = r.data && r.data.source; const prov = PROVIDERS[src]; if (!prov || !prov.refresh) continue;
+    try {
+      const out = await prov.refresh(r.data, c);
+      if (out && out.gone) { await putDoc("products", r.id, { ...r.data, stock: 0, moderationStatus: "hidden", moderationReason: "Plus disponible chez le fournisseur", updatedAt: Date.now() }); removed++; }
+      else if (out && out.product) { await putDoc("products", r.id, JSON.parse(JSON.stringify(out.product))); upd++; }
+    } catch (_e) { /* suivant */ }
+    await sleep(600);
+  }
+  return { updated: upd, hidden: removed };
+}
 function productId(v: string) { const m = String(v || "").match(/(\d{8,})/); return m ? m[1] : ""; }
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -186,6 +314,13 @@ Deno.serve(async (req) => {
     const s = opsOk ? { accountId: "ops" } : await verifySession(req);
     if (!s || !(opsOk || s.accountId === "admin_owner" || String(s.accountId).startsWith("national_admin_"))) return json({ success: false, error: "admin_only" }, 403);
     const b = await req.json().catch(() => ({}));
+    // Tâche automatique (toutes les 30 min) : passer les commandes, suivre, et remettre à jour quelques articles.
+    if (b.op === "cron") { const placed = await placePending(); const tracked = await syncTracking(); const refreshed = await refreshProducts(Number(b.refresh) || 15); return json({ success: true, placed, tracked, refreshed }); }
+    if (b.op === "place_now") return json({ success: true, placed: await placePending() });
+    if (b.op === "arrived" && b.orderId) { const rec = await getDoc("importOrders", String(b.orderId)); if (!rec) return json({ success: false, error: "not_found" }); rec.state = "arrived"; rec.msg = "Arrivée à Bamako"; rec.events = (rec.events || []).concat([{ at: Date.now(), state: "arrived" }]); await putDoc("importOrders", String(b.orderId), rec); return json({ success: true }); }
+    if (b.op === "retry" && b.orderId) { const rec = await getDoc("importOrders", String(b.orderId)); if (rec) { rec.state = "to_place"; rec.tries = 0; await putDoc("importOrders", String(b.orderId), rec); } return json({ success: true, placed: await placePending() }); }
+    if (b.op === "pricing_get") return json({ success: true, pricing: await pricingCfg() });
+    if (b.op === "pricing_set" && b.pricing) { const cur = await pricingCfg(); const n: any = {}; for (const k of ["usdToXof", "margin", "shipPct", "fixedFee", "maxShipF", "maxDays", "extraDays"]) if (b.pricing[k] != null && isFinite(Number(b.pricing[k]))) n[k] = Number(b.pricing[k]); await putDoc("settings", "aliexpress_pricing", { ...cur, ...n, id: "aliexpress_pricing" }); return json({ success: true, pricing: await pricingCfg() }); }
     if (b.op === "import" && Array.isArray(b.plan)) return json({ success: true, ...(await importBatch(b.plan.slice(0, 20))) });
     if (b.op === "raw" && opsOk) { const at = await accessToken(); return json(await call(null, { ...b.params, access_token: at || "" })); }
     if (!KEY() || !SECRET()) return json({ success: false, error: "missing_keys" });
