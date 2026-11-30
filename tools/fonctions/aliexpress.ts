@@ -89,7 +89,7 @@ function toSounsouni(id: string, d: any, cat: string, c: any) {
   if (!isFinite(minUsd)) return null;
   const price = sellPrice(minUsd, kg, c);
   const imgs = String((d.ae_multimedia_info_dto || {}).image_urls || "").split(";").filter(Boolean).slice(0, 8);
-  const props = arr(d.ae_item_properties, "ae_item_property").filter((p: any) => p.attr_name && p.attr_value && !/chimique|NONE/i.test(p.attr_name + p.attr_value)).slice(0, 12);
+  const props = arr(d.ae_item_properties, "ae_item_property").filter((p: any) => p.attr_name && p.attr_value && !/chimique|NONE/i.test(p.attr_name + p.attr_value) && String(p.attr_value).trim() !== "/").slice(0, 12);
   const title = String(base.subject || "").replace(/\s+/g, " ").trim();
   const name = title.length > 90 ? title.slice(0, 87).replace(/\s+\S*$/, "") + "…" : title;
   const desc = title + "\n\n" + (props.length ? "📋 CARACTÉRISTIQUES\n" + props.map((p: any) => "- " + p.attr_name + " : " + p.attr_value).join("\n") + "\n\n" : "") +
@@ -106,17 +106,20 @@ function toSounsouni(id: string, d: any, cat: string, c: any) {
     source: "aliexpress", ae: { id, kg: Math.round(kg * 1000) / 1000, minUsd, skus: skuMap.slice(0, 200), store: (d.ae_store_info || {}).store_name || "", syncedAt: now }, importDelay: c.delay,
   };
 }
-async function searchIds(kw: string, n: number) {
+// Mots interdits (public malien, règles Sounsouni) et filtre « le titre doit contenir… » par rayon.
+const BAN = /sexy|lingerie|r[ée]sille|corset|string|[ée]rotique|sex|alcool|vin |bi[èe]re|tabac|cigar|vape|chicha/i;
+async function searchIds(kw: string, n: number, must?: string, not?: string) {
   const at = await accessToken();
   const r = await call(null, { method: "aliexpress.ds.text.search", access_token: at || "", keyWord: kw, local: "fr_FR", countryCode: "ML", currency: "USD", pageSize: String(Math.min(50, n * 3)), pageIndex: "1", sortBy: "orders,desc" });
   const list = (((r.aliexpress_ds_text_search_response || {}).data || {}).products || {}).selection_search_product || [];
-  return list.filter((x: any) => Number(x.score || 0) >= 4.5).map((x: any) => String(x.itemId)).slice(0, n * 2);
+  const mre = must ? new RegExp(must, "i") : null, nre = not ? new RegExp(not, "i") : null;
+  return list.filter((x: any) => Number(x.score || 0) >= 4.5 && !BAN.test(x.title || "") && (!mre || mre.test(x.title || "")) && (!nre || !nre.test(x.title || ""))).map((x: any) => String(x.itemId)).slice(0, n * 2);
 }
-async function importBatch(plan: { kw: string; cat: string; n: number }[]) {
+async function importBatch(plan: { kw: string; cat: string; n: number; must?: string; not?: string }[]) {
   const c = await pricingCfg(), at = await accessToken(); if (!at) return { error: "not_linked" };
   const out: any[] = [], errors: any[] = [];
   for (const pl of plan) {
-    const ids = await searchIds(pl.kw, pl.n); let got = 0;
+    const ids = await searchIds(pl.kw, pl.n, pl.must, pl.not); let got = 0;
     for (const id of ids) {
       if (got >= pl.n) break;
       try {
