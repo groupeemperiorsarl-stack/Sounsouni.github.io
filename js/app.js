@@ -2129,8 +2129,9 @@ function removeNationalAdmin(id) {
 }
 
 // ---------- VILLES INTERNATIONALES (expansion — point 5) ----------
-function addInternationalCity(city, country, quartiers) {
-  var entry = { id: uid(), city: city.trim(), country: country, quartiers: quartiers || [] };
+function intlCityId(city, country) { return "ic_" + (country + "_" + city).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, ""); }
+function addInternationalCity(city, country, quartiers, fixedId) {
+  var entry = { id: fixedId || uid(), city: city.trim(), country: country, quartiers: quartiers || [] };
   state.internationalCities.push(entry);
   save();
   saveDoc("internationalCities", entry);
@@ -10348,7 +10349,7 @@ function renderMap(containerId, lat, lng, markerText, extraMarkers) {
   // que la bulle "Vous êtes ici" du client, elle, reste affichée — le
   // client doit toujours pouvoir se repérer — sauf s'il la ferme lui-même
   // avec sa petite croix.
-  var map = L.map(containerId, { closePopupOnClick: false }).setView([lat || 12.6392, lng || -8.0029], 13);
+  var map = L.map(containerId, { closePopupOnClick: false }).setView([lat || snsCountryCenter()[0], lng || snsCountryCenter()[1]], 13);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; OpenStreetMap'
   }).addTo(map);
@@ -10535,7 +10536,7 @@ function mountLocationPickerMap() {
     el.innerHTML = '';
   }
   var map = L.map('location-picker-map').setView(
-    (state.locationPickerIsConfirm && window._manualPinLatLng) ? [window._manualPinLatLng.lat, window._manualPinLatLng.lng] : [12.6392, -8.0029],
+    (state.locationPickerIsConfirm && window._manualPinLatLng) ? [window._manualPinLatLng.lat, window._manualPinLatLng.lng] : snsCountryCenter(),
     (state.locationPickerIsConfirm && window._manualPinLatLng) ? 16 : 12
   );
   window._locationPickerMapInstance = map;
@@ -10582,7 +10583,9 @@ function mountLocationPickerMap() {
 // si le texte collé mentionne déjà une ville/un pays.
 function geocodeLocationQuery(raw) {
   var query = raw;
-  if (!/mali/i.test(query)) query = query + ", Mali";
+  // Pays de l'adresse : celui de la ville choisie, sinon le marché du client.
+  var gcc = (state.checkoutForm && state.checkoutForm.city) ? countryForCity(state.checkoutForm.city) : snsViewerCountry();
+  if (query.toLowerCase().indexOf(gcc.toLowerCase().split(/[ -]/)[0]) === -1) query = query + ", " + gcc;
   var url = "https://nominatim.openstreetmap.org/search?format=json&limit=1&q=" + encodeURIComponent(query);
   return fetch(url, { headers: { "Accept": "application/json" } })
     .then(function(res) { return res.ok ? res.json() : []; })
@@ -12969,6 +12972,9 @@ function snsViewerHasProducts() {
   var v = state.products.some(function (p) { return !isProductHiddenFromPublic(p) && p.sellerType !== "international" && snsProductCountry(p) === vc; });
   _snsVhp = { n: n, c: vc, v: v }; return v;
 }
+// Centre de la carte par pays (quand on n'a pas encore la position GPS du client).
+var SNS_COUNTRY_CENTER = { "Mali": [12.6392, -8.0029], "Sénégal": [14.7167, -17.4677], "Burkina Faso": [12.3714, -1.5197], "Côte d'Ivoire": [5.3600, -4.0083], "Niger": [13.5116, 2.1254], "Guinée": [9.6412, -13.5784], "Togo": [6.1319, 1.2228], "Bénin": [6.3703, 2.3912], "Mauritanie": [18.0735, -15.9582], "Cameroun": [4.0511, 9.7679], "Gabon": [0.4162, 9.4673], "Congo-Brazzaville": [-4.2634, 15.2429], "Congo-Kinshasa": [-4.4419, 15.2663], "Gambie": [13.4549, -16.5790], "Nigeria": [6.5244, 3.3792], "Sierra Leone": [8.4657, -13.2317] };
+function snsCountryCenter() { var c = (state.checkoutForm && state.checkoutForm.city) ? countryForCity(state.checkoutForm.city) : snsViewerCountry(); return SNS_COUNTRY_CENTER[c] || SNS_COUNTRY_CENTER["Mali"]; }
 function snsCountryFlag(c) { var r = COUNTRY_CODES.find(function (x) { return x.country === c; }); return r ? r.label.split(" ")[0] : "🌍"; }
 
 // ===== Chargement à la demande de la partie « pro » (js/app-pro.js) =====
@@ -26269,6 +26275,39 @@ function seedDefaultInternationalCities() {
     { city: "Thiès", country: "Sénégal", quartiers: [
       "Thiès Nord", "Thiès Est", "Thiès Ouest"
     ] },
+    { city: "Pikine", country: "Sénégal", quartiers: ["Pikine Est", "Pikine Nord", "Pikine Ouest", "Dalifort", "Djiddah Thiaroye Kao", "Guinaw Rail Nord", "Guinaw Rail Sud", "Thiaroye Gare", "Thiaroye sur Mer", "Tivaouane Diacksao", "Diamaguène Sicap Mbao", "Mbao"] },
+    { city: "Guédiawaye", country: "Sénégal", quartiers: ["Golf Sud", "Sam Notaire", "Ndiarème Limamoulaye", "Wakhinane Nimzatt", "Médina Gounass"] },
+    { city: "Keur Massar", country: "Sénégal", quartiers: ["Keur Massar Nord", "Keur Massar Sud", "Malika", "Yeumbeul Nord", "Yeumbeul Sud", "Jaxaay-Parcelles"] },
+    { city: "Rufisque", country: "Sénégal", quartiers: ["Rufisque Est", "Rufisque Nord", "Rufisque Ouest", "Bargny", "Sébikotane", "Diamniadio", "Sangalkam", "Bambilor", "Sendou"] },
+    { city: "Mbour", country: "Sénégal", quartiers: ["Mbour Centre", "Grand Mbour", "Liberté", "Médine", "Tefess", "Saly Portudal", "Ngaparou", "Somone", "Nguékhokh", "Malicounda"] },
+    { city: "Joal-Fadiouth", country: "Sénégal", quartiers: ["Joal", "Fadiouth", "Ngazobil"] },
+    { city: "Tivaouane", country: "Sénégal", quartiers: ["Tivaouane Centre", "Keur Mame El Hadji", "Pambal", "Mékhé"] },
+    { city: "Saint-Louis", country: "Sénégal", quartiers: ["Île de Saint-Louis (Nord)", "Île de Saint-Louis (Sud)", "Guet Ndar", "Ndar Toute", "Sor", "Pikine (Saint-Louis)", "Balacoss", "Hydrobase", "Gandiol", "Bango"] },
+    { city: "Richard-Toll", country: "Sénégal", quartiers: ["Richard-Toll Centre", "Campement", "Khouma", "Gaé", "Ndiangué"] },
+    { city: "Dagana", country: "Sénégal", quartiers: ["Dagana Centre", "Ndombo"] },
+    { city: "Podor", country: "Sénégal", quartiers: ["Podor Centre", "Ndioum", "Guédé"] },
+    { city: "Louga", country: "Sénégal", quartiers: ["Louga Centre", "Artillerie", "Keur Serigne Louga", "Montagne Nord", "Montagne Sud", "Thiokhna"] },
+    { city: "Kébémer", country: "Sénégal", quartiers: ["Kébémer Centre", "Guéoul"] },
+    { city: "Linguère", country: "Sénégal", quartiers: ["Linguère Centre", "Dahra"] },
+    { city: "Diourbel", country: "Sénégal", quartiers: ["Diourbel Centre", "Keur Goumak", "Médinatoul", "Ndayane", "Champ de Course", "Thierno Kandji"] },
+    { city: "Touba", country: "Sénégal", quartiers: ["Touba Mosquée", "Darou Khoudoss", "Darou Marnane", "Ndamatou", "Gouye Mbind", "Touba Ndiarème", "Touba Belel", "Madiyana"] },
+    { city: "Mbacké", country: "Sénégal", quartiers: ["Mbacké Centre", "Darou Salam", "Ndame"] },
+    { city: "Bambey", country: "Sénégal", quartiers: ["Bambey Centre", "Ngoye"] },
+    { city: "Kaolack", country: "Sénégal", quartiers: ["Kaolack Centre", "Médina Baye", "Léona", "Kasnack", "Ndorong", "Dialègne", "Sam", "Thioffack", "Kahone"] },
+    { city: "Nioro du Rip", country: "Sénégal", quartiers: ["Nioro Centre", "Paoskoto"] },
+    { city: "Fatick", country: "Sénégal", quartiers: ["Fatick Centre", "Logandème", "Ndiaye-Ndiaye"] },
+    { city: "Foundiougne", country: "Sénégal", quartiers: ["Foundiougne Centre", "Sokone", "Passy"] },
+    { city: "Kaffrine", country: "Sénégal", quartiers: ["Kaffrine Centre", "Diamaguène (Kaffrine)", "Koungheul", "Birkelane"] },
+    { city: "Tambacounda", country: "Sénégal", quartiers: ["Tambacounda Centre", "Abattoirs", "Pont", "Liberté (Tamba)", "Médina Coura", "Gourel"] },
+    { city: "Bakel", country: "Sénégal", quartiers: ["Bakel Centre", "Kidira"] },
+    { city: "Kédougou", country: "Sénégal", quartiers: ["Kédougou Centre", "Dalaba", "Lawol Tamba", "Saraya"] },
+    { city: "Kolda", country: "Sénégal", quartiers: ["Kolda Centre", "Sikilo", "Doumassou", "Bouna Kane", "Saré Kémo"] },
+    { city: "Vélingara", country: "Sénégal", quartiers: ["Vélingara Centre", "Kounkané"] },
+    { city: "Sédhiou", country: "Sénégal", quartiers: ["Sédhiou Centre", "Goudomp", "Bounkiling"] },
+    { city: "Ziguinchor", country: "Sénégal", quartiers: ["Escale", "Boucotte", "Lyndiane", "Kandé", "Tilène", "Néma", "Belfort", "Santhiaba", "Djibock", "Colobane (Ziguinchor)"] },
+    { city: "Bignona", country: "Sénégal", quartiers: ["Bignona Centre", "Tobor"] },
+    { city: "Oussouye", country: "Sénégal", quartiers: ["Oussouye Centre", "Cap Skirring", "Mlomp"] },
+    { city: "Matam", country: "Sénégal", quartiers: ["Matam Centre", "Ourossogui", "Kanel", "Ranérou"] },
     { city: "Abidjan", country: "Côte d'Ivoire", quartiers: [
       "Abobo", "Adjamé", "Attécoubé", "Cocody", "Koumassi", "Marcory", "Plateau",
       "Port-Bouët", "Treichville", "Yopougon", "Bingerville", "Anyama", "Songon"
@@ -26319,7 +26358,9 @@ function seedDefaultInternationalCities() {
   for (var si = 0; si < seeds.length; si++) {
     var s = seeds[si];
     var alreadyExists = (state.internationalCities || []).some(function(c) { return c.city === s.city && c.country === s.country; });
-    if (!alreadyExists) addInternationalCity(s.city, s.country, s.quartiers);
+    // Identifiant fixe (pays + ville) : même lancé par plusieurs téléphones avant
+    // le chargement des données, on ne crée plus jamais de doublon.
+    if (!alreadyExists) addInternationalCity(s.city, s.country, s.quartiers, intlCityId(s.city, s.country));
   }
 }
 
