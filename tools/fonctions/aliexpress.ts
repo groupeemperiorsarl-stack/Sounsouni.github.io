@@ -57,7 +57,7 @@ const page = (_t: string, msg: string, ok: boolean) => new Response(null, { stat
 // Réglages modifiables dans app_data/settings « aliexpress_pricing ».
 // Livraison : AliExpress livre directement à Bamako (prix et délai réels donnés par l'API).
 // Prix = (article + livraison AliExpress) × taux × (1 + marge) + % sur la livraison + frais fixes Sounsouni.
-const DEF_PRICING = { cnRatePerKg: 10000, cnMinD: 18, cnMaxD: 24, cnExpRatePerKg: 12500, cnExpMinD: 8, cnExpMaxD: 12, usdToXof: 615, margin: 0.20, shipPct: 0, fixedFee: 0, maxShipF: 15000, maxDays: 30, extraDays: 2, allowNoVideo: true };
+const DEF_PRICING = { cnRatePerKg: 10500, cnMinD: 18, cnMaxD: 24, cnExpRatePerKg: 12500, cnExpMinD: 8, cnExpMaxD: 12, usdToXof: 615, margin: 0.20, shipPct: 0, fixedFee: 0, maxShipF: 15000, maxDays: 30, extraDays: 2, allowNoVideo: true };
 async function pricingCfg() {
   const { data } = await db().from("app_data").select("data").eq("collection", "settings").eq("id", "aliexpress_pricing").maybeSingle();
   return { ...DEF_PRICING, ...((data && data.data) || {}) };
@@ -256,8 +256,9 @@ async function trFr(txt: string) {
 // Entrepôt de réception en Chine (agent Sounsouni) : réglage « import_hubs ».
 async function cnHub() { const h = await getDoc("settings", "import_hubs"); return h && h.cn && h.cn.address ? h.cn : null; }
 const CJ_DEF = { cnRatePerKg: 10000, cnMinD: 18, cnMaxD: 25 };
-// Poids réel seulement : les dimensions CJ sont celles de leur carton d'envoi, pas de l'article (l'agent reconditionne en groupage).
-function cjKg(v: any, d: any) { const real = (Number(v.variantWeight) || Number(d.packingWeight) || 300) / 1000; return Math.max(real, 0.05); }
+// Poids facturé : poids réel ; pour les articles volumineux (≥ 250 g réels), le poids volume (L×l×H/6000) s'il est plus grand.
+// Les très petits articles gardent le poids réel : CJ y indique la taille de son carton, pas celle de l'article.
+function cjKg(v: any, d: any) { const real = (Number(v.variantWeight) || Number(d.packingWeight) || 300) / 1000; const vol = (Number(v.variantLength) || 0) * (Number(v.variantWidth) || 0) * (Number(v.variantHeight) || 0) / 1e3 / 6000; return Math.max(real >= 0.25 ? Math.max(real, vol) : real, 0.05); }
 function cjPrice(usd: number, domUsd: number, kg: number, c: any, exp = false) { const raw = ((usd + domUsd) * c.usdToXof + kg * (exp ? c.cnExpRatePerKg : c.cnRatePerKg)) * (1 + c.margin) + (c.fixedFee || 0); return Math.ceil(raw / 100) * 100; }
 async function cjDomestic(vid: string) {
   const r = await cj("logistic/freightCalculate", { startCountryCode: "CN", endCountryCode: "CN", products: [{ quantity: 1, vid }] });
