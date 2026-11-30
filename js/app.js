@@ -17336,7 +17336,7 @@ function productCard(p, disableImageSwipe, compactBadgeLine, marketBadges) {
     html += '<span class="emoji-placeholder">' + p.emoji + '</span>';
   }
   if (p.originCountry) {
-    html += '<span class="origin-ribbon gold">' + snsCountryFlag(p.originCountry) + ' ' + esc(p.originCountry) + '</span>';
+    html += '<span class="origin-ribbon gold">' + snsCountryFlag(p.originCountry) + ' ' + esc(p.originCountry) + (p.source === "cj" ? ' ★' : '') + '</span>';
   } else if (p.sellerType === "international" && p.country) {
     html += '<span class="origin-ribbon">' + esc(p.country) + '</span>';
   }

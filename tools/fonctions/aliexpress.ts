@@ -155,8 +155,7 @@ async function importBatch(plan: { kw: string; cat: string; n: number; must?: st
         if (!ship) { errors.push(id + " : pas de livraison vers le Mali"); continue; }
         if (ship.feeUsd * c.usdToXof > c.maxShipF || ship.maxD + c.extraDays > c.maxDays) { errors.push(id + " : livraison trop chère ou trop lente"); continue; }
         const p = toSounsouni(id, d, pl.cat, c, ship); if (!p) continue;
-        const { error } = await db().from("app_data").upsert({ collection: "products", id: p.id, data: JSON.parse(JSON.stringify(p)), updated_at: new Date().toISOString() }, { onConflict: "collection,id" });
-        if (error) { errors.push(String(error.message)); continue; }
+        await saveProduct(p);
         out.push({ id: p.id, name: p.name, price: p.price, cat: pl.cat }); got++;
       } catch (e) { errors.push(String(e)); }
     }
@@ -180,6 +179,18 @@ async function getDoc(col: string, id: string) { const { data } = await db().fro
 async function putDoc(col: string, id: string, d: any) { await db().from("app_data").upsert({ collection: col, id, data: d, updated_at: new Date().toISOString() }, { onConflict: "collection,id" }); }
 function sourceOf(productId: string) { const p = String(productId || ""); return p.startsWith("ae_") ? "aliexpress" : p.startsWith("cj_") ? "cj" : null; }
 
+
+// Les données d'achat (coût en $, variantes fournisseur) restent côté serveur
+// dans « importMeta » (illisible par le public) : la fiche publique reste légère
+// et ne montre jamais notre prix d'achat.
+async function saveProduct(p: any) {
+  const meta: any = { id: p.id, source: p.source };
+  if (p.ae) { meta.ae = p.ae; meta.ae2 = p.ae2; p.ae = { id: p.ae.id }; delete p.ae2; }
+  if (p.cj) { meta.cj = p.cj; meta.express = p.express; p.cj = { pid: p.cj.pid }; }
+  await putDoc("importMeta", p.id, JSON.parse(JSON.stringify(meta)));
+  await putDoc("products", p.id, JSON.parse(JSON.stringify(p)));
+}
+async function prodWithMeta(id: string) { const p = await getDoc("products", id); if (!p) return null; const m = await getDoc("importMeta", id); if (m) { if (m.ae) { p.ae = m.ae; p.ae2 = m.ae2; } if (m.cj) p.cj = m.cj; } return p; }
 const PROVIDERS: Record<string, any> = {
   aliexpress: {
     label: "AliExpress", payUrl: "https://www.aliexpress.com/p/order/index.html",
@@ -188,7 +199,7 @@ const PROVIDERS: Record<string, any> = {
       const at = await accessToken(); if (!at) throw new Error("Compte AliExpress non relié");
       const out: any[] = [];
       for (const ln of lines) {
-        const prod = await getDoc("products", ln.productId); if (!prod || !prod.ae) throw new Error("Article introuvable : " + ln.productId);
+        const prod = await prodWithMeta(ln.productId); if (!prod || !prod.ae) throw new Error("Article introuvable : " + ln.productId);
         const sku = (prod.ae.skus || []).find((k: any) => (!ln.color || k.c === ln.color) && (!ln.size || k.s === ln.size)) || (prod.ae.skus || [])[0];
         const ship = prod.ae2 && prod.ae2.ship;
         const req = { logistics_address: SOUNSOUNI_ADDR, product_items: [{ product_id: Number(prod.ae.id), product_count: Number(ln.qty) || 1, sku_attr: sku ? sku.attr : "", logistics_service_name: ship || undefined, order_memo: "Sounsouni " + ln.orderId }] };
@@ -302,7 +313,7 @@ async function cjImport(plan: any[], c: any) {
         if (pl.not && new RegExp(pl.not, "i").test(it.nameEn || "")) continue;
         if (BAN.test(it.nameEn || "")) continue;
         if (await getDoc("products", "cj_" + it.id)) continue;
-        try { const p = await cjBuild(it.id, pl.cat, c); if (!p) continue; await putDoc("products", p.id, JSON.parse(JSON.stringify(p))); out.push({ id: p.id, name: p.name, price: p.price, cat: pl.cat }); got++; }
+        try { const p = await cjBuild(it.id, pl.cat, c); if (!p) continue; await saveProduct(p); out.push({ id: p.id, name: p.name, price: p.price, cat: pl.cat }); got++; }
         catch (e) { errors.push(String(e)); }
         await sleep(400);
       }
@@ -316,7 +327,7 @@ PROVIDERS.cj = {
     const hub = await cnHub(); if (!hub) throw new Error("Adresse de l'agent en Chine manquante (Admin → Pays & marchés)");
     const prods: any[] = []; let dom = "";
     for (const ln of lines) {
-      const prod = await getDoc("products", ln.productId); if (!prod || !prod.cj) throw new Error("Article introuvable : " + ln.productId);
+      const prod = await prodWithMeta(ln.productId); if (!prod || !prod.cj) throw new Error("Article introuvable : " + ln.productId);
       const sk = (prod.cj.skus || []).find((k: any) => (!ln.color || k.c === ln.color) && (!ln.size || k.s === ln.size)) || (prod.cj.skus || [])[0];
       prods.push({ vid: sk.vid, quantity: Number(ln.qty) || 1 }); dom = dom || prod.cj.dom;
     }
@@ -385,7 +396,7 @@ async function refreshProducts(limit: number) {
     try {
       const out = await prov.refresh(r.data, c);
       if (out && out.gone) { await putDoc("products", r.id, { ...r.data, stock: 0, moderationStatus: "hidden", moderationReason: "Plus disponible chez le fournisseur", updatedAt: Date.now() }); removed++; }
-      else if (out && out.product) { await putDoc("products", r.id, JSON.parse(JSON.stringify(out.product))); upd++; }
+      else if (out && out.product) { await saveProduct(out.product); upd++; }
     } catch (_e) { /* suivant */ }
     await sleep(600);
   }
