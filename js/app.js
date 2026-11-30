@@ -9968,32 +9968,7 @@ function maybeRunLigdiSweep() {
   try { localStorage.setItem("sns_ligdi_sweep", String(ligdiSweepMem)); } catch (e) {}
   callLigdiFunction("ligdicash-check", { operation: "sweep" }, useAdmin);
 }
-function renderLigdiResultModal() {
-  var r = state.ligdiResult; if (!r) return "";
-  var wk = r.kind === "wallet", bkr = r.kind === "booking";
-  if (r.kind === "gestion") { wk = false; bkr = false; }
-  var map = { completed: ["fa-circle-check", "var(--success)", t("ligdi_ok_title"), wk ? t("ligdi_ok_wallet") : bkr ? t("ligdi_ok_booking") : r.kind === "boost" ? t("ligdi_ok_boost") : t("ligdi_ok_order")],
-    notcompleted: ["fa-circle-xmark", "var(--danger)", t("ligdi_fail_title"), wk ? t("ligdi_fail_wallet") : bkr ? t("ligdi_fail_booking") : r.kind === "boost" ? t("ligdi_fail_boost") : t("ligdi_fail_order")],
-    pending: ["fa-hourglass-half", "var(--accent)", t("ligdi_wait_title"), t("ligdi_wait_text")],
-    cancelled: ["fa-circle-pause", "var(--accent)", t("ligdi_cancel_title"), wk ? t("ligdi_fail_wallet") : bkr ? t("ligdi_fail_booking") : r.kind === "boost" ? t("ligdi_cancel_boost") : t("ligdi_cancel_order")],
-    amount_mismatch: ["fa-triangle-exclamation", "var(--danger)", t("ligdi_mismatch_title"), t("ligdi_mismatch_text")],
-    unknown: ["fa-wifi", "var(--text-dim)", t("ligdi_wait_title"), t("ligdi_unknown_text")] };
-  if (r.kind === "gestion") { map.completed[3] = t("gx_paid_ok"); map.notcompleted[3] = t("gx_paid_fail"); map.cancelled[3] = t("gx_paid_fail"); }
-  var v = map[r.status] || map.unknown;
-  var html = '<div class="modal-overlay" style="z-index:9998;"><div class="modal-sheet" style="text-align:center;padding:26px 20px;">';
-  if (r.status === "completed") html += '<div class="sns-success-3d" id="sns-success-3d" data-sns3d="success"><div class="sns-success-glow"></div><img src="img/3d/success.webp" alt="" width="440" height="441" decoding="async" /></div>';
-  else html += '<div style="font-size:46px;color:' + v[1] + ';margin-bottom:10px;"><i class="fa-solid ' + v[0] + '"></i></div>';
-  html += '<div style="font-weight:800;font-size:17px;margin-bottom:6px;">' + v[2] + '</div>';
-  html += '<div style="font-size:13px;color:var(--text-dim);line-height:1.5;margin-bottom:18px;">' + v[3] + (r.refId && r.kind === "order" ? ' <b>#' + esc(String(r.refId).slice(-5).toUpperCase()) + '</b>' : '') + '</div>';
-  var rdo = r.kind === "order" && r.status === "completed" ? (state.orders || []).find(function(x) { return x.id === r.refId; }) : null;
-  if (rdo && rdo.isDigital && rdo.items && rdo.items[0]) html += '<button class="btn-primary" style="width:100%;margin-bottom:8px;" data-action="ligdi-digital-open" data-order="' + esc(rdo.id) + '" data-value="' + esc(rdo.items[0].productId) + '"><i class="fa-solid fa-download"></i> ' + t("dig_get_now") + '</button>';
-  if (r.status === "cancelled" && r.kind === "order") html += '<button class="btn-primary" style="width:100%;margin-bottom:8px;" data-action="ligdi-pay-again" data-value="' + esc(r.refId || "") + '"><i class="fa-solid fa-mobile-screen"></i> ' + t("ligdi_pay_now") + '</button>';
-  if (r.status === "pending" || r.status === "unknown") html += '<button class="btn-primary" style="width:100%;margin-bottom:8px;" data-action="ligdi-recheck" data-value="' + esc(r.txn || "") + '"><i class="fa-solid fa-rotate"></i> ' + t("ligdi_recheck") + '</button>';
-  html += '<button class="' + (r.status === "pending" || r.status === "unknown" || r.status === "cancelled" ? 'link-btn' : 'btn-primary') + '" style="width:100%;" data-action="ligdi-result-close">' + (r.kind !== "order" ? t("ligdi_btn_ok") : t("ligdi_btn_orders")) + '</button>';
-  html += ligdiBrandLine();
-  html += '</div></div>';
-  return html;
-}
+function renderLigdiResultModal() { return window.__lzPlus && __lzPlus.renderLigdiResultModal ? __lzPlus.renderLigdiResultModal.apply(this, arguments) : snsLazyPlus(); }
 function renderLigdiChecking() {
   return '<div class="modal-overlay" style="z-index:9997;"><div class="modal-sheet" style="text-align:center;padding:30px 20px;"><div style="font-size:30px;color:var(--accent);margin-bottom:10px;"><i class="fa-solid fa-spinner fa-spin"></i></div><div style="font-weight:800;font-size:16px;">' + t("ligdi_checking") + '</div></div></div>';
 }
@@ -10395,41 +10370,7 @@ function renderMap(containerId, lat, lng, markerText, extraMarkers) {
 // ---------- EMAIL OBLIGATOIRE AVANT DE COMMANDER (acheteur) ----------
 // ---------- SIGNALER UN PROBLÈME (litige) ----------
 // ---------- MODALE : MARQUER NON LIVRABLE ----------
-function renderPrivacyModal() {
-  var html = '<div class="modal-overlay" id="privacy-modal-overlay" data-action="close-privacy-modal">';
-  html += '<div class="modal-sheet" style="max-height:85vh;overflow-y:auto;">';
-  html += '<button class="modal-close" data-action="close-privacy-modal"><i class="fa-solid fa-xmark"></i></button>';
-  html += '<div class="section-title" style="margin-bottom:2px;"><i class="fa-solid fa-shield-halved"></i> ' + t("profile_privacy_policy") + '</div>';
-  html += '<div style="font-size:11.5px;color:var(--text-dim);margin-bottom:12px;">' + t("privacy_modal_updated") + '</div>';
-  html += '<div style="font-size:13px;line-height:1.5;margin-bottom:16px;">' + esc(t("privacy_modal_intro")) + '</div>';
-
-  function section(titleKey, itemsHtml) {
-    var s = '<div style="font-size:14px;font-weight:700;color:var(--primary);margin-top:16px;margin-bottom:6px;">' + esc(t(titleKey)) + '</div>';
-    s += itemsHtml;
-    return s;
-  }
-  function listItems(keys) {
-    var s = '<ul style="margin:0;padding-left:18px;font-size:12.5px;line-height:1.5;">';
-    keys.forEach(function(k) { s += '<li style="margin-bottom:6px;">' + esc(t(k)) + '</li>'; });
-    s += '</ul>';
-    return s;
-  }
-
-  html += section("privacy_s1_title", listItems(["privacy_s1_i1","privacy_s1_i2","privacy_s1_i3","privacy_s1_i4","privacy_s1_i5","privacy_s1_i6","privacy_s1_i7","privacy_s1_i8"]));
-  html += section("privacy_s2_title", listItems(["privacy_s2_i1","privacy_s2_i2","privacy_s2_i3","privacy_s2_i4","privacy_s2_i5","privacy_s2_i6"]));
-  html += section("privacy_s3_title", '<div style="font-size:12.5px;margin-bottom:6px;">' + esc(t("privacy_s3_intro")) + '</div>' + listItems(["privacy_s3_i1","privacy_s3_i2","privacy_s3_i3"]));
-  html += section("privacy_s4_title", '<div style="font-size:12.5px;line-height:1.5;">' + esc(t("privacy_s4_text")) + '</div>');
-  html += section("privacy_s5_title", listItems(["privacy_s5_i1","privacy_s5_i2","privacy_s5_i3"]) + '<div style="font-size:12.5px;margin-top:6px;">' + esc(t("privacy_s5_contact")) + '</div>');
-  html += section("privacy_s6_title", '<div style="font-size:12.5px;line-height:1.5;">' + esc(t("privacy_s6_text")) + '</div>');
-  html += section("privacy_s7_title", '<div style="font-size:12.5px;line-height:1.5;">' + esc(t("privacy_s7_text")) + '</div>');
-  html += section("privacy_s8_title", '<div style="font-size:12.5px;line-height:1.5;">' + esc(t("privacy_s8_text")) + '</div>');
-
-  var langCode = (state.language || "fr");
-  html += '<a href="https://sounsouni.pro/privacy.html?lang=' + langCode + '" target="_blank" class="link-btn" style="display:block;text-align:center;margin-top:20px;font-size:12.5px;"><i class="fa-solid fa-arrow-up-right-from-square"></i> ' + t("privacy_view_online") + '</a>';
-
-  html += '</div></div>';
-  return html;
-}
+function renderPrivacyModal() { return window.__lzPlus && __lzPlus.renderPrivacyModal ? __lzPlus.renderPrivacyModal.apply(this, arguments) : snsLazyPlus(); }
 
 function renderNonLivrableModal() {
   var html = '<div class="modal-overlay" id="non-livrable-overlay" data-action="close-non-livrable-modal">';
@@ -11818,50 +11759,7 @@ function renderGuestShell() {
 // ---------- PAGE DE DIAGNOSTIC PUBLIQUE (#diag) ----------
 // Accessible sans connexion (sounsouni.pro/#diag) : montre si les articles
 // arrivent bien du serveur, pour diagnostiquer un marché vide.
-function renderPublicDiagnosticPage() {
-  var st = window._productsLoadStatus || {};
-  var visible = 0;
-  try { visible = filteredProducts(true).length; } catch (e) { visible = "erreur : " + e.message; }
-  var modCounts = {};
-  (state.products || []).forEach(function(p) { var k = p.moderationStatus || "normal"; modCounts[k] = (modCounts[k] || 0) + 1; });
-  var lines = [
-    "Date : " + new Date().toLocaleString(),
-    "Version : " + (window.SOUNSOUNI_VERSION || "?"),
-    "Serveur configuré : " + (FIREBASE_ENABLED ? "oui" : "NON"),
-    "Connecté : " + (state.profile ? "oui (" + (state.profile.role || "?") + ")" : "non (visiteur)"),
-    "Application installée : " + (isNativeAppForGuest() ? "oui" : "non (site web)"),
-    "",
-    "--- Chargement des articles ---",
-    "Étape : " + (st.step || "?"),
-    "Durée : " + (st.ms != null ? st.ms + " ms" : "?"),
-    "Articles reçus du serveur : " + (st.rows != null ? st.rows : "?"),
-    "Erreur : " + (st.error || "aucune"),
-    "Code : " + (st.code || "—"),
-    "Repli (chargement complet) : " + (st.fallback ? ("reçus=" + st.fallback.rows + ", erreur=" + (st.fallback.error || "aucune") + ", " + st.fallback.ms + " ms") : "non utilisé"),
-    "",
-    "--- En mémoire sur cet appareil ---",
-    "Articles en mémoire : " + (state.products || []).length,
-    "Articles visibles au marché : " + visible,
-    "Statuts : " + JSON.stringify(modCounts),
-    "Comptes en mémoire : " + (state.accounts || []).length,
-    "Erreurs au démarrage : " + ((window._bootStepErrors && window._bootStepErrors.length) ? window._bootStepErrors.join(" | ") : "aucune"),
-    "Chargement ciblé : " + (window._personalSyncStatus ? ("commandes=" + window._personalSyncStatus.orders + ", notifications=" + window._personalSyncStatus.notifications + ", conversations=" + window._personalSyncStatus.conversations + (window._personalSyncStatus.full ? " (accès complet)" : " (personnel)") + " — via " + (window._personalSyncStatus.via || "?") + (window._personalSyncStatus.fallback ? " [repli : " + window._personalSyncStatus.fallback + "]" : "")) : "pas encore effectué"),
-    "Signaux en direct : " + (Object.keys(_signalChannels).length ? (signalsWorking() ? "actifs (" + Object.keys(_signalChannels).join(", ") + ")" : "en connexion ou indisponibles — vérification toutes les 90 s") : "aucun (non connecté)"),
-    "Catégorie : " + state.category + " · Recherche : \"" + (state.search || "") + "\"",
-    "Filtre boutique : " + (state.shopFilterSellerId || "aucun") + " · Filtre secteur : " + (state.sectorFilter || "aucun")
-  ];
-  window._diagText = lines.join("\n");
-  var html = '<div style="padding:18px;max-width:640px;margin:0 auto;">';
-  html += '<div class="section-title" style="margin-bottom:10px;"><i class="fa-solid fa-stethoscope"></i> Diagnostic Sounsouni</div>';
-  html += '<div style="display:flex;gap:8px;margin-bottom:12px;">';
-  html += '<button class="btn-primary" style="flex:1;" data-action="diag-copy"><i class="fa-solid fa-copy"></i> Copier</button>';
-  html += '<button class="btn-secondary" style="flex:1;" data-action="diag-retry"><i class="fa-solid fa-rotate"></i> Réessayer</button>';
-  html += '</div>';
-  html += '<div class="glass-card" style="padding:12px;font-family:monospace;font-size:11.5px;white-space:pre-wrap;word-break:break-word;">' + esc(window._diagText) + '</div>';
-  html += '<button class="link-btn" style="margin-top:14px;" data-action="diag-close"><i class="fa-solid fa-arrow-left"></i> Retour au site</button>';
-  html += '</div>';
-  return html;
-}
+function renderPublicDiagnosticPage() { return window.__lzPro && __lzPro.renderPublicDiagnosticPage ? __lzPro.renderPublicDiagnosticPage.apply(this, arguments) : snsLazyPro(); }
 
 // ---------- MODÉRATION DES ARTICLES ----------
 // Un article "en attente" (signalé plusieurs fois, ou plus tard repéré par
@@ -12997,6 +12895,26 @@ function setupMarketInfiniteScroll() {
   observer.observe(sentinel);
 }
 
+var SNS_PRO_ACTIONS = {"accept-relais-policy":1,"accept-vendor-consent-gate":1,"add-boost-tier":1,"add-filature-watch":1,"add-national-admin":1,"add-new-relais-address":1,"add-sourcing-agent-whitelist":1,"add-transitaire":1,"adm-doc-open":1,"adm-docs-reload":1,"admin-add-commune":1,"admin-add-quartier":1,"admin-add-quartier-proche":1,"admin-approve-diaspora":1,"admin-cancel-boost":1,"admin-delete-account":1,"admin-delete-address":1,"admin-delete-cagnotte":1,"admin-delete-external-parcel":1,"admin-delete-message":1,"admin-delete-order":1,"admin-delete-product":1,"admin-delete-review":1,"admin-edit-address":1,"admin-edit-external-parcel":1,"admin-edit-message":1,"admin-edit-product":1,"admin-force-order-status":1,"admin-load-payouts":1,"admin-main-product-image":1,"admin-make-agent-sourcing":1,"admin-mark-payout":1,"admin-merge-into-account":1,"admin-order-back-to-list":1,"admin-payout-catch-up":1,"admin-reject-diaspora":1,"admin-remove-agent-role":1,"admin-remove-commune":1,"admin-remove-product-image":1,"admin-remove-quartier":1,"admin-remove-quartier-proche":1,"admin-save-payout-fees":1,"admin-set-new-password":1,"admin-shop-unavailable":1,"admin-translate-products":1,"admin-wallet-credit":1,"admin-wallet-debit":1,"admin-wallet-delete-txn":1,"agent-advance-status":1,"agent-inspect-order":1,"agent-required-hint":1,"apply-livreur":1,"approve-livreur-application":1,"approve-relais-application":1,"back-admin-group-choice":1,"back-to-vendor-hub":1,"cancel-admin-parcel-form":1,"capture-relais-apply-gps":1,"change-relais-address":1,"chat-seller":1,"choose-admin-group":1,"clear-admin-global-search":1,"clear-debug-log":1,"clear-relais-date-filter":1,"close-admin-account-detail":1,"close-admin-conversation-view":1,"close-admin-gate":1,"close-admin-international-country":1,"close-admin-order":1,"close-admin-orders-list":1,"close-admin-parcel-detail":1,"close-admin-product-edit":1,"close-admin-products-list":1,"close-agent-order-detail":1,"close-become-relais":1,"close-boost-modal":1,"close-livreur-refuse":1,"close-order-relais-map":1,"close-relais-policy-view":1,"close-seller-policy-view":1,"close-vendor-hub":1,"confirm-boost":1,"confirm-boost-payment":1,"confirm-livreur-refuse":1,"confirm-transit-home-delivery":1,"copy-debug-log":1,"debug-copy-result":1,"debug-search-account":1,"debug-search-order":1,"debug-search-order-local":1,"decline-vendor-consent-gate":1,"download-relais-policy":1,"download-seller-policy":1,"edit-relais-info":1,"gx-accept":1,"gx-admin-add30":1,"gx-admin-mode":1,"gx-admin-offer":1,"gx-admin-pro":1,"gx-admin-reload":1,"gx-admin-save":1,"gx-create":1,"gx-open":1,"gx-refuse":1,"leave-agent-view-to-buyer":1,"load-more-admin-section":1,"lock-admin":1,"moderation-approve":1,"moderation-reject":1,"open-account-filature":1,"open-admin-account-detail":1,"open-admin-add-international-city":1,"open-admin-conversation-view":1,"open-admin-international-country":1,"open-admin-livreur-detail":1,"open-admin-order":1,"open-admin-order-detail":1,"open-admin-orders-list":1,"open-admin-parcel-form":1,"open-admin-products-list":1,"open-admin-relais-detail":1,"open-admin-search-scanner":1,"open-agent-order-detail":1,"open-become-relais":1,"open-boost-modal":1,"open-external-parcel-admin-detail":1,"open-reveal-relais-edit-location":1,"open-reveal-relais-location":1,"open-sourcing-space":1,"open-transitaire-space":1,"open-vendor-hub-section":1,"refuse-relais-product":1,"reject-boost-payment":1,"reject-livreur-application":1,"reject-relais-application":1,"reject-relais-edit":1,"relais-not-collected":1,"remove-boost-tier":1,"remove-filature-watch":1,"remove-national-admin":1,"remove-relais-apply-doc":1,"remove-relais-apply-selfie":1,"remove-sourcing-agent-whitelist":1,"remove-transitaire":1,"reset-admin-activity-date":1,"restore-livreur-pending-order":1,"save-admin-product-edit":1,"save-boost-tiers":1,"save-payout-number":1,"save-relais-address-no":1,"save-relais-address-yes":1,"save-relais-commission":1,"save-relais-info":1,"save-transitaire-defaults":1,"save-transitaire-settings":1,"select-relais-shop":1,"seller-confirm-ready":1,"send-admin-broadcast":1,"send-admin-reply":1,"set-admin-accounts-mode":1,"set-admin-intl-country":1,"set-admin-parcel-detail":1,"set-admin-search-filter":1,"set-admin-subtab":1,"set-admin-tab":1,"set-boost-mode":1,"set-onboard-vendor-type":1,"set-payout-operator":1,"set-seller-tab":1,"set-sourcing-agent-country":1,"settle-relais-commission":1,"show-order-relais-map":1,"submit-admin-account-search":1,"submit-admin-external-parcel":1,"submit-admin-gate":1,"submit-admin-global-search":1,"submit-admin-wallet-search":1,"submit-become-relais":1,"toggle-admin-affiliate-accounts":1,"toggle-admin-collapsible-list":1,"toggle-admin-commission-detail":1,"toggle-admin-detail-section":1,"toggle-admin-filature-log":1,"toggle-admin-pass-visible":1,"toggle-admin-section":1,"toggle-admin-wallet":1,"toggle-claude-access":1,"toggle-debug-logging":1,"toggle-debug-tools":1,"toggle-livreur-pending-history":1,"toggle-national-admin-filature":1,"toggle-pending-livreur-order":1,"toggle-seller-category":1,"toggle-show-all-seller-orders":1,"toggle-transitaire-open":1,"transit-add-zone":1,"transit-cancel-parcel":1,"transit-close-form":1,"transit-lot-arrived":1,"transit-open-form":1,"transit-parcel-arrived":1,"transit-remove-zone":1,"transit-set-payer":1,"transit-set-zone":1,"transit-submit-parcel":1,"transit-toggle-finished":1,"transitaire-mark-settled":1,"use-saved-address-relais":1,"view-relais-docs-secure":1,"view-relais-policy":1};
+function snsRunProAction(e, btn, action, value, gdl, guestCartBefore, gNudgeShown, actionLabel) {
+  if (window.__lzProReady) return __lzPro.handleAction(e, btn, action, value, gdl, guestCartBefore, gNudgeShown, actionLabel);
+  window._snsProPending = function () { try { __lzPro.handleAction(e, btn, action, value, gdl, guestCartBefore, gNudgeShown, actionLabel); } catch (x) { console.error(x); } };
+  snsLoadPro();
+}
+// ===== Écrans clients moins fréquents (portefeuille, cagnottes, guide…) : js/app-plus.js,
+// téléchargé discrètement quelques secondes après l'ouverture (ou dès qu'on en a besoin).
+var _snsPlusLoading = false;
+function snsLoadPlus() {
+  if (window.__lzPlusReady || _snsPlusLoading) return;
+  _snsPlusLoading = true;
+  var sc = document.createElement("script");
+  sc.src = "js/app-plus.js?v=" + encodeURIComponent(window.SOUNSOUNI_VERSION || "");
+  sc.onload = function () { _snsPlusLoading = false; try { render(); } catch (e) {} };
+  sc.onerror = function () { _snsPlusLoading = false; setTimeout(snsLoadPlus, 3000); };
+  document.head.appendChild(sc);
+}
+function snsLazyPlus() { snsLoadPlus(); return snsLazyPro.loaderHtml(); }
+setTimeout(function () { snsLoadPlus(); }, 4000);
 // ===== Chargement à la demande de la partie « pro » (js/app-pro.js) =====
 // Les écrans Admin, Vendeur, Livreur, Transitaire, Agent et Relais ne sont
 // téléchargés que lorsqu'on les ouvre : un client ne charge que le marché.
@@ -13006,12 +12924,15 @@ function snsLoadPro() {
   _snsProLoading = true;
   var sc = document.createElement("script");
   sc.src = "js/app-pro.js?v=" + encodeURIComponent(window.SOUNSOUNI_VERSION || "");
-  sc.onload = function () { _snsProLoading = false; try { render(); } catch (e) {} };
+  sc.onload = function () { _snsProLoading = false; var pend = window._snsProPending; window._snsProPending = null; if (pend) pend(); try { render(); } catch (e) {} };
   sc.onerror = function () { _snsProLoading = false; setTimeout(snsLoadPro, 3000); };
   document.head.appendChild(sc);
 }
 function snsLazyPro() {
   snsLoadPro();
+  return snsLazyPro.loaderHtml();
+}
+snsLazyPro.loaderHtml = function () {
   return '<div style="display:flex;align-items:center;justify-content:center;gap:10px;padding:48px 16px;color:var(--text-dim);font-size:14px;"><i class="fa-solid fa-spinner fa-spin"></i> Chargement…</div>';
 }
 function render() {
@@ -13252,69 +13173,7 @@ function render() {
   }
 }
 
-function renderBoostDebugPanel() {
-  var html = '<div style="padding:16px;font-family:monospace;font-size:12px;line-height:1.6;background:#fff;min-height:100vh;">';
-  html += '<div style="font-size:16px;font-weight:800;margin-bottom:14px;">🔍 Diagnostic articles boostés</div>';
-
-  html += '<div style="background:#eee;padding:10px;border-radius:8px;margin-bottom:12px;">';
-  html += '<b>État général</b><br>';
-  html += 'Produits chargés (state.products) : <b>' + state.products.length + '</b><br>';
-  html += 'Boosts chargés (state.boosts) : <b>' + state.boosts.length + '</b><br>';
-  html += 'Catégorie active : <b>' + esc(state.category) + '</b><br>';
-  html += 'Recherche active : <b>"' + esc(state.search) + '"</b><br>';
-  html += 'Tri actif (marketFilters.sortBy) : <b>' + esc(state.marketFilters.sortBy) + '</b><br>';
-  html += 'Filtre boutique : <b>' + (state.shopFilterSellerId || 'aucun') + '</b><br>';
-  html += 'Filtre secteur : <b>' + (state.sectorFilter || 'aucun') + '</b><br>';
-  html += 'En stock uniquement : <b>' + state.marketFilters.inStockOnly + '</b><br>';
-  html += 'En promo uniquement : <b>' + state.marketFilters.onSaleOnly + '</b><br>';
-  html += 'Prix min/max : <b>' + (state.marketFilters.priceMin || '-') + ' / ' + (state.marketFilters.priceMax || '-') + '</b>';
-  html += '</div>';
-
-  html += '<div style="background:#eee;padding:10px;border-radius:8px;margin-bottom:12px;">';
-  html += '<b>Tous les boosts trouvés</b><br>';
-  if (state.boosts.length === 0) {
-    html += '<span style="color:#c0272d;">Aucun boost du tout dans state.boosts !</span>';
-  }
-  for (var i = 0; i < state.boosts.length; i++) {
-    var b = state.boosts[i];
-    var active = isBoostActive(b);
-    html += '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed #999;">';
-    html += 'Cible : ' + b.targetType + ' → ' + b.targetId + '<br>';
-    html += 'Statut : ' + esc(b.status) + (b.status === "actif" ? ' ✅' : ' ❌ (pas "actif")') + '<br>';
-    html += 'Expire : ' + (b.expiresAt ? new Date(b.expiresAt).toLocaleString('fr-FR') + (b.expiresAt > Date.now() ? ' ✅' : ' ❌ EXPIRÉ') : '<span style="color:#c0272d;">aucune date !</span>') + '<br>';
-    html += '<b>isBoostActive() : ' + (active ? '✅ true' : '❌ false') + '</b><br>';
-    var prodInState = null;
-    for (var j = 0; j < state.products.length; j++) { if (state.products[j].id === b.targetId) { prodInState = state.products[j]; break; } }
-    html += 'Produit chargé localement (state.products) : ' + (prodInState ? '✅ oui — "' + esc(prodInState.name) + '"' : '❌ NON, absent de state.products') + '<br>';
-    if (prodInState) {
-      html += 'isProductBoosted() pour ce produit : ' + (isProductBoosted(prodInState) ? '✅ true' : '❌ false') + '<br>';
-    }
-    html += '</div>';
-  }
-  html += '</div>';
-
-  html += '<div style="background:#eee;padding:10px;border-radius:8px;margin-bottom:12px;">';
-  html += '<b>Résultat de filteredProducts() (ce que le Marché utilise vraiment)</b><br>';
-  try {
-    var filtered = filteredProducts(true);
-    html += 'Nombre total après filtre : <b>' + filtered.length + '</b><br>';
-    for (var k = 0; k < state.boosts.length; k++) {
-      var bb = state.boosts[k];
-      if (bb.targetType === "product") {
-        var pos = -1;
-        for (var m = 0; m < filtered.length; m++) { if (filtered[m].id === bb.targetId) { pos = m; break; } }
-        html += 'Position de "' + bb.targetId + '" dans la liste finale : ' + (pos === -1 ? '<span style="color:#c0272d;">❌ ABSENT de la liste finale</span>' : '<span style="color:#1a7d1a;">✅ position ' + pos + '</span>') + '<br>';
-      }
-    }
-  } catch (e) {
-    html += '<span style="color:#c0272d;">❌ ERREUR pendant filteredProducts() : ' + esc(e.message) + '</span>';
-  }
-  html += '</div>';
-
-  html += '<div style="font-size:11px;color:#666;margin-top:20px;">Fais une capture de TOUTE cette page (défile si besoin) et envoie-la.</div>';
-  html += '</div>';
-  return html;
-}
+function renderBoostDebugPanel() { return window.__lzPro && __lzPro.renderBoostDebugPanel ? __lzPro.renderBoostDebugPanel.apply(this, arguments) : snsLazyPro(); }
 
 function buildHTML() {
   // Panneau de diagnostic temporaire — accessible en ajoutant #debugboost
@@ -13553,48 +13412,7 @@ function buildHTML() {
 // ---------- TABLEAU DE BORD PARTENAIRE (Option 4 — accès partagé) ----------
 // Connexion indépendante de tout le reste (ni compte Sounsouni, ni Admin)
 // — juste les identifiants configurés en Admin Groupe 1. Lecture seule.
-function renderPartnerDashboard() {
-  var html = '<div style="min-height:100vh;background:var(--bg-body);padding:20px 16px;">';
-  html += '<div style="text-align:center;margin-bottom:18px;font-weight:800;font-size:16px;">GE<span style="font-style:italic;font-weight:500;">market</span>S <span style="font-size:12px;font-weight:500;color:var(--text-dim);">— Espace partenaire</span></div>';
-
-  var hasAnyEnabled = state.dashboardPartners.some(function(p) { return p.enabled; });
-  if (!hasAnyEnabled) {
-    html += '<div class="empty-state"><i class="fa-solid fa-lock"></i><div class="title">Cet accès n\'est pas activé pour le moment.</div></div></div>';
-    return html;
-  }
-
-  if (!state.partnerDashboardUnlocked) {
-    html += '<div class="glass-card" style="padding:18px;max-width:360px;margin:40px auto 0;">';
-    html += '<label class="field-label" style="margin-top:0;">Nom d\'utilisateur</label>';
-    html += '<input class="input" value="' + esc(state.partnerGateUser || '') + '" data-bind="partnerGateUser" placeholder="Nom d\'utilisateur" />';
-    html += '<label class="field-label">Mot de passe</label>';
-    html += '<div style="position:relative;"><input class="input" type="password" style="padding-right:44px;" value="' + esc(state.partnerGatePass || '') + '" data-bind="partnerGatePass" placeholder="Mot de passe" /><button type="button" class="pw-eye-btn" data-action="toggle-pw-visibility" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text-dim);padding:8px;"><i class="fa-solid fa-eye"></i></button></div>';
-    if (state.partnerGateError) html += '<div style="color:var(--danger);font-size:12px;font-weight:700;margin-top:8px;">' + esc(state.partnerGateError) + '</div>';
-    html += '<button class="btn-primary" style="margin-top:16px;" data-action="submit-partner-gate"><i class="fa-solid fa-unlock"></i> Se connecter</button>';
-    html += '</div></div>';
-    return html;
-  }
-
-  var matchedPartner = state.dashboardPartners.find(function(p) { return p.id === state.partnerDashboardMatchedId; });
-  var parcels = matchedPartner ? state.externalParcels.filter(function(p) { return p.platform === matchedPartner.platform; }) : [];
-  html += '<div style="max-width:480px;margin:0 auto;">';
-  if (matchedPartner) html += '<div style="font-size:12px;color:var(--text-dim);margin-bottom:4px;">Connecté en tant que ' + esc(matchedPartner.platform) + '</div>';
-  html += '<div style="font-weight:800;font-size:15px;margin-bottom:12px;">Vos colis (' + parcels.length + ')</div>';
-  if (parcels.length === 0) {
-    html += '<div class="empty-state"><i class="fa-solid fa-box-open"></i><div class="title">Aucun colis enregistré pour l\'instant</div></div>';
-  } else {
-    for (var i = 0; i < parcels.length; i++) {
-      var p = parcels[i];
-      html += '<div class="glass-card" style="padding:12px;margin-bottom:10px;">';
-      html += '<div style="display:flex;justify-content:space-between;font-weight:800;font-size:12.5px;"><span>' + esc(p.trackingNumber) + '</span><span class="status-pill">' + translateStatus(p.status) + '</span></div>';
-      html += '<div style="font-size:11.5px;color:var(--text-dim);margin-top:2px;">' + esc(p.relaisShopName) + ' · ' + fmtDateTime(p.createdAt) + '</div>';
-      html += '</div>';
-    }
-  }
-  html += '<button class="link-btn" style="margin-top:10px;" data-action="logout-partner-dashboard">Se déconnecter</button>';
-  html += '</div></div>';
-  return html;
-}
+function renderPartnerDashboard() { return window.__lzPro && __lzPro.renderPartnerDashboard ? __lzPro.renderPartnerDashboard.apply(this, arguments) : snsLazyPro(); }
 
 // Fiche publique d'une cagnotte, consultable sans compte — la cotisation,
 // elle, exige de se connecter (l'argent doit toujours venir d'un vrai
@@ -13623,47 +13441,7 @@ function renderPublicCagnottePage(cagnotteId) {
   return html;
 }
 
-function renderPublicRelaisPage(relaisId) {
-  var account = null;
-  for (var i = 0; i < state.accounts.length; i++) {
-    if (state.accounts[i].id === relaisId) { account = state.accounts[i]; break; }
-  }
-  var html = '<div style="min-height:100vh;background:var(--bg-body);padding:20px 16px;font-family:inherit;">';
-  html += '<div style="text-align:center;margin-bottom:18px;">';
-  html += '<div style="display:inline-flex;align-items:center;gap:6px;font-weight:800;font-size:16px;color:var(--text-primary);">Sounsouni</div>';
-  html += '</div>';
-
-  if (!account || account.relaisApplicationStatus !== "approved") {
-    html += '<div class="empty-state"><i class="fa-solid fa-shop-slash"></i><div class="title">Ce Point de Retrait est introuvable</div></div>';
-    html += '</div>';
-    return html;
-  }
-
-  html += '<div class="glass-card" style="padding:18px;max-width:420px;margin:0 auto;">';
-  if (account.shopCoverPhoto) {
-    html += '<div style="width:100%;height:100px;border-radius:12px;overflow:hidden;margin-bottom:-32px;"><img loading="lazy" src="' + account.shopCoverPhoto + '" style="width:100%;height:100%;object-fit:cover;" /></div>';
-  }
-  if (account.shopProfilePhoto) {
-    html += '<img loading="lazy" src="' + account.shopProfilePhoto + '" style="width:60px;height:60px;border-radius:50%;object-fit:cover;display:block;margin:0 auto 10px;border:3px solid var(--bg-card);position:relative;" />';
-  } else {
-    html += '<div class="emoji-thumb" style="width:60px;height:60px;font-size:24px;margin:0 auto 10px;position:relative;border:3px solid var(--bg-card);"><i class="fa-solid fa-shop"></i></div>';
-  }
-  html += '<div style="font-weight:800;font-size:17px;text-align:center;">' + esc(account.shopName || account.name) + '</div>';
-  html += '<div style="font-size:12px;color:var(--text-dim);text-align:center;margin-top:2px;">Point de Retrait Sounsouni</div>';
-
-  html += '<div style="background:var(--bg-body);border-radius:10px;padding:12px;margin-top:16px;">';
-  html += '<div style="font-size:11px;font-weight:800;color:var(--text-dim);margin-bottom:4px;"><i class="fa-solid fa-location-dot"></i> Adresse</div>';
-  html += '<div style="font-size:13px;">' + esc(account.commune || '') + (account.quartier ? ' — ' + esc(account.quartier) : '') + '</div>';
-  if (account.addressDetail) html += '<div style="font-size:12.5px;color:var(--text-dim);margin-top:2px;">' + esc(account.addressDetail) + '</div>';
-  html += '</div>';
-
-  if (account.shopLat != null && account.shopLng != null) {
-    html += '<a href="https://www.google.com/maps/search/?api=1&query=' + account.shopLat + ',' + account.shopLng + '" target="_blank" class="btn-primary" style="display:block;text-align:center;margin-top:14px;text-decoration:none;"><i class="fa-solid fa-map-location-dot"></i> Ouvrir dans Google Maps</a>';
-  }
-  html += '<div style="font-size:11px;color:var(--text-dim);text-align:center;margin-top:16px;">Vous avez un colis à récupérer ici — présentez le code de retrait reçu par SMS.</div>';
-  html += '</div></div>';
-  return html;
-}
+function renderPublicRelaisPage() { return window.__lzPro && __lzPro.renderPublicRelaisPage ? __lzPro.renderPublicRelaisPage.apply(this, arguments) : snsLazyPro(); }
 
 // Introduction en 3 pages, montrée une seule fois par appareil, avant le
 // formulaire d'inscription — illustrations à base d'icônes (pas d'images
@@ -13979,84 +13757,10 @@ function googleResumeAfterRedirect() {
 }
 setTimeout(googleResumeAfterRedirect, 1500);
 
-function renderFindAccountModal() {
-  markFormShown("connexion");
-  var d = state.findAccountDraft;
-  var countryOptions = '';
-  for (var k = 0; k < COUNTRY_CODES.length; k++) {
-    var c = COUNTRY_CODES[k];
-    countryOptions += '<option value="' + c.code + '" ' + (d.countryCode === c.code ? 'selected' : '') + '>' + c.label + '</option>';
-  }
-  var html = '<div class="modal-overlay" id="find-account-overlay" data-action="close-find-account">';
-  html += '<div class="modal-sheet">';
-  html += '<button class="modal-close" data-action="close-find-account"><i class="fa-solid fa-xmark"></i></button>';
-  html += '<div class="section-title" style="margin-bottom:6px;"><i class="fa-solid fa-user-check"></i> ' + t("fa_title") + '</div>';
-  html += googleButtonHtml("g_login");
-  html += '<div style="font-size:11.5px;color:var(--text-dim);margin-bottom:14px;">' + t("fa_explainer") + '</div>';
-  html += '<label class="field-label" style="margin-top:0;">' + t("full_name") + '</label>';
-  html += '<input class="input" placeholder="' + t("name_placeholder_generic") + '" value="' + esc(d.name) + '" data-bind="findAccountDraft.name" />';
-  html += '<label class="field-label">' + t("phone") + '</label>';
-  html += '<div class="phone-group">';
-  html += '<select class="input" data-bind="findAccountDraft.countryCode" style="width:100px;flex-shrink:0;">' + countryOptions + '</select>';
-  html += '<input class="input" placeholder="' + t("phone_placeholder_generic") + '" value="' + esc(d.phone) + '" data-bind="findAccountDraft.phone" />';
-  html += '</div>';
-  html += '<label class="field-label">' + t("fa_password_optional") + '</label>';
-  html += '<div style="position:relative;"><input class="input" id="fa-password" type="password" style="padding-right:44px;" value="' + esc(d.password || '') + '" data-bind="findAccountDraft.password" /><button type="button" class="pw-eye-btn" data-action="toggle-pw-visibility" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text-dim);padding:8px;"><i class="fa-solid fa-eye"></i></button></div>';
-  html += '<button class="btn-primary" style="margin-top:18px;" data-action="attempt-find-account">' + t("find_my_account") + '</button>';
-  html += '<button class="link-btn" style="width:100%;text-align:center;margin-top:12px;" data-action="open-forgot-password"><i class="fa-solid fa-circle-question"></i> ' + t("forgot_password") + '</button>';
-  html += '</div></div>';
-  html = honeypotFieldHtml("findAccountDraft") + html;
-  return html;
-}
+function renderFindAccountModal() { return window.__lzPlus && __lzPlus.renderFindAccountModal ? __lzPlus.renderFindAccountModal.apply(this, arguments) : snsLazyPlus(); }
 
 // ---------- \u00c9TAPE 2 (Vendeur) : TYPE DE VENDEUR ----------
-function renderOnboardStepVendorType(d) {
-  // Venant du menu "Changer de rôle" (compte déjà existant), revenir en
-  // arrière ne doit jamais ramener au formulaire d'inscription complet
-  // (il n'y a pas d'étape "identité" dans ce parcours) — mais directement
-  // là où la personne se trouvait avant, dans "Changer de rôle".
-  var vtBackAction = d.isSecondAccountFlow
-    ? ' data-action="cancel-onboard-to-role-menu"'
-    : ' data-action="onboard-back-step" data-value="identity"';
-  var html = '<button class="link-btn" style="margin-bottom:14px"' + vtBackAction + '><i class="fa-solid fa-arrow-left"></i> ' + t("relais_apply_back") + '</button>';
-  // Même fond blanc opaque que l'étape "Vendeur International" juste après
-  // — ce texte s'affichait directement sur la photo de fond de la carte
-  // d'inscription, illisible par endroits selon la photo choisie.
-  html += '<div style="background:rgba(255,255,255,0.94);border-radius:14px;padding:14px 16px;margin-bottom:10px;">';
-  html += '<div class="section-title" style="margin-bottom:4px;font-weight:800;">' + t("vt_question") + '</div>';
-  html += '<div style="font-size:11.5px;color:var(--text-primary);">' + t("vt_hint") + '</div>';
-  html += '</div>';
-  html += '<div style="display:flex;flex-direction:column;gap:10px;">';
-  var types = [
-    ["particulier", "fa-user", t("vt_particulier"), t("vt_particulier_sub")],
-    ["restaurant", "fa-utensils", t("vt_restaurant"), t("vt_restaurant_sub")],
-    ["agriculteur", "fa-seedling", t("vt_agriculteur"), t("vt_agriculteur_sub")],
-    ["entreprise", "fa-building", t("vt_entreprise"), t("vt_entreprise_sub")],
-    ["international", "fa-earth-asia", t("vt_international"), t("vt_international_sub")]
-  ];
-  // Les 4 premiers types supposent tous une présence physique en Afrique
-  // de l'Ouest (commune/quartier, livraison locale) — les proposer à un
-  // compte enregistré depuis un autre continent (ex : Inde) n'a aucun
-  // sens et ne ferait que l'embrouiller. Un numéro sénégalais, ivoirien,
-  // etc. reste "local" et garde les 5 options. Seul "Vendeur
-  // International" reste pertinent pour un numéro hors Afrique.
-  if (!isAfricanCountryCode(d.countryCode)) {
-    types = types.filter(function(vt) { return vt[0] === "international"; });
-  } else {
-    // Inverse : un compte africain (Mali, Sénégal, etc.) n'a aucune
-    // raison de voir "Vendeur International" — ce parcours (agent de
-    // sourcing, MOQ, groupage) ne concerne que les comptes hors Afrique.
-    types = types.filter(function(vt) { return vt[0] !== "international"; });
-  }
-  for (var vi = 0; vi < types.length; vi++) {
-    var vt = types[vi];
-    html += '<button type="button" class="vendor-hub-card" data-action="set-onboard-vendor-type" data-value="' + vt[0] + '">';
-    html += '<i class="fa-solid ' + vt[1] + '"></i><div><div class="vh-title">' + vt[2] + '</div><div class="vh-sub">' + vt[3] + '</div></div><i class="fa-solid fa-chevron-right"></i>';
-    html += '</button>';
-  }
-  html += '</div>';
-  return html;
-}
+function renderOnboardStepVendorType() { return window.__lzPro && __lzPro.renderOnboardStepVendorType ? __lzPro.renderOnboardStepVendorType.apply(this, arguments) : snsLazyPro(); }
 
 // ---------- \u00c9TAPE 3 (Restaurant / Traiteur) ----------
 // ---------- ÉTAPE 3 (Vendeur International) ----------
@@ -14064,67 +13768,7 @@ function renderOnboardStepVendorType(d) {
 // physique au Mali. Son pays est déjà connu via l'indicatif téléphonique
 // (voir countryForCode dans registerAccount). Le MOQ, le poids et le
 // volume se règlent article par article, au moment de la publication.
-function renderOnboardStepInternational(d) {
-  var detectedCountry = countryForCode(d.countryCode || "+223");
-  var agents = sourcingAgentsForCountry(detectedCountry);
-  // Un compte hors Afrique ne voit QUE cette option à l'étape précédente
-  // (voir renderOnboardStepVendorType) — y revenir en arrière n'aurait
-  // aucun intérêt (une seule carte à re-choisir) et prêterait à
-  // confusion. On retourne donc directement au menu "Changer de rôle".
-  var isForeignAccount = !isAfricanCountryCode(d.countryCode);
-  var backAction = isForeignAccount
-    ? ' data-action="cancel-onboard-to-role-menu"'
-    : ' data-action="onboard-back-step" data-value="vendorType"';
-  var html = '<button class="link-btn" style="margin-bottom:14px"' + backAction + '><i class="fa-solid fa-arrow-left"></i> ' + t("relais_apply_back") + '</button>';
-  // Fond blanc opaque autour du texte de cette étape : contrairement à
-  // l'étape précédente (des cartes blanches par nature), ce texte était
-  // affiché à même la photo de fond de la carte d'inscription — illisible
-  // par endroits selon la photo choisie. Renforcé en gras là où c'est le
-  // plus important (titre, adresse à donner à l'agent).
-  html += '<div style="background:rgba(255,255,255,0.94);border-radius:14px;padding:14px 16px;">';
-  html += '<div class="section-title" style="margin-bottom:4px;font-weight:800;"><i class="fa-solid fa-earth-asia"></i> ' + t("intl_title") + '</div>';
-  html += '<div style="font-size:11.5px;color:var(--text-primary);margin-bottom:16px;">' + t("intl_explainer") + '</div>';
-  html += '<label class="field-label">' + t("intl_company_name") + '</label>';
-  // Fond blanc pur + bordure plus marquée sur les champs eux-mêmes : sans
-  // ça, ils se confondaient presque avec le fond blanc cassé ajouté
-  // ci-dessus (à peine 2-3 nuances d'écart), rendant les champs difficiles
-  // à distinguer du texte autour.
-  html += '<input class="input" style="background:#ffffff;border-color:var(--text-dim);" placeholder="' + t("intl_company_placeholder") + '" value="' + esc(d.shopName || '') + '" data-bind="onboardDraft.shopName" />';
-  html += '<div style="font-size:11px;color:var(--text-primary);margin-top:8px;"><i class="fa-solid fa-circle-info"></i> ' + t("intl_country_note") + '<strong>' + esc(detectedCountry) + '</strong></div>';
-  html += '<label class="field-label">' + t("intl_shop_address_label") + '</label>';
-  html += '<textarea class="input" style="background:#ffffff;border-color:var(--text-dim);" rows="2" placeholder="' + t("intl_shop_address_placeholder") + '" data-bind="onboardDraft.shopAddress">' + esc(d.shopAddress || '') + '</textarea>';
-  html += '<div style="font-size:10.5px;color:var(--text-primary);font-weight:700;margin-top:4px;margin-bottom:14px;">' + t("intl_shop_address_hint") + '</div>';
-  // Chaque vendeur choisit lui-même son agent — c'est cette personne qui
-  // vérifiera ses paiements et lui enverra l'argent. Un agent ne gère
-  // jamais un vendeur qu'un autre agent gère déjà, pour éviter toute
-  // confusion sur le terrain (voir renderAgentSourcing, filtré par ce lien).
-  if (agents.length === 0) {
-    html += '<div style="font-size:11.5px;color:var(--danger);background:rgba(255,85,102,0.08);padding:10px 12px;border-radius:10px;margin-top:14px;font-weight:700;"><i class="fa-solid fa-triangle-exclamation"></i> ' + t("intl_no_agent_yet") + '</div>';
-  } else {
-    html += '<label class="field-label">' + t("intl_choose_agent") + '</label>';
-    html += '<select class="input" style="background:#ffffff;border-color:var(--text-dim);" data-bind="onboardDraft.sourcingAgentId">';
-    html += '<option value="">' + t("intl_choose_agent_placeholder") + '</option>';
-    for (var ai = 0; ai < agents.length; ai++) {
-      html += '<option value="' + agents[ai].id + '" ' + (d.sourcingAgentId === agents[ai].id ? 'selected' : '') + '>' + esc(agents[ai].name) + '</option>';
-    }
-    html += '</select>';
-    html += '<div style="font-size:10.5px;color:var(--text-primary);margin-top:4px;">' + t("intl_choose_agent_hint") + '</div>';
-  }
-  html += '</div>';
-  // Le bouton reste désactivé tant qu'aucun agent valide n'est choisi —
-  // que ce soit parce qu'il n'en existe encore aucun (rien à choisir), ou
-  // parce qu'il y en a mais que le vendeur n'a pas encore cliqué dessus.
-  // Sans agent assigné, personne ne pourrait jamais vérifier ses
-  // paiements ni suivre sa commande une fois publiée.
-  var canCreateIntlAccount = agents.length > 0 && !!d.sourcingAgentId;
-  // Toujours cliquable (jamais "disabled" au sens HTML) même quand la
-  // condition n'est pas remplie — un bouton vraiment désactivé ne déclenche
-  // aucun clic du tout, donc aucun message ne peut s'afficher pour
-  // expliquer pourquoi. On simule juste l'apparence grisée, et le clic
-  // montre un message clair au lieu de ne rien faire.
-  html += '<button class="btn-primary" style="margin-top:22px;' + (canCreateIntlAccount ? '' : 'opacity:0.5;') + '" data-action="' + (canCreateIntlAccount ? 'complete-onboarding' : 'agent-required-hint') + '">' + t("vo_create_account") + ' <i class="fa-solid fa-arrow-right"></i></button>';
-  return html;
-}
+function renderOnboardStepInternational() { return window.__lzPlus && __lzPlus.renderOnboardStepInternational ? __lzPlus.renderOnboardStepInternational.apply(this, arguments) : snsLazyPlus(); }
 
 // ---------- ÉTAPE 3 (Restaurant / Traiteur) ----------
 function renderOnboardStepRestaurant(d) {
@@ -14177,41 +13821,7 @@ function renderOnboardStepSectorChoice(d) {
 }
 
 // ---------- \u00c9TAPE 4 (Entreprise) : D\u00c9TAILS SELON LE SECTEUR ----------
-function renderOnboardStepSectorDetails(d) {
-  var sectorKey = (d.sellerSector && SECTOR_TYPES[d.sellerSector]) ? d.sellerSector : "boutique";
-  var sector = SECTOR_TYPES[sectorKey];
-  var html = '<button class="link-btn" style="margin-bottom:14px" data-action="onboard-back-step" data-value="sectorChoice"><i class="fa-solid fa-arrow-left"></i> ' + t("relais_apply_back") + '</button>';
-  html += '<div class="section-title" style="margin-bottom:14px;"><i class="fa-solid ' + sector.icon + '"></i> ' + translateSectorLabel(sectorKey) + '</div>';
-  html += '<label class="field-label">' + t("vo_establishment_name") + '</label>';
-  html += '<input class="input" placeholder="Ex : \u00c9cole Avenir" value="' + esc(d.shopName || '') + '" data-bind="onboardDraft.shopName" />';
-  if (d.sellerSector === "education") {
-    html += '<label class="field-label">' + t("vo_domaine_enseigne") + '</label>';
-    html += '<input class="input" placeholder="' + t("vo_domaine_placeholder") + '" value="' + esc(d.domaineEnseigne || '') + '" data-bind="onboardDraft.domaineEnseigne" />';
-  } else if (d.sellerSector === "sante") {
-    html += '<label class="field-label">' + t("vo_specialite") + '</label>';
-    html += '<input class="input" placeholder="' + t("vo_specialite_placeholder") + '" value="' + esc(d.specialiteSante || '') + '" data-bind="onboardDraft.specialiteSante" />';
-  } else if (d.sellerSector === "beaute") {
-    html += '<label class="field-label">' + t("vo_services_offered") + '</label>';
-    html += '<input class="input" placeholder="' + t("vo_services_beaute_placeholder") + '" value="' + esc(d.servicesBeaute || '') + '" data-bind="onboardDraft.servicesBeaute" />';
-  } else if (d.sellerSector === "automobile") {
-    html += '<label class="field-label">' + t("vo_services_auto_title") + '</label>';
-    html += '<input class="input" placeholder="' + t("vo_services_auto_placeholder") + '" value="' + esc(d.servicesAuto || '') + '" data-bind="onboardDraft.servicesAuto" />';
-  } else if (d.sellerSector === "hotellerie") {
-    html += '<label class="field-label">' + t("vo_type_etablissement") + '</label>';
-    html += '<input class="input" placeholder="' + t("vo_type_etablissement_placeholder") + '" value="' + esc(d.typeEtablissement || '') + '" data-bind="onboardDraft.typeEtablissement" />';
-    html += '<label class="field-label">' + t("vo_nb_chambres") + '</label>';
-    html += '<input class="input" type="number" placeholder="' + t("vo_nb_chambres_placeholder") + '" value="' + esc(d.nombreChambres || '') + '" data-bind="onboardDraft.nombreChambres" />';
-  } else if (d.sellerSector === "decoration") {
-    html += '<label class="field-label">' + t("vo_services_offered") + '</label>';
-    html += '<input class="input" placeholder="' + t("vo_services_deco_placeholder") + '" value="' + esc(d.servicesDecoration || '') + '" data-bind="onboardDraft.servicesDecoration" />';
-  } else if (d.sellerSector === "evenementiel") {
-    html += '<label class="field-label">' + t("vo_services_offered") + '</label>';
-    html += '<input class="input" placeholder="' + t("vo_services_event_placeholder") + '" value="' + esc(d.servicesEvenementiel || '') + '" data-bind="onboardDraft.servicesEvenementiel" />';
-  }
-  html += renderVendorContactFields(d);
-  html += '<button class="btn-primary" style="margin-top:22px" data-action="complete-onboarding">' + t("vo_create_account") + ' <i class="fa-solid fa-arrow-right"></i></button>';
-  return html;
-}
+function renderOnboardStepSectorDetails() { return window.__lzPro && __lzPro.renderOnboardStepSectorDetails ? __lzPro.renderOnboardStepSectorDetails.apply(this, arguments) : snsLazyPro(); }
 
 // Champs de contact partag\u00e9s par tous les vendeurs non-Particulier
 // (t\u00e9l\u00e9phone pro, adresse, position GPS).
@@ -14342,42 +13952,7 @@ function renderRelaisPolicyStandalone() { return window.__lzPro && __lzPro.rende
 
 
 
-function renderBecomeRelais() {
-  var d = state.relaisApplyDraft;
-  var gpsOk = d.shopLat != null && d.shopLng != null;
-  var communeOptions = communeSelectOptionsHtml(d.commune, d.communeProche, "Choisir\u2026");
-  var quartierListBr = resolveQuartierListForCommune(d.commune, d.communeProche);
-  var html = '<button class="link-btn" style="margin-bottom:14px" data-action="close-become-relais"><i class="fa-solid fa-arrow-left"></i> ' + t("relais_apply_back") + '</button>';
-  html += '<div class="section-title" style="margin-bottom:14px;">' + t("relais_apply_title") + '</div>';
-  if (!state.profile.email) {
-    html += '<label class="field-label">' + t("email_optional") + '</label>';
-    html += '<input class="input" type="text" inputmode="email" autocomplete="email" placeholder="exemple@email.com" value="' + esc(d.email || '') + '" data-bind="relaisApplyDraft.email" />';
-  }
-  html += '<label class="field-label">' + t("relais_apply_shop_name") + '</label>' +
-    '<input class="input" placeholder="' + t("relais_apply_shop_name_placeholder") + '" value="' + esc(d.shopName || '') + '" data-bind="relaisApplyDraft.shopName" />' +
-    '<label class="field-label">' + t("shop_customize_commune") + ' *</label>' +
-    '<select class="input" data-bind="relaisApplyDraft.commune" data-action-change="relais-apply-commune-changed">' + communeOptions + '</select>' +
-    '<label class="field-label">' + t("shop_customize_quartier") + ' *</label>' +
-    renderQuartierFieldWithToggle(d.commune, d.communeProche, d.quartier, "relaisApplyDraft.quartier", "relais-apply", "Choisir\u2026") +
-    renderAutreQuartierField("relaisApply") +
-    '<label class="field-label">' + t("relais_apply_precision") + '</label>' +
-    '<input class="input" placeholder="' + t("relais_apply_precision_placeholder") + '" value="' + esc(d.addressDetail || '') + '" data-bind="relaisApplyDraft.addressDetail" />' +
-    '<label class="field-label">' + t("relais_apply_gps_label") + '</label>' +
-    '<button type="button" class="btn-secondary" style="margin-top:4px" data-action="capture-relais-apply-gps">' +
-    '<i class="fa-solid fa-location-crosshairs"></i> ' + (gpsOk ? t("relais_apply_gps_recapture") : t("relais_apply_gps_locate")) +
-    '</button>' +
-    (gpsOk ? '<div style="font-size:11px;color:var(--text-dim);margin-top:6px">📍 ' + d.shopLat.toFixed(5) + ', ' + d.shopLng.toFixed(5) + '</div>' : '<div style="font-size:11px;color:var(--text-dim);margin-top:6px">' + t("relais_apply_gps_required") + '</div>') +
-    renderGpsPasteField("relaisApplyDraft.shopLat", "relaisApplyDraft.shopLng") +
-    '<label class="field-label">' + t("relais_apply_photo_label") + '</label>' +
-    (d.selfiePhotoUri
-      ? '<div style="position:relative;width:100%;height:110px;border-radius:10px;overflow:hidden;margin-top:4px;"><img loading="lazy" src="' + verifSrc(d.selfiePhotoUri) + '" style="width:100%;height:100%;object-fit:cover;" /><button type="button" data-action="remove-relais-apply-selfie" style="position:absolute;top:4px;right:4px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,0.6);color:white;border:none;font-size:10px;"><i class="fa-solid fa-xmark"></i></button></div>'
-      : '<div style="position:relative;margin-top:4px;"><div class="file-upload-btn" style="display:flex;align-items:center;justify-content:center;gap:8px;border:1.5px dashed var(--border-color);background:var(--bg-body);color:var(--text-secondary);font-size:13px;font-weight:700;padding:12px;border-radius:12px;"><i class="fa-solid fa-user"></i> ' + t("relais_apply_photo_upload") + '</div><input type="file" accept="image/*" data-action-file="relais-apply-selfie" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;" /></div>') +
-    '<label class="field-label">' + t("relais_apply_docs_label") + '</label>' +
-    renderRelaisApplyDocsFields(d.verificationDocs || []) +
-    '<div style="font-size:10.5px;color:var(--text-dim);margin-top:6px;">' + t("relais_apply_docs_hint") + '</div>';
-  html += '<button class="btn-primary" style="margin-top:22px" data-action="submit-become-relais">' + t("relais_apply_submit") + ' <i class="fa-solid fa-arrow-right"></i></button>';
-  return html;
-}
+function renderBecomeRelais() { return window.__lzPro && __lzPro.renderBecomeRelais ? __lzPro.renderBecomeRelais.apply(this, arguments) : snsLazyPro(); }
 
 function renderRelaisApplyDocsFields() { return window.__lzPro && __lzPro.renderRelaisApplyDocsFields ? __lzPro.renderRelaisApplyDocsFields.apply(this, arguments) : snsLazyPro(); }
 
@@ -14412,81 +13987,12 @@ var INTL_PROHIBITED_TEXT = {
   en: { title: "International seller commitment", intro: "On Sounsouni, your items are sold to customers in Mali. It is strictly forbidden to sell:", items: ["weapons, ammunition and explosives", "drugs and narcotics", "medicines without authorization", "alcohol and tobacco", "counterfeit products", "stolen or doubtful products", "any product banned from export in your country or from import into Mali"], outro: "Any forbidden item will be removed, and the account may be suspended. You alone are responsible for the products you sell. Your payments go through your sourcing agent.", check: "I commit to sell no forbidden product, and I accept that my items and account may be removed if I break this rule.", btn: "I commit — Create my account", back: "Back" },
   hi: { title: "अंतरराष्ट्रीय विक्रेता की प्रतिबद्धता", intro: "Sounsouni पर आपके उत्पाद माली के ग्राहकों को बेचे जाते हैं। इन्हें बेचना सख्त मना है:", items: ["हथियार, गोला-बारूद और विस्फोटक", "ड्रग्स और नशीले पदार्थ", "बिना अनुमति की दवाइयाँ", "शराब और तंबाकू", "नकली उत्पाद", "चोरी के या संदिग्ध उत्पाद", "आपके देश से निर्यात या माली में आयात पर प्रतिबंधित कोई भी उत्पाद"], outro: "कोई भी प्रतिबंधित उत्पाद हटा दिया जाएगा, और खाता निलंबित हो सकता है। आप अपने उत्पादों के लिए अकेले जिम्मेदार हैं। आपके भुगतान आपके सोर्सिंग एजेंट के माध्यम से होते हैं।", check: "मैं कोई प्रतिबंधित उत्पाद नहीं बेचने की प्रतिबद्धता करता/करती हूँ, और नियम तोड़ने पर मेरे उत्पाद और खाता हटाए जा सकते हैं।", btn: "मैं प्रतिबद्ध हूँ — खाता बनाएँ", back: "वापस" }
 };
-function renderOnboardStepProhibitedGoods(d) {
-  if (d.sellerType === "international") {
-    var T = INTL_PROHIBITED_TEXT[state.language] || INTL_PROHIBITED_TEXT.en;
-    var h = '<button class="link-btn" style="margin-bottom:14px" data-action="onboard-back-step" data-value="internationalDetails"><i class="fa-solid fa-arrow-left"></i> ' + T.back + '</button>';
-    h += '<div style="background:rgba(255,255,255,0.94);border-radius:14px;padding:12px 14px;margin-bottom:10px;"><div class="section-title" style="margin:0;font-weight:800;"><i class="fa-solid fa-scale-balanced"></i> ' + T.title + '</div></div>';
-    h += '<div class="glass-card" style="padding:16px;font-size:13px;line-height:1.6;background:rgba(255,255,255,0.92);"><p style="margin:0 0 10px;">' + T.intro + '</p><ul style="margin:0 0 10px;padding-left:18px;">';
-    T.items.forEach(function(it) { h += '<li>' + it + '</li>'; });
-    h += '</ul><p style="margin:0;">' + T.outro + '</p></div>';
-    h += '<label style="display:flex;gap:10px;align-items:flex-start;margin:16px 0;font-size:13px;background:rgba(255,255,255,0.94);border-radius:10px;padding:12px;cursor:pointer;"><input type="checkbox" id="prohibited-goods-checkbox" style="margin-top:3px;width:18px;height:18px;flex-shrink:0;" /><span>' + T.check + '</span></label>';
-    h += '<button class="btn-primary" data-action="accept-prohibited-goods-consent"><i class="fa-solid fa-check"></i> ' + T.btn + '</button>';
-    return h;
-  }
-  var backStep = d.prohibitedConsentReturnStep || "vendorType";
-  if (backStep === "prohibitedGoodsConsent" || backStep === "commissionConsent") backStep = d.commissionConsentReturnStep || "vendorType";
-  var html = '<button class="link-btn" style="margin-bottom:14px" data-action="onboard-back-step" data-value="' + backStep + '"><i class="fa-solid fa-arrow-left"></i> Retour</button>';
-  html += '<div class="section-title" style="margin-bottom:14px;"><i class="fa-solid fa-scale-balanced"></i> Engagement du vendeur</div>';
-  html += '<div class="glass-card" style="padding:16px;font-size:13px;line-height:1.6;background:rgba(255,255,255,0.92);">';
-  html += '<p style="margin:0 0 10px;">Sur Sounsouni, il est strictement interdit de vendre des produits interdits par la loi malienne, notamment :</p>';
-  html += '<ul style="margin:0 0 10px;padding-left:18px;">';
-  html += '<li>armes, munitions et explosifs</li>';
-  html += '<li>drogues et stupéfiants</li>';
-  html += '<li>médicaments sans autorisation</li>';
-  html += '<li>alcool et tabac</li>';
-  html += '<li>produits contrefaits</li>';
-  html += '<li>produits volés ou d\'origine douteuse</li>';
-  html += '<li>tout autre produit dont la vente est interdite au Mali</li>';
-  html += '</ul>';
-  html += '<p style="margin:0;">Tout article interdit sera retiré, et le compte du vendeur pourra être suspendu. Le vendeur reste seul responsable des produits qu\'il met en vente.</p>';
-  html += '</div>';
-  html += '<label style="display:flex;gap:10px;align-items:flex-start;margin:16px 0;font-size:13px;background:rgba(255,255,255,0.94);border-radius:10px;padding:12px;cursor:pointer;">';
-  html += '<input type="checkbox" id="prohibited-goods-checkbox" style="margin-top:3px;width:18px;height:18px;flex-shrink:0;" />';
-  html += '<span>Je m\'engage à ne vendre aucun produit interdit par la loi malienne, et j\'accepte que mes articles et mon compte puissent être retirés en cas de non-respect.</span>';
-  html += '</label>';
-  html += '<button class="btn-primary" data-action="accept-prohibited-goods-consent"><i class="fa-solid fa-check"></i> Je m\'engage — Créer mon compte</button>';
-  return html;
-}
+function renderOnboardStepProhibitedGoods() { return window.__lzPro && __lzPro.renderOnboardStepProhibitedGoods ? __lzPro.renderOnboardStepProhibitedGoods.apply(this, arguments) : snsLazyPro(); }
 
 // Écran de lecture seule, accessible depuis la boutique à tout moment.
 function renderSellerPolicyStandalone() { return window.__lzPro && __lzPro.renderSellerPolicyStandalone ? __lzPro.renderSellerPolicyStandalone.apply(this, arguments) : snsLazyPro(); }
 
-function renderOnboardStepRelais(d) {
-  var gpsOk = d.shopLat != null && d.shopLng != null;
-  var communeOptions = communeSelectOptionsHtml(d.commune, d.communeProche, "Choisir\u2026");
-  var quartierListOb = resolveQuartierListForCommune(d.commune, d.communeProche);
-  var html = '<button class="link-btn" style="margin-bottom:14px" data-action="onboard-back-step" data-value="identity"><i class="fa-solid fa-arrow-left"></i> ' + t("relais_apply_back") + '</button>';
-  html += '<div class="section-title" style="margin-bottom:14px;">' + t("vo_relais_title") + '</div>';
-  if (!d.email) {
-    html += '<label class="field-label">' + t("email_optional") + '</label>';
-    html += '<input class="input" type="text" inputmode="email" autocomplete="email" placeholder="exemple@email.com" value="' + esc(d.email || '') + '" data-bind="onboardDraft.email" />';
-  }
-  html += '<label class="field-label">' + t("relais_apply_shop_name") + '</label>' +
-    '<input class="input" placeholder="' + t("relais_apply_shop_name_placeholder") + '" value="' + esc(d.shopName || '') + '" data-bind="onboardDraft.shopName" />' +
-    '<label class="field-label">' + t("shop_customize_commune") + ' *</label>' +
-    '<select class="input" data-bind="onboardDraft.commune" data-action-change="commune-changed">' + communeOptions + '</select>' +
-    '<label class="field-label">' + t("shop_customize_quartier") + ' *</label>' +
-    renderQuartierFieldWithToggle(d.commune, d.communeProche, d.quartier, "onboardDraft.quartier", "onboard", "Choisir\u2026") +
-    renderAutreQuartierField("onboard") +
-    '<label class="field-label">' + t("relais_apply_precision") + '</label>' +
-    '<input class="input" placeholder="' + t("relais_apply_precision_placeholder") + '" value="' + esc(d.addressDetail || '') + '" data-bind="onboardDraft.addressDetail" />' +
-    '<label class="field-label">' + t("relais_apply_gps_label") + '</label>' +
-    '<button type="button" class="btn-secondary" style="margin-top:4px" data-action="capture-shop-gps">' +
-    '<i class="fa-solid fa-location-crosshairs"></i> ' + (gpsOk ? t("relais_apply_gps_recapture") : t("vo_locate_activity")) +
-    '</button>' +
-    (gpsOk ? '<div style="font-size:11px;color:var(--text-dim);margin-top:6px">\ud83d\udccd ' + d.shopLat.toFixed(5) + ', ' + d.shopLng.toFixed(5) + '</div>' : '<div style="font-size:11px;color:var(--text-dim);margin-top:6px">' + t("relais_apply_gps_required") + '</div>') +
-    renderGpsPasteField("onboardDraft.shopLat", "onboardDraft.shopLng") +
-    '<label class="field-label">' + t("relais_apply_photo_label") + '</label>' +
-    (d.selfiePhotoUri
-      ? '<div style="position:relative;width:100%;height:110px;border-radius:10px;overflow:hidden;margin-top:4px;"><img loading="lazy" src="' + verifSrc(d.selfiePhotoUri) + '" style="width:100%;height:100%;object-fit:cover;" /><button type="button" data-action="remove-selfie-photo" style="position:absolute;top:4px;right:4px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,0.6);color:white;border:none;font-size:10px;"><i class="fa-solid fa-xmark"></i></button></div>'
-      : '<div style="position:relative;margin-top:4px;"><div class="file-upload-btn" style="display:flex;align-items:center;justify-content:center;gap:8px;border:1.5px dashed var(--border-color);background:var(--bg-body);color:var(--text-secondary);font-size:13px;font-weight:700;padding:12px;border-radius:12px;"><i class="fa-solid fa-user"></i> ' + t("relais_apply_photo_upload") + '</div><input type="file" accept="image/*" data-action-file="selfie-photo" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;" /></div>') +
-    '<label class="field-label">' + t("relais_apply_docs_label") + '</label>' +
-    renderVerificationDocsFields(d.verificationDocs || []) +
-    '<div style="font-size:10.5px;color:var(--text-dim);margin-top:6px;">' + t("relais_apply_docs_hint") + '</div>';
-  html += '<button class="btn-primary" style="margin-top:22px" data-action="complete-onboarding">' + t("vo_create_account") + ' <i class="fa-solid fa-arrow-right"></i></button>';
-  return html;
-}
+function renderOnboardStepRelais() { return window.__lzPro && __lzPro.renderOnboardStepRelais ? __lzPro.renderOnboardStepRelais.apply(this, arguments) : snsLazyPro(); }
 
 // ---------- MODALES : CHOIX DU TYPE DE VENDEUR (2 étapes) ----------
 // ---------- MODALE : CHANGER DE RÔLE ----------
@@ -14599,27 +14105,7 @@ function gestionRespond(cid, accept) {
     gestionRefresh(true).then(function() { if (accept) gestionOpen(cid); });
   });
 }
-function renderGestionRoleSection() {
-  if (!state.profile) return "";
-  var g = gestionState(), html = "";
-  var canCreate = !!(state.profile.shopName || state.profile.sellerType) && !(g.companies || []).some(function(c) { return c.isOwner; });
-  if (!(g.companies || []).length && !(g.invites || []).length && !canCreate) return "";
-  html += '<div class="divider-dashed" style="margin:14px 0;"></div>';
-  html += '<div style="font-size:11px;font-weight:700;color:var(--text-dim);margin-bottom:8px;"><i class="fa-solid fa-book"></i> ' + t("gx_title") + '</div>';
-  (g.invites || []).forEach(function(c) {
-    html += '<div class="glass-card" style="padding:10px 12px;margin-bottom:8px;border:1.5px solid var(--accent);">';
-    html += '<div style="font-size:12.5px;margin-bottom:8px;"><b>' + esc(c.name) + '</b> ' + t("gx_invited_as") + ' <b>' + t("gx_r_" + c.role) + '</b></div>';
-    html += '<div style="display:flex;gap:8px;"><button class="btn-primary" style="flex:1;padding:8px;font-size:13px;" data-action="gx-accept" data-value="' + esc(c.id) + '">' + t("gx_join") + '</button><button class="link-btn" style="flex:1;font-size:13px;" data-action="gx-refuse" data-value="' + esc(c.id) + '">' + t("gx_refuse") + '</button></div></div>';
-  });
-  (g.companies || []).forEach(function(c) {
-    html += '<button type="button" class="card-row" style="width:100%;text-align:left;margin-bottom:6px;" data-action="gx-open" data-value="' + esc(c.id) + '">';
-    html += '<div class="emoji-thumb" style="width:32px;height:32px;font-size:13px;"><i class="fa-solid fa-book"></i></div>';
-    html += '<div style="flex:1;min-width:0;"><div style="font-weight:700;font-size:12px;">' + t("gx_r_" + c.role) + ' – ' + esc(c.name) + '</div><div style="font-size:10px;color:' + (c.expired ? 'var(--danger)' : 'var(--text-dim)') + ';">' + (c.expired ? t("gx_expired") : t("gx_sub")) + '</div></div>';
-    html += '<i class="fa-solid fa-chevron-right" style="color:var(--text-dim);font-size:11px;"></i></button>';
-  });
-  if (canCreate) html += '<button type="button" class="link-btn" style="width:100%;text-align:center;font-size:12px;" data-action="gx-create"><i class="fa-solid fa-plus"></i> ' + t("gx_create") + '</button>';
-  return html;
-}
+function renderGestionRoleSection() { return window.__lzPro && __lzPro.renderGestionRoleSection ? __lzPro.renderGestionRoleSection.apply(this, arguments) : snsLazyPro(); }
 
 // ---- Catalogue Facebook / Instagram / WhatsApp de la boutique (31/10/2026) ----
 // Le fichier c/<boutique>.csv est fabriqué par GitHub toutes les 10 min
@@ -14662,43 +14148,7 @@ function vtMyCount() {
   var me = state.profile && state.profile.id;
   return (state.products || []).filter(function(p) { return p && p.sellerId === me && !p.banned && !p.deleted && !p.hidden && p.moderationStatus !== "pending" && p.moderationStatus !== "rejected" && Number(p.price) > 0; }).length;
 }
-function renderVitrineModal() {
-  var d = state.vitrineDraft, me = state.profile; if (!me) return "";
-  var slug = vtSlug(d.slug), bad = slug.length < 3 ? vt("short") : (vtSlugTaken(slug) ? vt("taken") : "");
-  var th = VT_THEMES.filter(function(x) { return x.id === d.theme; })[0] || VT_THEMES[0];
-  var link = "https://sounsouni.pro/" + slug;
-  var live = window._vtLive && window._vtLive.boutiques && window._vtLive.boutiques[slug] === me.id;
-  var html = '<div class="modal-overlay" data-action="close-vitrine"><div class="modal-sheet">';
-  html += '<div style="position:sticky;top:-1px;z-index:5;display:flex;align-items:center;gap:10px;margin:-6px -4px 12px;padding:8px 4px;background:var(--bg-card,#fff);border-bottom:1px solid var(--border-color);"><button type="button" class="link-btn" style="margin:0;font-weight:700;font-size:15px;display:inline-flex;align-items:center;gap:8px;padding:8px 4px;" data-action="close-vitrine"><i class="fa-solid fa-arrow-left"></i> ' + t("seller_back") + '</button></div>';
-  html += '<div class="section-title" style="margin-bottom:8px;"><i class="fa-solid fa-store"></i> ' + vt("title") + '</div>';
-  html += '<div style="font-size:12.5px;color:var(--text-dim);line-height:1.5;margin-bottom:14px;">' + vt("intro") + '</div>';
-  html += '<label class="field-label" style="margin-top:0;">' + vt("addr") + '</label>';
-  html += '<div style="display:flex;align-items:center;border:1.5px solid ' + (bad ? 'var(--danger,#c0392b)' : 'var(--border-color)') + ';border-radius:12px;overflow:hidden;background:var(--bg-card,#fff);"><span style="padding:0 0 0 12px;font-size:13px;color:var(--text-dim);white-space:nowrap;">sounsouni.pro/</span>';
-  html += '<input class="input" id="vt-slug" maxlength="40" style="border:0;margin:0;flex:1 1 auto;min-width:0;width:auto;padding-left:2px;" value="' + esc(d.slug) + '" data-vt="slug" /></div>';
-  if (bad) html += '<div style="font-size:12px;color:var(--danger,#c0392b);margin-top:4px;">' + bad + '</div>';
-  html += '<label class="field-label">' + vt("model") + '</label><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;">';
-  VT_THEMES.forEach(function(x) {
-    var on = x.id === th.id;
-    html += '<button type="button" data-action="vt-theme" data-value="' + x.id + '" style="cursor:pointer;border-radius:14px;padding:0;overflow:hidden;border:2.5px solid ' + (on ? 'var(--primary,#2e7d32)' : 'transparent') + ';background:' + x.bg + ';color:' + x.fg + ';text-align:left;">';
-    html += '<div style="height:34px;background:' + (x.id === "elegance" || x.id === "minimal" || x.id === "nuit" ? x.bg : x.c[0]) + ';display:flex;align-items:flex-end;padding:4px 6px;"><span style="width:18px;height:18px;border-radius:5px;background:' + (x.id === "nuit" ? x.c[0] : x.id === "elegance" ? 'transparent;border:1px solid ' + x.c[0] : '#fff') + ';"></span></div>';
-    html += '<div style="padding:6px 7px 8px;font-size:11.5px;font-weight:700;">' + vt("m_" + x.id) + (on ? ' ✓' : '') + '</div></button>';
-  });
-  html += '</div><label class="field-label">' + vt("color") + '</label><div style="display:flex;gap:10px;flex-wrap:wrap;">';
-  th.c.forEach(function(c) {
-    var on = (d.color || th.c[0]) === c;
-    html += '<button type="button" aria-label="' + c + '" data-action="vt-color" data-value="' + c + '" style="width:40px;height:40px;border-radius:50%;cursor:pointer;background:' + c + ';border:3px solid ' + (on ? 'var(--text-primary)' : 'var(--border-color)') + ';"></button>';
-  });
-  html += '</div><label class="field-label">' + vt("bio") + '</label>';
-  html += '<textarea class="input" id="vt-bio" rows="3" maxlength="400" style="resize:vertical;" placeholder="' + esc(vt("bioPh")) + '" data-vt="bio">' + esc(d.bio) + '</textarea>';
-  html += '<label style="display:flex;align-items:center;gap:10px;margin:12px 0;font-size:13.5px;cursor:pointer;"><input type="checkbox" id="vt-on" data-vt="on"' + (d.on ? ' checked' : '') + ' style="width:20px;height:20px;"> ' + vt("on") + '</label>';
-  if (vtMyCount() < 3) html += '<div style="font-size:12px;color:var(--text-dim);margin-bottom:10px;"><i class="fa-solid fa-circle-info"></i> ' + vt("min") + '</div>';
-  html += '<button class="btn-primary" style="margin-bottom:10px;" data-action="vt-save"' + (bad ? ' disabled' : '') + '><i class="fa-solid fa-floppy-disk"></i> ' + vt("save") + '</button>';
-  html += '<div style="display:flex;gap:8px;"><button class="btn-secondary" style="flex:1;min-width:0;" data-action="vt-open" data-value="' + esc(link) + '"><i class="fa-solid fa-arrow-up-right-from-square"></i> ' + vt("open") + '</button>';
-  html += '<button class="btn-secondary" style="flex:1;min-width:0;" data-action="vt-copy" data-value="' + esc(link) + '"><i class="fa-solid fa-copy"></i> ' + vt("copy") + '</button></div>';
-  if (!live && window._vtLive) html += '<div style="font-size:11.5px;color:var(--text-dim);margin-top:8px;text-align:center;">' + vt("wait") + '</div>';
-  html += '</div></div>';
-  return html;
-}
+function renderVitrineModal() { return window.__lzPro && __lzPro.renderVitrineModal ? __lzPro.renderVitrineModal.apply(this, arguments) : snsLazyPro(); }
 function vtReadInputs() {
   var d = state.vitrineDraft; if (!d) return;
   var s = document.getElementById("vt-slug"), b = document.getElementById("vt-bio"), o = document.getElementById("vt-on");
@@ -14713,24 +14163,7 @@ document.addEventListener("input", function(e) {
   } else if (k === "bio") state.vitrineDraft.bio = e.target.value;
 }, true);
 function metaCatalogUrl(sellerId) { return "https://sounsouni.pro/c/" + encodeURIComponent(sellerId) + ".csv"; }
-function renderMetaCatalogModal() {
-  var me = state.profile; if (!me) return "";
-  var url = metaCatalogUrl(me.id);
-  var html = '<div class="modal-overlay" data-action="close-meta-catalog"><div class="modal-sheet">';
-  html += '<div style="position:sticky;top:-1px;z-index:5;display:flex;align-items:center;gap:10px;margin:-6px -4px 12px;padding:8px 4px;background:var(--bg-card,#fff);border-bottom:1px solid var(--border-color);"><button type="button" class="link-btn" style="margin:0;font-weight:700;font-size:15px;display:inline-flex;align-items:center;gap:8px;padding:8px 4px;" data-action="close-meta-catalog"><i class="fa-solid fa-arrow-left"></i> ' + t("seller_back") + '</button></div>';
-  html += '<div class="section-title" style="margin-bottom:10px;"><i class="fa-brands fa-facebook"></i> ' + t("meta_title") + '</div>';
-  html += '<div style="font-size:12.5px;color:var(--text-dim);line-height:1.5;margin-bottom:12px;">' + t("meta_intro") + '</div>';
-  html += '<div style="font-weight:700;font-size:13px;margin-bottom:6px;">' + t("meta_link") + '</div>';
-  html += '<div style="display:flex;gap:6px;margin-bottom:14px;"><input class="input" readonly style="flex:1 1 auto;width:auto;min-width:0;margin:0;font-size:12px;" value="' + esc(url) + '"><button class="btn-primary" style="flex:0 0 auto;width:auto;padding:0 16px;margin:0;" data-action="copy-meta-link"><i class="fa-solid fa-copy"></i></button></div>';
-  html += '<div style="font-weight:700;font-size:13px;margin-bottom:6px;">' + t("meta_steps_title") + '</div><ol style="font-size:12.5px;line-height:1.55;padding-left:18px;margin:0 0 14px;">';
-  for (var i = 1; i <= 5; i++) html += '<li>' + t("meta_step_" + i) + '</li>';
-  html += '</ol><div style="font-size:11.5px;color:var(--text-dim);margin-bottom:14px;"><i class="fa-solid fa-circle-info"></i> ' + t("meta_note") + '</div>';
-  html += '<div style="font-weight:700;font-size:13px;margin-bottom:6px;">' + t("meta_pixel_title") + '</div>';
-  html += '<div style="font-size:12px;color:var(--text-dim);margin-bottom:6px;">' + t("meta_pixel_text") + '</div>';
-  html += '<div style="display:flex;gap:6px;"><input class="input" id="meta-pixel-input" inputmode="numeric" maxlength="20" placeholder="123456789012345" style="flex:1 1 auto;width:auto;min-width:0;margin:0;" value="' + esc(me.metaPixelId || "") + '"><button class="btn-primary" style="flex:0 0 auto;width:auto;padding:0 16px;margin:0;" data-action="save-meta-pixel">' + t("ad_save") + '</button></div>';
-  html += '</div></div>';
-  return html;
-}
+function renderMetaCatalogModal() { return window.__lzPro && __lzPro.renderMetaCatalogModal ? __lzPro.renderMetaCatalogModal.apply(this, arguments) : snsLazyPro(); }
 // Pixel Meta du vendeur : chargé seulement quand on regarde SES articles.
 function snsPixelFor(sellerId) {
   var a = null; for (var i = 0; i < (state.accounts || []).length; i++) { if (state.accounts[i] && state.accounts[i].id === sellerId) { a = state.accounts[i]; break; } }
@@ -15399,145 +14832,15 @@ function walletReasonLabel(t) {
   return labels[t.reason] || (t.reason + (t.accountName ? " — " + t.accountName : ""));
 }
 
-function renderCagnottesListModal() {
-  var mine = state.cagnottes.filter(function(c) { return c.creatorId === state.profile.id; });
-  var html = '<div class="modal-overlay" id="cagnottes-list-overlay" data-action="close-cagnottes-list">';
-  html += '<div class="modal-sheet">';
-  html += '<button class="modal-close" data-action="close-cagnottes-list"><i class="fa-solid fa-xmark"></i></button>';
-  html += '<button class="link-btn wallet-back-btn" style="margin-bottom:10px;" data-action="close-cagnottes-list"><i class="fa-solid fa-arrow-left"></i> ' + t("wallet_back") + '</button>';
-  html += '<div class="section-title" style="margin-bottom:14px;"><i class="fa-solid fa-hand-holding-heart"></i> ' + t("pots_title") + '</div>';
-  html += '<button class="btn-primary" style="margin-bottom:16px;" data-action="open-create-cagnotte"><i class="fa-solid fa-plus"></i> ' + t("pots_create") + '</button>';
-  if (mine.length === 0) {
-    html += '<div class="empty-state"><i class="fa-solid fa-hand-holding-heart"></i><div class="title">' + t("pots_none") + '</div>' + t("pots_none_hint") + '</div>';
-  } else {
-    for (var i = 0; i < mine.length; i++) {
-      var c = mine[i];
-      var pct = c.targetAmount ? Math.min(100, Math.round((c.balance / c.targetAmount) * 100)) : null;
-      html += '<div class="card-row" style="flex-direction:column;align-items:stretch;cursor:pointer;margin-bottom:8px;" data-action="open-cagnotte-detail" data-value="' + c.id + '">';
-      html += '<div style="display:flex;justify-content:space-between;align-items:center;">';
-      html += '<div style="font-weight:700;font-size:13.5px;">' + esc(c.title) + (c.status === "closed" ? ' <span style="font-size:10.5px;color:var(--text-dim);">' + t("pots_closed") + '</span>' : '') + '</div>';
-      html += '<div style="font-weight:800;font-size:14px;color:var(--accent);">' + money(c.balance) + (c.targetAmount ? ' / ' + money(c.targetAmount) : '') + '</div>';
-      html += '</div>';
-      if (pct != null) {
-        html += '<div style="height:6px;background:var(--bg-body);border-radius:99px;margin-top:8px;overflow:hidden;"><div style="height:100%;width:' + pct + '%;background:var(--accent);border-radius:99px;"></div></div>';
-      }
-      html += '<div style="font-size:11px;color:var(--text-dim);margin-top:4px;">' + c.contributions.length + ' ' + t("pots_contributions") + '</div>';
-      html += '</div>';
-    }
-  }
-  html += '</div></div>';
-  return html;
-}
+function renderCagnottesListModal() { return window.__lzPlus && __lzPlus.renderCagnottesListModal ? __lzPlus.renderCagnottesListModal.apply(this, arguments) : snsLazyPlus(); }
 
-function renderCreateCagnotteModal() {
-  var html = '<div class="modal-overlay" id="create-cagnotte-overlay" data-action="close-create-cagnotte">';
-  html += '<div class="modal-sheet">';
-  html += '<button class="modal-close" data-action="close-create-cagnotte"><i class="fa-solid fa-xmark"></i></button>';
-  html += '<button class="link-btn wallet-back-btn" style="margin-bottom:10px;" data-action="close-create-cagnotte"><i class="fa-solid fa-arrow-left"></i> ' + t("wallet_back") + '</button>';
-  html += '<div class="section-title" style="margin-bottom:14px;"><i class="fa-solid fa-hand-holding-heart"></i> ' + t("pots_create_title") + '</div>';
-  html += '<label class="field-label" style="margin-top:0;">' + t("pots_create_title_label") + '</label>';
-  html += '<input class="input" id="cagnotte-title" placeholder="' + t("pots_create_title_placeholder") + '" />';
-  html += '<label class="field-label">' + t("pots_description") + '</label>';
-  html += '<textarea class="input" id="cagnotte-description" rows="3" placeholder="' + t("pots_description_placeholder") + '"></textarea>';
-  html += '<label class="field-label">' + t("pots_target") + '</label>';
-  html += '<input class="input" type="number" id="cagnotte-target" placeholder="Ex : 100000" />';
-  html += '<button class="btn-primary" style="margin-top:16px;" data-action="confirm-create-cagnotte"><i class="fa-solid fa-check"></i> ' + t("pots_create_submit") + '</button>';
-  html += '</div></div>';
-  return html;
-}
+function renderCreateCagnotteModal() { return window.__lzPlus && __lzPlus.renderCreateCagnotteModal ? __lzPlus.renderCreateCagnotteModal.apply(this, arguments) : snsLazyPlus(); }
 
-function renderCagnotteDetailModal() {
-  var c = getCagnotte(state.cagnotteDetailId);
-  if (!c) return '';
-  var pct = c.targetAmount ? Math.min(100, Math.round((c.balance / c.targetAmount) * 100)) : null;
-  var isCreator = state.profile && c.creatorId === state.profile.id;
-  var html = '<div class="modal-overlay" id="cagnotte-detail-overlay" data-action="close-cagnotte-detail">';
-  html += '<div class="modal-sheet">';
-  html += '<button class="modal-close" data-action="close-cagnotte-detail"><i class="fa-solid fa-xmark"></i></button>';
-  html += '<button class="link-btn wallet-back-btn" style="margin-bottom:10px;" data-action="close-cagnotte-detail"><i class="fa-solid fa-arrow-left"></i> ' + t("wallet_back") + '</button>';
-  html += '<div class="section-title" style="margin-bottom:4px;"><i class="fa-solid fa-hand-holding-heart"></i> ' + esc(c.title) + '</div>';
-  html += '<div style="font-size:11.5px;color:var(--text-dim);margin-bottom:14px;">' + t("pot_by") + ' ' + esc(c.creatorName) + (c.status === "closed" ? ' · ' + t("pot_closed_label") : '') + '</div>';
-  if (c.description) html += '<div style="font-size:13px;color:var(--text-secondary);margin-bottom:14px;line-height:1.5;">' + esc(c.description) + '</div>';
-  html += '<div class="glass-card" style="padding:16px;text-align:center;margin-bottom:16px;background:linear-gradient(135deg,var(--primary),var(--accent));">';
-  html += '<div style="font-size:26px;font-weight:800;color:white;">' + money(c.balance) + (c.targetAmount ? '<span style="font-size:14px;font-weight:600;"> / ' + money(c.targetAmount) + '</span>' : '') + '</div>';
-  if (pct != null) {
-    html += '<div style="height:8px;background:rgba(255,255,255,0.3);border-radius:99px;margin-top:10px;overflow:hidden;"><div style="height:100%;width:' + pct + '%;background:white;border-radius:99px;"></div></div>';
-    html += '<div style="font-size:11px;color:rgba(255,255,255,0.85);margin-top:6px;">' + pct + t("pot_reached") + '</div>';
-  }
-  html += '</div>';
-  if (c.status === "active") {
-    html += '<button class="btn-primary" style="margin-bottom:10px;" data-action="open-cagnotte-contribute" data-value="' + c.id + '"><i class="fa-solid fa-hand-holding-dollar"></i> ' + t("pot_contribute") + '</button>';
-    html += '<button class="btn-secondary" style="margin-bottom:16px;" data-action="share-cagnotte" data-value="' + c.id + '"><i class="fa-solid fa-share-nodes"></i> ' + t("pot_share_link") + '</button>';
-    if (isCreator) {
-      html += '<button class="btn-secondary" style="margin-bottom:16px;color:var(--danger);" data-action="confirm-close-cagnotte" data-value="' + c.id + '"><i class="fa-solid fa-flag-checkered"></i> ' + t("pot_close_and_collect") + '</button>';
-    }
-  }
-  html += '<div class="section-title" style="font-size:14px;margin-bottom:10px;">' + t("pot_contributions_title") + ' (' + c.contributions.length + ')</div>';
-  if (c.contributions.length === 0) {
-    html += '<div style="font-size:12px;color:var(--text-dim);">' + t("pot_no_contributions") + '</div>';
-  } else {
-    var sorted = c.contributions.slice().reverse();
-    for (var i = 0; i < sorted.length; i++) {
-      var ct = sorted[i];
-      html += '<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border-color);font-size:12.5px;">';
-      html += '<div><div style="font-weight:700;">' + esc(ct.contributorName) + '</div>' + (ct.message ? '<div style="font-size:11px;color:var(--text-dim);">"' + esc(ct.message) + '"</div>' : '') + '</div>';
-      html += '<div style="font-weight:800;color:var(--accent);">' + money(ct.amount) + '</div>';
-      html += '</div>';
-    }
-  }
-  html += '</div></div>';
-  return html;
-}
+function renderCagnotteDetailModal() { return window.__lzPlus && __lzPlus.renderCagnotteDetailModal ? __lzPlus.renderCagnotteDetailModal.apply(this, arguments) : snsLazyPlus(); }
 
-function renderCagnotteContributeModal() {
-  var c = getCagnotte(state.cagnotteContributeId);
-  if (!c) return '';
-  var wallet = getWallet(state.profile ? state.profile.phone : null);
-  var html = '<div class="modal-overlay" id="cagnotte-contribute-overlay" data-action="close-cagnotte-contribute">';
-  html += '<div class="modal-sheet">';
-  html += '<button class="modal-close" data-action="close-cagnotte-contribute"><i class="fa-solid fa-xmark"></i></button>';
-  html += '<button class="link-btn wallet-back-btn" style="margin-bottom:10px;" data-action="close-cagnotte-contribute"><i class="fa-solid fa-arrow-left"></i> ' + t("wallet_back") + '</button>';
-  html += '<div class="section-title" style="margin-bottom:6px;"><i class="fa-solid fa-hand-holding-dollar"></i> ' + t("pot_contribute_to") + ' "' + esc(c.title) + '"</div>';
-  html += '<div style="font-size:11.5px;color:var(--text-dim);margin-bottom:16px;">' + t("pot_your_balance") + ' : <strong>' + money(wallet.balance) + '</strong></div>';
-  html += '<label class="field-label" style="margin-top:0;">' + t("transfer_amount") + '</label>';
-  html += '<input class="input" type="number" id="cagnotte-contribute-amount" placeholder="Ex : 2000" />';
-  html += '<label class="field-label">' + t("transfer_message") + '</label>';
-  html += '<input class="input" id="cagnotte-contribute-message" placeholder="Ex : Félicitations !" />';
-  html += '<button class="btn-primary" style="margin-top:16px;" data-action="confirm-cagnotte-contribute"><i class="fa-solid fa-check"></i> ' + t("pot_contribute") + '</button>';
-  html += '</div></div>';
-  return html;
-}
+function renderCagnotteContributeModal() { return window.__lzPlus && __lzPlus.renderCagnotteContributeModal ? __lzPlus.renderCagnotteContributeModal.apply(this, arguments) : snsLazyPlus(); }
 
-function renderGiftCardModal() {
-  var html = '<div class="modal-overlay" id="giftcard-overlay" data-action="close-giftcard">';
-  html += '<div class="modal-sheet">';
-  html += '<button class="modal-close" data-action="close-giftcard"><i class="fa-solid fa-xmark"></i></button>';
-  html += '<button class="link-btn wallet-back-btn" style="margin-bottom:10px;" data-action="close-giftcard"><i class="fa-solid fa-arrow-left"></i> ' + t("wallet_back") + '</button>';
-  html += '<div class="section-title" style="margin-bottom:6px;"><i class="fa-solid fa-gift"></i> ' + t("gift_title") + '</div>';
-  html += '<div style="font-size:12px;color:var(--text-dim);margin-bottom:16px;line-height:1.5;">' + t("gift_explainer") + '</div>';
-  html += '<label class="field-label" style="margin-top:0;">' + t("transfer_phone") + '</label>';
-  html += '<input class="input" id="giftcard-phone" placeholder="Ex : 70 00 00 00" data-format="phone" />';
-  html += '<label class="field-label">' + t("transfer_amount") + '</label>';
-  html += '<div style="display:flex;gap:8px;margin-bottom:6px;">';
-  var presets = [2000, 5000, 10000, 25000];
-  for (var pi = 0; pi < presets.length; pi++) {
-    html += '<button type="button" class="btn-secondary" style="flex:1;padding:8px 4px;font-size:12px;" data-action="set-giftcard-amount" data-value="' + presets[pi] + '">' + money(presets[pi]) + '</button>';
-  }
-  html += '</div>';
-  html += '<input class="input" type="number" id="giftcard-amount" placeholder="' + t("gift_amount_other") + '" value="' + (state.giftCardAmount || '') + '" />';
-  html += '<label class="field-label">' + t("transfer_message") + '</label>';
-  html += '<input class="input" id="giftcard-message" placeholder="Ex : Joyeux anniversaire !" />';
-  html += '<label class="field-label">' + t("gift_payment_mode") + '</label>';
-  html += '<div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;margin-bottom:6px;">';
-  html += giftCardPaymentOption("paiement_livraison", "Paiement à la livraison", "fa-money-bill-wave");
-  html += giftCardPaymentOption("orange_money", "Orange Money", "fa-mobile-screen");
-  html += giftCardPaymentOption("moov_money", "Moov Money", "fa-mobile-screen");
-  html += '</div>';
-  html += '<div style="font-size:10.5px;color:var(--text-dim);margin-bottom:16px;">' + t("gift_payment_note") + '</div>';
-  html += '<button class="btn-primary" data-action="confirm-giftcard"><i class="fa-solid fa-check"></i> ' + t("gift_submit") + '</button>';
-  html += '</div></div>';
-  return html;
-}
+function renderGiftCardModal() { return window.__lzPlus && __lzPlus.renderGiftCardModal ? __lzPlus.renderGiftCardModal.apply(this, arguments) : snsLazyPlus(); }
 
 function giftCardPaymentOption(value, label, icon) {
   var active = (state.giftCardPayment || "paiement_livraison") === value;
@@ -15587,24 +14890,7 @@ function renderSounsouniCarteModal() {
 // paiement en boutique. Contrairement à l'ancienne version, le vendeur
 // ne peut plus débiter un numéro qu'il aurait juste scanné : il lui
 // faut ce code, que seul l'acheteur peut produire depuis sa session.
-function renderChargePaymentModal() {
-  var html = '<div class="modal-overlay" id="charge-payment-overlay" data-action="close-charge-payment">';
-  html += '<div class="modal-sheet">';
-  html += '<button class="modal-close" data-action="close-charge-payment"><i class="fa-solid fa-xmark"></i></button>';
-  html += '<button class="link-btn wallet-back-btn" style="margin-bottom:10px;" data-action="close-charge-payment"><i class="fa-solid fa-arrow-left"></i> ' + t("wallet_back") + '</button>';
-  html += '<div class="section-title" style="margin-bottom:14px;"><i class="fa-solid fa-cash-register"></i> ' + t("charge_title") + '</div>';
-  html += '<div style="font-size:11.5px;color:var(--text-dim);margin-bottom:10px;">Demandez au client d\'ouvrir "Payer en boutique" dans son Portefeuille et de vous montrer son code — ce code prouve que c\'est bien lui qui autorise ce paiement.</div>';
-  html += '<label class="field-label" style="margin-top:0;">Code du client</label>';
-  html += '<div style="display:flex;gap:8px;">';
-  html += '<input class="input" id="charge-payment-code" style="flex:1;" placeholder="Ex : 123456" maxlength="6" inputmode="numeric" />';
-  html += '<button class="btn-secondary" style="flex:0;padding:10px 12px;" data-action="open-scanner" data-target="charge-payment-code"><i class="fa-solid fa-qrcode"></i></button>';
-  html += '</div>';
-  html += '<label class="field-label">' + t("charge_amount") + '</label>';
-  html += '<input class="input" type="number" id="charge-payment-amount" placeholder="Ex : 3000" />';
-  html += '<button class="btn-primary" style="margin-top:16px;" data-action="confirm-charge-payment"><i class="fa-solid fa-check"></i> ' + t("charge_submit") + '</button>';
-  html += '</div></div>';
-  return html;
-}
+function renderChargePaymentModal() { return window.__lzPlus && __lzPlus.renderChargePaymentModal ? __lzPlus.renderChargePaymentModal.apply(this, arguments) : snsLazyPlus(); }
 
 // Côté ACHETEUR — génère le code à usage unique (valable 2 minutes) à
 // montrer au vendeur. C'est cet écran-ci qui remplace l'ancien scan
@@ -15628,32 +14914,7 @@ function renderPaymentCodeModal() {
 }
 
 // ---------- DIASPORA ----------
-function renderDiasporaModal() {
-  var html = '<div class="modal-overlay" id="diaspora-overlay" data-action="close-diaspora">';
-  html += '<div class="modal-sheet">';
-  html += '<button class="modal-close" data-action="close-diaspora"><i class="fa-solid fa-xmark"></i></button>';
-  html += '<button class="link-btn wallet-back-btn" style="margin-bottom:10px;" data-action="close-diaspora"><i class="fa-solid fa-arrow-left"></i> ' + t("wallet_back") + '</button>';
-  html += '<div class="section-title" style="margin-bottom:6px;"><i class="fa-solid fa-earth-africa"></i> ' + t("diaspora_title") + '</div>';
-  html += '<div style="font-size:12px;color:var(--text-dim);margin-bottom:16px;line-height:1.5;">' + t("diaspora_explainer") + '</div>';
-  html += '<label class="field-label" style="margin-top:0;">' + t("diaspora_your_name") + '</label>';
-  html += '<input class="input" id="diaspora-sender-name" placeholder="' + t("diaspora_your_name_placeholder") + '" />';
-  html += '<label class="field-label">' + t("diaspora_recipient_phone") + '</label>';
-  html += '<input class="input" id="diaspora-phone" placeholder="Ex : 70 00 00 00" data-format="phone" />';
-  html += '<label class="field-label">' + t("transfer_amount") + '</label>';
-  html += '<input class="input" type="number" id="diaspora-amount" placeholder="Ex : 50000" />';
-  html += '<label class="field-label">' + t("transfer_message") + '</label>';
-  html += '<input class="input" id="diaspora-message" placeholder="Ex : Pour les fournitures des enfants" />';
-  html += '<label class="field-label">' + t("diaspora_intl_payment") + '</label>';
-  html += '<div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;margin-bottom:6px;">';
-  html += diasporaPaymentOption("carte_internationale", "Carte bancaire internationale", "fa-credit-card");
-  html += diasporaPaymentOption("paypal", "PayPal", "fa-brands fa-paypal");
-  html += diasporaPaymentOption("virement", "Virement international", "fa-building-columns");
-  html += '</div>';
-  html += '<div style="font-size:10.5px;color:var(--text-dim);margin-bottom:16px;">' + t("diaspora_note") + '</div>';
-  html += '<button class="btn-primary" data-action="confirm-diaspora"><i class="fa-solid fa-check"></i> ' + t("diaspora_send_sim") + '</button>';
-  html += '</div></div>';
-  return html;
-}
+function renderDiasporaModal() { return window.__lzPlus && __lzPlus.renderDiasporaModal ? __lzPlus.renderDiasporaModal.apply(this, arguments) : snsLazyPlus(); }
 
 function diasporaPaymentOption(value, label, icon) {
   var active = (state.diasporaPayment || "carte_internationale") === value;
@@ -15666,24 +14927,7 @@ function diasporaPaymentOption(value, label, icon) {
 }
 
 
-function renderWalletTransferModal() {
-  var wallet = getWallet(state.profile.phone);
-  var html = '<div class="modal-overlay" id="wallet-transfer-overlay" data-action="close-wallet-transfer">';
-  html += '<div class="modal-sheet">';
-  html += '<button class="modal-close" data-action="close-wallet-transfer"><i class="fa-solid fa-xmark"></i></button>';
-  html += '<button class="link-btn wallet-back-btn" style="margin-bottom:10px;" data-action="close-wallet-transfer"><i class="fa-solid fa-arrow-left"></i> ' + t("wallet_back") + '</button>';
-  html += '<div class="section-title" style="margin-bottom:6px;"><i class="fa-solid fa-paper-plane"></i> ' + t("transfer_title") + '</div>';
-  html += '<div style="font-size:11.5px;color:var(--text-dim);margin-bottom:16px;">' + t("transfer_balance") + ' : <strong>' + money(wallet.balance) + '</strong></div>';
-  html += '<label class="field-label" style="margin-top:0;">' + t("transfer_phone") + '</label>';
-  html += '<input class="input" id="wallet-transfer-phone" placeholder="Ex : 70 00 00 00" data-format="phone" />';
-  html += '<label class="field-label">' + t("transfer_amount") + '</label>';
-  html += '<input class="input" type="number" id="wallet-transfer-amount" placeholder="Ex : 5000" />';
-  html += '<label class="field-label">' + t("transfer_message") + '</label>';
-  html += '<input class="input" id="wallet-transfer-message" placeholder="Ex : pour le taxi" />';
-  html += '<button class="btn-primary" style="margin-top:16px;" data-action="confirm-wallet-transfer"><i class="fa-solid fa-check"></i> ' + t("transfer_send") + '</button>';
-  html += '</div></div>';
-  return html;
-}
+function renderWalletTransferModal() { return window.__lzPlus && __lzPlus.renderWalletTransferModal ? __lzPlus.renderWalletTransferModal.apply(this, arguments) : snsLazyPlus(); }
 
 // Recharge du portefeuille par Orange Money / Moov Money (LigdiCash) : le
 // portefeuille n'est crédité que lorsque le paiement est confirmé, côté serveur.
@@ -15704,69 +14948,9 @@ function renderWalletTopupModal() {
   html += '</div></div>';
   return html;
 }
-function renderWalletModal() {
-  var wallet = getWallet(state.profile.phone);
-  var html = '<div class="modal-overlay" id="wallet-overlay" data-action="close-wallet">';
-  html += '<div class="modal-sheet">';
-  html += '<button class="modal-close" data-action="close-wallet"><i class="fa-solid fa-xmark"></i></button>';
-  html += '<button class="link-btn wallet-back-btn" style="margin-bottom:10px;" data-action="close-wallet"><i class="fa-solid fa-arrow-left"></i> ' + t("wallet_back") + '</button>';
-  html += '<div class="section-title" style="margin-bottom:14px;"><i class="fa-solid fa-wallet"></i> ' + t("wallet_title") + '</div>';
-  html += '<div class="glass-card" style="padding:20px;text-align:center;margin-bottom:16px;background:linear-gradient(135deg,var(--primary),var(--accent));">';
-  html += '<div style="font-size:12px;color:rgba(255,255,255,0.85);">' + t("wallet_balance") + '</div>';
-  html += '<div style="font-size:30px;font-weight:800;color:white;margin-top:4px;">' + money(wallet.balance) + '</div>';
-  html += '<div style="font-size:10.5px;color:rgba(255,255,255,0.75);margin-top:6px;">' + t("wallet_balance_hint") + '</div>';
-  html += '</div>';
-  if (ligdicashEnabled("Mali")) html += '<button class="btn-primary" style="margin-bottom:10px;background:#ff7900;border-color:#ff7900;" data-action="open-wallet-topup"><i class="fa-solid fa-mobile-screen"></i> ' + t("wallet_topup_btn") + '</button>';
-  html += '<button class="btn-primary" style="margin-bottom:10px;" data-action="open-wallet-transfer"><i class="fa-solid fa-paper-plane"></i> ' + t("wallet_send_money") + '</button>';
-  html += '<button class="btn-secondary" style="margin-bottom:16px;" data-action="open-payment-code"><i class="fa-solid fa-qrcode"></i> Payer en boutique</button>';
-  html += '<button class="btn-secondary" style="margin-bottom:16px;" data-action="open-cagnottes-list"><i class="fa-solid fa-hand-holding-heart"></i> ' + t("wallet_pots") + '</button>';
-  html += '<button class="btn-secondary" style="margin-bottom:16px;" data-action="open-giftcard"><i class="fa-solid fa-gift"></i> ' + t("wallet_gift_card") + '</button>';
-  html += '<button class="btn-secondary" style="margin-bottom:16px;" data-action="open-diaspora"><i class="fa-solid fa-earth-africa"></i> ' + t("wallet_from_abroad") + '</button>';
-  html += '<div class="section-title" style="font-size:14px;margin-bottom:10px;">' + t("wallet_history") + '</div>';
-  var txns = (wallet.transactions || []).slice().reverse();
-  if (txns.length === 0) {
-    html += '<div class="empty-state"><i class="fa-solid fa-receipt"></i><div class="title">' + t("wallet_no_movement") + '</div></div>';
-  } else {
-    for (var i = 0; i < txns.length; i++) {
-      var wtxn = txns[i];
-      html += '<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border-color);">';
-      html += '<div><div style="font-weight:700;font-size:13px;">' + esc(walletReasonLabel(wtxn)) + '</div><div style="font-size:11px;color:var(--text-dim);">' + fmtDateTime(wtxn.createdAt) + (wtxn.message ? ' — "' + esc(wtxn.message) + '"' : '') + '</div></div>';
-      html += '<div style="font-weight:800;font-size:14px;color:' + (wtxn.type === "credit" ? 'var(--success)' : 'var(--danger)') + ';">' + (wtxn.type === "credit" ? '+' : '−') + money(wtxn.amount) + '</div>';
-      html += '</div>';
-    }
-  }
-  html += '</div></div>';
-  return html;
-}
+function renderWalletModal() { return window.__lzPlus && __lzPlus.renderWalletModal ? __lzPlus.renderWalletModal.apply(this, arguments) : snsLazyPlus(); }
 
-function renderEarningsModal() {
-  var ledger = getEarnings(state.profile.phone);
-  var html = '<div class="modal-overlay" id="earnings-overlay" data-action="close-earnings">';
-  html += '<div class="modal-sheet">';
-  html += '<button class="modal-close" data-action="close-earnings"><i class="fa-solid fa-xmark"></i></button>';
-  html += '<button class="link-btn wallet-back-btn" style="margin-bottom:10px;" data-action="close-earnings"><i class="fa-solid fa-arrow-left"></i> ' + t("wallet_back") + '</button>';
-  html += '<div class="section-title" style="margin-bottom:14px;"><i class="fa-solid fa-chart-line"></i> ' + t("earnings_title") + '</div>';
-  html += '<div class="glass-card" style="padding:20px;text-align:center;margin-bottom:12px;background:linear-gradient(135deg,#6a4fb3,#9b6ff0);">';
-  html += '<div style="font-size:12px;color:rgba(255,255,255,0.85);">' + t("earnings_total") + '</div>';
-  html += '<div style="font-size:30px;font-weight:800;color:white;margin-top:4px;">' + money(ledger.total, state.profile.country) + '</div>';
-  html += '</div>';
-  html += '<div style="background:var(--bg-body);border:1px solid var(--border-color);border-radius:14px;padding:12px 14px;margin-bottom:16px;font-size:12px;color:var(--text-secondary);line-height:1.6;"><i class="fa-solid fa-circle-info" style="color:var(--primary);"></i> ' + t("earnings_explainer") + '</div>';
-  html += '<div class="section-title" style="font-size:14px;margin-bottom:10px;">' + t("wallet_history") + '</div>';
-  var etxns = (ledger.transactions || []).slice().reverse();
-  if (etxns.length === 0) {
-    html += '<div class="empty-state"><i class="fa-solid fa-receipt"></i><div class="title">' + t("earnings_none") + '</div></div>';
-  } else {
-    for (var ei = 0; ei < etxns.length; ei++) {
-      var et = etxns[ei];
-      html += '<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border-color);">';
-      html += '<div><div style="font-weight:700;font-size:13px;">' + esc(walletReasonLabel(et)) + '</div><div style="font-size:11px;color:var(--text-dim);">' + fmtDateTime(et.createdAt) + '</div></div>';
-      html += '<div style="font-weight:800;font-size:14px;color:var(--success);">+' + money(et.amount, state.profile.country) + '</div>';
-      html += '</div>';
-    }
-  }
-  html += '</div></div>';
-  return html;
-}
+function renderEarningsModal() { return window.__lzPro && __lzPro.renderEarningsModal ? __lzPro.renderEarningsModal.apply(this, arguments) : snsLazyPro(); }
 
 function renderDeleteAccountConfirmModal() {
   var hasPw = state.profile && !!state.profile.hasPassword;
@@ -16012,46 +15196,7 @@ function renderGuideVideoModal() {
   return html;
 }
 
-function renderTourOverlay() {
-  var tour = state.activeTour;
-  var slides = TASK_GUIDES[tour.tourKey] ? TASK_GUIDES[tour.tourKey].slides : (TOUR_CONTENT[tour.tourKey] || []);
-  var slide = slides[tour.index];
-  if (!slide) return "";
-  var isLast = tour.index >= slides.length - 1;
-  var isFirst = tour.index === 0;
-  var html = '<div class="modal-overlay" style="z-index:9999;">';
-  html += '<div class="modal-sheet" style="max-width:340px;margin:auto;border-radius:20px;padding:24px 20px;position:relative;">';
-  html += '<button class="modal-close" data-action="tour-close" style="position:absolute;top:14px;right:14px;"><i class="fa-solid fa-xmark"></i></button>';
-  if (!tour.single) {
-    html += '<div style="display:flex;justify-content:center;gap:6px;margin-bottom:16px;">';
-    for (var d = 0; d < slides.length; d++) {
-      html += '<div style="width:' + (d === tour.index ? '18px' : '6px') + ';height:6px;border-radius:3px;background:' + (d === tour.index ? 'var(--accent)' : 'var(--border-color)') + ';transition:width .2s;"></div>';
-    }
-    html += '</div>';
-  }
-  html += '<div class="tour-mockup" style="width:fit-content;max-width:100%;margin:0 auto 14px;">';
-  html += '<img loading="lazy" src="' + slide.img + '" style="display:block;max-width:100%;max-height:50vh;width:auto;height:auto;border-radius:14px;box-shadow:0 4px 18px rgba(0,0,0,.12);" alt="" />';
-  if (slide.tapPos) {
-    html += '<div class="tour-tap-point" style="top:' + slide.tapPos.top + ';left:' + slide.tapPos.left + ';"><div class="tour-ripple"></div><div class="tour-finger"><i class="fa-solid fa-hand-pointer"></i></div></div>';
-  }
-  html += '</div>';
-  html += '<div style="font-weight:800;font-size:15.5px;margin-bottom:6px;text-align:center;">' + esc(slide.title) + '</div>';
-  html += '<div style="font-size:12.5px;color:var(--text-dim);line-height:1.5;margin-bottom:' + (TASK_GUIDES[tour.tourKey] ? '12' : '20') + 'px;text-align:center;">' + esc(slide.text) + '</div>';
-  if (TASK_GUIDES[tour.tourKey] && TASK_GUIDES[tour.tourKey].video) {
-    html += '<button class="btn-secondary" style="width:100%;margin-bottom:10px;" data-action="open-guide-video" data-value="' + tour.tourKey + '" data-step="' + (tour.index + 1) + '"><i class="fa-solid fa-circle-play"></i> ' + t("guide_step_video") + '</button>';
-  }
-  if (tour.single) {
-    html += '<button class="btn-primary" style="width:100%;" data-action="tour-close">' + t("tour_got_it") + '</button>';
-  } else {
-    html += '<button class="btn-primary" style="width:100%;margin-bottom:10px;" data-action="tour-next">' + (isLast ? t("tour_finish") : t("tour_next")) + '</button>';
-    html += '<div style="display:flex;justify-content:space-between;">';
-    html += isFirst ? '<span></span>' : '<button class="link-btn" data-action="tour-prev"><i class="fa-solid fa-arrow-left"></i> ' + t("tour_prev") + '</button>';
-    html += '<button class="link-btn" style="color:var(--text-dim);" data-action="tour-close">' + t("tour_close_guide") + '</button>';
-    html += '</div>';
-  }
-  html += '</div></div>';
-  return html;
-}
+function renderTourOverlay() { return window.__lzPlus && __lzPlus.renderTourOverlay ? __lzPlus.renderTourOverlay.apply(this, arguments) : snsLazyPlus(); }
 
 function getUserGuideSections() {
   return [
@@ -16196,67 +15341,7 @@ function searchUserGuide(query) {
   return results;
 }
 
-function renderUserGuideModal() {
-  var html = '<div class="modal-overlay" id="user-guide-overlay" data-action="close-user-guide">';
-  html += '<div class="modal-sheet">';
-  html += '<button class="modal-close" data-action="close-user-guide"><i class="fa-solid fa-xmark"></i></button>';
-  html += '<div class="section-title" style="margin-bottom:6px;"><i class="fa-solid fa-book-open"></i> ' + t("guide_modal_title") + '</div>';
-  html += '<div style="font-size:12px;color:var(--text-dim);margin-bottom:14px;">' + t("guide_modal_subtitle") + '</div>';
-  html += '<div style="display:flex;gap:8px;margin-bottom:14px;">';
-  html += '<div style="position:relative;flex:1;"><i class="fa-solid fa-magnifying-glass" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--text-dim);font-size:13px;"></i>';
-  html += '<input class="input" id="user-guide-search-input" style="padding-left:34px;" placeholder="' + t("guide_search_placeholder") + '" value="' + esc(state.userGuideSearch || "") + '" data-bind="userGuideSearch" data-enter-action="submit-guide-search" /></div>';
-  html += '<button class="btn-primary" style="flex:0;padding:0 16px;" data-action="submit-guide-search"><i class="fa-solid fa-magnifying-glass"></i></button>';
-  html += '</div>';
-  html += '<button class="btn-secondary" style="margin-bottom:16px;" data-action="download-user-guide"><i class="fa-solid fa-download"></i> ' + t("guide_download_button") + '</button>';
-
-  var searchQuery = (state.userGuideSearch || "").trim();
-  if (!searchQuery) {
-    html += '<div style="font-weight:800;font-size:14px;margin-bottom:8px;"><i class="fa-solid fa-photo-film"></i> ' + t("guide_steps_title") + '</div>';
-    html += '<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px;">';
-    var taskKeys = Object.keys(TASK_GUIDES);
-    for (var tgi = 0; tgi < taskKeys.length; tgi++) {
-      var tg = TASK_GUIDES[taskKeys[tgi]];
-      if (tg.spaceOnly) continue; // guides réservés à leur espace (transitaire, Pôle)
-      html += '<button class="card-row" style="width:100%;text-align:left;" data-action="guide-replay-tour" data-value="' + taskKeys[tgi] + '"><i class="fa-solid ' + tg.icon + '" style="color:var(--accent);font-size:16px;"></i><div style="flex:1;"><div style="font-weight:700;font-size:12.5px;">' + esc(tg.label) + '</div><div style="font-size:10.5px;color:var(--text-dim);">' + tg.slides.length + ' ' + t("guide_steps_suffix") + '</div></div><i class="fa-solid fa-chevron-right" style="color:var(--text-dim);"></i></button>';
-      if (tg.video) html += '<button class="link-btn" style="display:flex;align-items:center;gap:6px;font-size:12px;margin:-2px 0 8px 6px;color:var(--accent);font-weight:700;" data-action="open-guide-video" data-value="' + taskKeys[tgi] + '"><i class="fa-solid fa-circle-play"></i> ' + t("guide_watch_video") + '</button>';
-    }
-    html += '</div>';
-  }
-  if (searchQuery) {
-    var results = searchUserGuide(searchQuery);
-    html += '<div style="font-size:11.5px;color:var(--text-dim);margin-bottom:10px;">' + results.length + ' résultat(s) pour "' + esc(searchQuery) + '"</div>';
-    if (results.length === 0) {
-      html += '<div class="empty-state"><i class="fa-solid fa-magnifying-glass"></i><div class="title">' + t("guide_nothing_found") + '</div>' + t("guide_nothing_found_hint") + '</div>';
-    }
-    for (var ri = 0; ri < results.length; ri++) {
-      var r = results[ri];
-      var rKey = r.si + "-" + r.qi;
-      var rOpen = state.userGuideOpenItem === rKey;
-      html += '<div class="card-row" style="flex-direction:column;align-items:stretch;cursor:pointer;margin-bottom:6px;" data-guide-item="' + rKey + '" data-action="toggle-user-guide-item" data-value="' + rKey + '">';
-      html += '<div style="display:flex;justify-content:space-between;align-items:center;"><div><span style="font-weight:700;font-size:13px;">' + esc(r.item.q) + '</span><div style="font-size:10px;color:var(--text-dim);margin-top:2px;"><i class="fa-solid ' + r.section.icon + '"></i> ' + esc(r.section.role) + '</div></div><i class="fa-solid ' + (rOpen ? 'fa-chevron-up' : 'fa-chevron-down') + '" style="color:var(--text-dim);font-size:11px;flex-shrink:0;margin-left:8px;"></i></div>';
-      if (rOpen) html += '<div style="font-size:12.5px;color:var(--text-secondary);margin-top:8px;line-height:1.5;">' + esc(faqAnswerText(r.item.a)) + '</div>';
-      html += '</div>';
-    }
-    html += '</div></div>';
-    return html;
-  }
-
-  var USER_GUIDE_SECTIONS = getUserGuideSections();
-  for (var si = 0; si < USER_GUIDE_SECTIONS.length; si++) {
-    var section = USER_GUIDE_SECTIONS[si];
-    html += '<div style="font-weight:800;font-size:14px;margin:16px 0 8px;"><i class="fa-solid ' + section.icon + '"></i> ' + esc(section.role) + '</div>';
-    for (var qi = 0; qi < section.items.length; qi++) {
-      var itemKey = si + "-" + qi;
-      var isOpen = state.userGuideOpenItem === itemKey;
-      html += '<div class="card-row" style="flex-direction:column;align-items:stretch;cursor:pointer;margin-bottom:6px;" data-guide-item="' + itemKey + '" data-action="toggle-user-guide-item" data-value="' + itemKey + '">';
-      html += '<div style="display:flex;justify-content:space-between;align-items:center;"><span style="font-weight:700;font-size:13px;">' + esc(section.items[qi].q) + '</span><i class="fa-solid ' + (isOpen ? 'fa-chevron-up' : 'fa-chevron-down') + '" style="color:var(--text-dim);font-size:11px;flex-shrink:0;margin-left:8px;"></i></div>';
-      if (isOpen) html += '<div style="font-size:12.5px;color:var(--text-secondary);margin-top:8px;line-height:1.5;">' + esc(faqAnswerText(section.items[qi].a)) + '</div>';
-      html += '</div>';
-    }
-  }
-  html += '</div></div>';
-  return html;
-}
+function renderUserGuideModal() { return window.__lzPlus && __lzPlus.renderUserGuideModal ? __lzPlus.renderUserGuideModal.apply(this, arguments) : snsLazyPlus(); }
 
 function renderRepereGateModal() {
   var f = state.checkoutForm;
@@ -16655,59 +15740,7 @@ function renderDownloadNudge() {
   return html;
 }
 
-function renderAppDownloadContactModal() {
-  var isNativeApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) || /SounsouniDesktop/.test(navigator.userAgent);
-  var html = '<div class="modal-overlay" data-action="close-app-download-contact">';
-  html += '<div class="modal-sheet">';
-
-  if (state.showInstallGuide) {
-    // Étape intermédiaire avant le vrai téléchargement — on rassure la
-    // personne d'abord, elle peut fermer directement si elle est pressée
-    // et connaît déjà la manipulation.
-    html += '<div class="section-title" style="margin-bottom:6px;"><i class="fa-brands fa-android" style="color:#3ddc84;"></i> Avant d\'installer</div>';
-    html += '<div style="font-size:12px;color:var(--text-dim);margin-bottom:16px;"><i class="fa-solid fa-shield-halved"></i> C\'est normal et sans danger — votre téléphone affiche ce message pour toute application qui n\'arrive pas du Play Store, même les plus sûres.</div>';
-    var installSteps = [
-      { text: "Une fois le fichier téléchargé, appuyez dessus pour l\'ouvrir." },
-      { text: "Un message apparaît : \"Installation bloquée\" ou \"Source inconnue\". Appuyez sur <b>Paramètres</b>." },
-      { text: "Activez l\'interrupteur <b>\"Autoriser depuis cette source\"</b> (uniquement pour cette fois, pour votre navigateur)." },
-      { text: "Revenez en arrière et appuyez de nouveau sur <b>Installer</b> — ça se termine normalement." }
-    ];
-    for (var isi = 0; isi < installSteps.length; isi++) {
-      html += '<div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:14px;">';
-      html += '<div style="flex-shrink:0;width:26px;height:26px;border-radius:50%;background:var(--accent-glow);color:var(--accent);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;">' + (isi + 1) + '</div>';
-      html += '<div style="font-size:13px;line-height:1.5;padding-top:3px;">' + installSteps[isi].text + '</div>';
-      html += '</div>';
-    }
-    html += '<button class="btn-primary" style="width:100%;margin-top:6px;" data-action="close-install-guide-and-download"><i class="fa-solid fa-download"></i> J\'ai compris, télécharger</button>';
-    html += '<button class="link-btn" style="width:100%;text-align:center;margin-top:10px;font-size:12.5px;" data-action="close-install-guide-and-download">Je suis pressé(e), continuer directement</button>';
-    html += '</div></div>';
-    return html;
-  }
-
-  html += '<div class="section-title" style="margin-bottom:14px;"><i class="fa-solid fa-circle-info"></i> Informations</div>';
-
-  if (!isNativeApp) {
-    html += '<div style="margin-bottom:20px;">';
-    html += '<div style="font-weight:700;font-size:14px;margin-bottom:8px;"><i class="fa-brands fa-android" style="color:#3ddc84;"></i> Télécharger l\'application</div>';
-    html += '<div style="font-size:12.5px;color:var(--text-dim);margin-bottom:10px;">Installez l\'app Android pour une meilleure expérience — plus rapide, notifications, et fonctionne même hors ligne.</div>';
-    html += '<button class="btn-primary" style="width:100%;" data-action="show-install-guide"><i class="fa-solid fa-download"></i> Télécharger l\'app Android</button>';
-    if (!/SounsouniDesktop/.test(navigator.userAgent)) html += '<a class="btn-secondary" style="width:100%;display:flex;align-items:center;justify-content:center;gap:8px;margin-top:10px;text-decoration:none;" href="https://github.com/groupeemperiorsarl-stack/Sounsouni.github.io/releases/latest/download/Sounsouni-Setup.exe"><i class="fa-brands fa-windows"></i> ' + t("gx_desktop") + '</a>';
-    html += '<div style="display:flex;align-items:center;gap:6px;margin-top:10px;font-size:12px;color:var(--text-dim);"><i class="fa-brands fa-apple"></i> iOS — bientôt disponible</div>';
-    html += '</div>';
-    html += '<div style="border-top:1px solid var(--border-color);margin-bottom:16px;"></div>';
-  }
-
-  html += '<div>';
-  html += '<div style="font-weight:700;font-size:14px;margin-bottom:10px;"><i class="fa-solid fa-headset"></i> Contactez-nous</div>';
-  html += '<div style="display:flex;align-items:flex-start;gap:10px;margin-bottom:12px;"><i class="fa-solid fa-location-dot" style="color:var(--accent);width:18px;margin-top:2px;"></i><div style="font-size:13px;">Bamako, Soterco en face de Bougouba<br>Immeuble MH Logistique</div></div>';
-  html += '<a href="https://wa.me/22393010123" target="_blank" style="display:flex;align-items:center;gap:10px;margin-bottom:12px;text-decoration:none;color:inherit;"><i class="fa-brands fa-whatsapp" style="color:#25D366;width:18px;font-size:16px;"></i><div style="font-size:13px;">Cliquez ici pour nous contacter sur <span style="color:#25D366;font-weight:600;">WhatsApp</span></div></a>';
-  html += '<a href="mailto:contact@sounsouni.pro" style="display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit;"><i class="fa-solid fa-envelope" style="color:var(--accent);width:18px;"></i><div style="font-size:13px;">contact@sounsouni.pro</div></a>';
-  html += '</div>';
-
-  html += '<button class="btn-secondary" style="width:100%;margin-top:20px;" data-action="close-app-download-contact">Fermer</button>';
-  html += '</div></div>';
-  return html;
-}
+function renderAppDownloadContactModal() { return window.__lzPlus && __lzPlus.renderAppDownloadContactModal ? __lzPlus.renderAppDownloadContactModal.apply(this, arguments) : snsLazyPlus(); }
 
 function renderDocPasswordModal() {
   var html = '<div class="modal-overlay" style="z-index:9999;" data-action="close-doc-password-modal">';
@@ -16784,49 +15817,7 @@ function renderForgotPasswordResetModal() {
   return html;
 }
 
-function renderForgotPasswordModal() {
-  var isFreshOpen = !forgotPasswordWasOpen;
-  forgotPasswordWasOpen = true;
-  var html = '<div class="modal-overlay ' + (isFreshOpen ? '' : 'no-anim') + '" id="forgot-password-overlay" data-action="close-forgot-password">';
-  html += '<div class="modal-sheet ' + (isFreshOpen ? '' : 'no-anim') + '">';
-  html += '<button class="modal-close" data-action="close-forgot-password"><i class="fa-solid fa-xmark"></i></button>';
-  html += '<div class="section-title" style="margin-bottom:6px;"><i class="fa-solid fa-key"></i> ' + t("fp_title") + '</div>';
-  if (!state.forgotPasswordLostCode) {
-    var fd = state.forgotPasswordDraft;
-    var countryOptions = '';
-    for (var k = 0; k < COUNTRY_CODES.length; k++) {
-      var c = COUNTRY_CODES[k];
-      countryOptions += '<option value="' + c.code + '" ' + (fd.countryCode === c.code ? 'selected' : '') + '>' + c.label + '</option>';
-    }
-    html += '<div style="font-size:11.5px;color:var(--text-dim);margin-bottom:16px;">' + t("fp_explainer") + '</div>';
-    html += '<label class="field-label" style="margin-top:0;">' + t("full_name") + '</label>';
-    html += '<input class="input" id="fp-name" placeholder="' + t("name_placeholder_generic") + '" value="' + esc(fd.name) + '" data-bind="forgotPasswordDraft.name" />';
-    html += '<label class="field-label">' + t("phone") + '</label>';
-    html += '<div class="phone-group">';
-    html += '<select class="input" id="fp-country" data-bind="forgotPasswordDraft.countryCode" style="width:100px;flex-shrink:0;">' + countryOptions + '</select>';
-    html += '<input class="input" id="fp-phone" placeholder="' + t("phone_placeholder_generic") + '" value="' + esc(fd.phone) + '" data-bind="forgotPasswordDraft.phone" />';
-    html += '</div>';
-    html += '<label class="field-label">' + t("fp_birthdate") + '</label>';
-    html += '<input class="input" id="fp-birthdate" type="date" value="' + esc(fd.birthDate) + '" data-bind="forgotPasswordDraft.birthDate" />';
-    html += '<label class="field-label">' + t("fp_secret_code") + '</label>';
-    html += '<input class="input" id="fp-code" placeholder="' + t("secret_code_placeholder") + '" value="' + esc(fd.recoveryCode) + '" data-bind="forgotPasswordDraft.recoveryCode" />';
-    html += '<button class="btn-primary" style="margin-top:18px;width:100%;" data-action="submit-forgot-password">' + t("fp_recover") + '</button>';
-    html += '<button class="link-btn" style="width:100%;text-align:center;margin-top:12px;" data-action="toggle-lost-code"><i class="fa-solid fa-triangle-exclamation"></i> ' + t("fp_lost_code") + '</button>';
-  } else {
-    var ld = state.lostCodeDraft;
-    html += '<div style="font-size:11.5px;color:var(--text-dim);margin-bottom:16px;">' + t("fp_lost_explainer") + '</div>';
-    html += '<label class="field-label" style="margin-top:0;">' + t("full_name") + '</label>';
-    html += '<input class="input" id="lc-name" placeholder="' + t("name_placeholder_generic") + '" value="' + esc(ld.name) + '" data-bind="lostCodeDraft.name" />';
-    html += '<label class="field-label">' + t("pw_gate_email_label") + '</label>';
-    html += '<input class="input" id="lc-email" type="text" inputmode="email" autocomplete="email" placeholder="exemple@email.com" value="' + esc(ld.email) + '" data-bind="lostCodeDraft.email" />';
-    html += '<label class="field-label">' + t("fp_birthdate") + '</label>';
-    html += '<input class="input" id="lc-birthdate" type="date" value="' + esc(ld.birthDate) + '" data-bind="lostCodeDraft.birthDate" />';
-    html += '<button class="btn-primary" style="margin-top:18px;width:100%;" data-action="submit-lost-code-request">' + t("fp_send_to_admin") + '</button>';
-    html += '<button class="link-btn" style="width:100%;text-align:center;margin-top:12px;" data-action="toggle-lost-code"><i class="fa-solid fa-arrow-left"></i> ' + t("fp_found_code") + '</button>';
-  }
-  html += '</div></div>';
-  return html;
-}
+function renderForgotPasswordModal() { return window.__lzPlus && __lzPlus.renderForgotPasswordModal ? __lzPlus.renderForgotPasswordModal.apply(this, arguments) : snsLazyPlus(); }
 
 function renderUnlockAccountModal() {
   var acc = state.accounts.find(function(a) { return a.id === state.unlockAccountId; });
@@ -17007,78 +15998,9 @@ function runGatedPurchaseAction(kind, data) {
 
 
 
-function renderAffiliateProgramModal() {
-  var stats = getAffiliateStats();
-  var link = PUBLIC_SITE_URL + '/?ref=' + stats.code;
-  var html = '<div class="modal-overlay" id="affiliate-overlay" data-action="close-affiliate-program">';
-  html += '<div class="modal-sheet">';
-  html += '<button class="modal-close" data-action="close-affiliate-program"><i class="fa-solid fa-xmark"></i></button>';
-  html += '<div class="section-title" style="margin-bottom:6px;"><i class="fa-solid fa-hand-holding-dollar"></i> ' + t("aff_title") + '</div>';
-  html += '<div style="font-size:11.5px;color:var(--text-dim);margin-bottom:16px;">' + t("aff_explainer") + ' ' + (stats.commissionRate * 100).toFixed(1) + '% ' + t("aff_of_order") + '</div>';
+function renderAffiliateProgramModal() { return window.__lzPlus && __lzPlus.renderAffiliateProgramModal ? __lzPlus.renderAffiliateProgramModal.apply(this, arguments) : snsLazyPlus(); }
 
-  html += '<div class="referral-link-box" data-action="copy-referral-link" style="cursor:pointer;"><input class="input" readonly value="' + esc(link) + '" data-real-link="' + esc(link) + '" style="pointer-events:none;" /></div>';
-  html += '<div style="display:flex;justify-content:center;margin:14px 0;">';
-  html += '<div class="qr-code-slot" data-qr-value="' + esc(link) + '" style="width:170px;height:170px;background:var(--bg-body);border-radius:14px;padding:10px;"></div>';
-  html += '</div>';
-  html += '<div style="display:flex;gap:8px;margin-top:10px;">';
-  html += '<button class="btn-secondary" style="flex:1;" data-action="copy-referral"><i class="fa-solid fa-copy"></i> ' + t("aff_copy_link") + '</button>';
-  html += '<button class="btn-primary" style="flex:1;" data-action="share-referral"><i class="fa-solid fa-share-nodes"></i> ' + t("aff_share") + '</button>';
-  html += '</div>';
-
-  html += '<div class="stats-row" style="margin-top:18px;">';
-  html += '<div class="stat-card"><div class="stat-value">' + stats.referrals + '</div><div class="stat-label">' + t("aff_referrals") + '</div></div>';
-  html += '<div class="stat-card"><div class="stat-value">' + money(stats.balance) + '</div><div class="stat-label">' + t("aff_total_earnings") + '</div></div>';
-  html += '</div>';
-
-  html += '<div class="section-title" style="margin-top:18px;margin-bottom:10px;font-size:14px;">' + t("aff_history") + '</div>';
-  if (!stats.earnings || stats.earnings.length === 0) {
-    html += '<div class="empty-state"><i class="fa-solid fa-hand-holding-dollar"></i><div class="title">' + t("aff_none") + '</div>' + t("aff_none_hint") + '</div>';
-  } else {
-    var sortedEarnings = stats.earnings.slice().reverse();
-    for (var i = 0; i < sortedEarnings.length; i++) {
-      var e = sortedEarnings[i];
-      var dateStr = new Date(e.date).toLocaleDateString("fr-FR", { day: "2-digit", month: "short", year: "numeric" });
-      html += '<div style="display:flex;justify-content:space-between;font-size:12.5px;padding:8px 0;border-bottom:1px solid var(--border-color);">';
-      html += '<span style="color:var(--text-dim);">' + t("aff_order_label") + ' #' + e.orderId.slice(-5).toUpperCase() + ' · ' + esc(dateStr) + '</span>';
-      html += '<span style="font-weight:700;color:var(--accent);">+' + money(e.amount) + '</span>';
-      html += '</div>';
-    }
-  }
-  html += '</div></div>';
-  return html;
-}
-
-function renderVendorHubModal() {
-  var html = '<div class="modal-overlay" id="vendor-hub-overlay" data-action="close-vendor-hub">';
-  html += '<div class="modal-sheet">';
-  html += '<button class="modal-close" data-action="close-vendor-hub"><i class="fa-solid fa-xmark"></i></button>';
-  html += '<button class="link-btn vendor-hub-back-btn" style="margin-bottom:10px;" data-action="back-to-shop-picker"><i class="fa-solid fa-arrow-left"></i> ' + t("vh_back") + '</button>';
-  html += '<div class="section-title" style="margin-bottom:4px;"><i class="fa-solid fa-store"></i> ' + t("vh_seller_space") + '</div>';
-  html += '<div style="font-size:12px;color:var(--text-dim);margin-bottom:16px;">' + esc(state.profile.shopName || t("vh_my_shop_default")) + '</div>';
-  html += '<div style="display:flex;flex-direction:column;gap:10px;">';
-  html += '<button class="vendor-hub-card" data-action="open-vendor-hub-section" data-value="products"><i class="fa-solid fa-boxes-stacked"></i><div><div class="vh-title">' + t("vh_orders_products") + '</div><div class="vh-sub">' + t("vh_orders_products_sub") + '</div></div><i class="fa-solid fa-chevron-right"></i></button>';
-  if (state.profile.verified) {
-    html += '<div class="vendor-hub-card" style="background:var(--bg-body);cursor:default;"><i class="fa-solid fa-shield-check" style="color:#2e9e4f;"></i><div><div class="vh-title">' + t("vh_verified") + '</div><div class="vh-sub">' + t("vh_verified_sub") + '</div></div></div>';
-  } else if (state.profile.verificationStatus === "pending") {
-    html += '<div class="vendor-hub-card" style="background:var(--bg-body);cursor:default;"><i class="fa-solid fa-hourglass-half"></i><div><div class="vh-title">' + t("vh_verification_pending") + '</div><div class="vh-sub">' + t("vh_verification_pending_sub") + '</div></div></div>';
-  } else {
-    html += '<button class="vendor-hub-card" data-action="apply-for-verification" style="background:var(--bg-body);"><i class="fa-solid fa-shield-check"></i><div><div class="vh-title">' + t("vh_request_verification") + '</div><div class="vh-sub">' + t("vh_request_verification_sub") + '</div></div><i class="fa-solid fa-chevron-right"></i></button>';
-  }
-  // On ne filtre PAS sur ".role" ici — ce champ change à chaque bascule de
-  // rôle (ce n'est pas une capacité permanente, on l'a déjà appris avec le
-  // même piège pour les Points de Retrait) — mais sur "sellerType", qui lui
-  // reste fixé une fois le compte créé, quel que soit le rôle actuellement
-  // affiché sur ce compte.
-  var vhLinkedAccounts = findLinkedAccounts(state.profile).filter(function(a) { return !!a.sellerType; });
-  if (vhLinkedAccounts.length > 0) {
-    for (var vhi = 0; vhi < vhLinkedAccounts.length; vhi++) {
-      var vhAcc = vhLinkedAccounts[vhi];
-      html += '<button class="vendor-hub-card" data-action="switch-to-linked-shop" data-value="' + vhAcc.id + '"><i class="fa-solid fa-right-left"></i><div><div class="vh-title">' + t("vh_switch_to") + ' ' + esc(vhAcc.shopName || vhAcc.name) + '</div><div class="vh-sub">' + translateRoleLabel(vhAcc.role) + ' — ' + t("vh_same_identity") + '</div></div><i class="fa-solid fa-chevron-right"></i></button>';
-    }
-  }
-  html += '</div></div></div>';
-  return html;
-}
+function renderVendorHubModal() { return window.__lzPro && __lzPro.renderVendorHubModal ? __lzPro.renderVendorHubModal.apply(this, arguments) : snsLazyPro(); }
 
 
 function renderSellerTypeModal() { return window.__lzPro && __lzPro.renderSellerTypeModal ? __lzPro.renderSellerTypeModal.apply(this, arguments) : snsLazyPro(); }
@@ -17862,112 +16784,7 @@ function renderSearchPage() {
 }
 
 // ---------- PERSONNALISATION DE LA BOUTIQUE (vendeur / point de retrait) ----------
-function renderShopCustomize() {
-  var a = state.profile;
-  var myProducts = state.products.filter(function(p) { return p.sellerId === a.id; });
-  var categoriesUsed = [];
-  for (var i = 0; i < myProducts.length; i++) {
-    if (categoriesUsed.indexOf(myProducts[i].category) === -1) categoriesUsed.push(myProducts[i].category);
-  }
-  var order = Array.isArray(a.shopCategoryOrder) ? a.shopCategoryOrder.filter(function(c) { return categoriesUsed.indexOf(c) !== -1; }) : [];
-  for (var j = 0; j < categoriesUsed.length; j++) {
-    if (order.indexOf(categoriesUsed[j]) === -1) order.push(categoriesUsed[j]);
-  }
-
-  var html = '<button class="link-btn" style="margin-bottom:14px;" data-action="close-shop-customize"><i class="fa-solid fa-arrow-left"></i> ' + t("shop_customize_back") + '</button>';
-  html += '<div class="section-title" style="margin-bottom:14px;">' + t("shop_customize_title") + '</div>';
-
-  html += '<label class="field-label" style="margin-top:0;">' + t("shop_customize_name") + '</label>';
-  if (state.editingShopName) {
-    html += '<div style="display:flex;gap:6px;align-items:center;margin-bottom:14px;">';
-    html += '<input class="input" id="shop-name-edit-input" value="' + esc(a.shopName || '') + '" style="font-weight:800;" />';
-    html += '<button class="link-btn" data-action="save-shop-name"><i class="fa-solid fa-check"></i></button>';
-    html += '<button class="link-btn" style="color:var(--danger);" data-action="cancel-edit-shop-name"><i class="fa-solid fa-xmark"></i></button>';
-    html += '</div>';
-  } else {
-    html += '<button type="button" class="card-row" style="width:100%;margin-bottom:14px;" data-action="edit-shop-name">';
-    html += '<div style="flex:1;text-align:left;font-weight:700;font-size:14px;">' + esc(a.shopName || t("shop_customize_name_default")) + '</div>';
-    html += '<i class="fa-solid fa-pen" style="font-size:12px;color:var(--text-dim);"></i>';
-    html += '</button>';
-  }
-
-  html += '<label class="field-label">' + t("shop_customize_cover") + '</label>';
-  html += '<div style="position:relative;width:100%;height:120px;border-radius:12px;overflow:hidden;background:var(--bg-body);margin-bottom:4px;">';
-  if (a.shopCoverPhoto) {
-    html += '<img loading="lazy" src="' + a.shopCoverPhoto + '" style="width:100%;height:100%;object-fit:cover;" />';
-    html += '<button type="button" data-action="remove-shop-photo" data-value="cover" style="position:absolute;top:6px;right:6px;width:26px;height:26px;border-radius:50%;background:rgba(0,0,0,0.6);color:white;border:none;"><i class="fa-solid fa-xmark"></i></button>';
-  } else {
-    html += '<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:var(--text-dim);"><i class="fa-solid fa-image" style="font-size:22px;"></i></div>';
-  }
-  html += '<input type="file" accept="image/*" data-action-file="shop-cover-photo" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;" />';
-  html += '</div>';
-  html += '<div style="font-size:10.5px;color:var(--text-dim);margin-bottom:14px;">' + t("shop_customize_cover_hint") + '</div>';
-
-  html += '<label class="field-label">' + t("shop_customize_profile_pic") + '</label>';
-  html += '<div style="position:relative;width:84px;height:84px;border-radius:50%;overflow:hidden;background:var(--bg-body);margin-bottom:4px;">';
-  if (a.shopProfilePhoto) {
-    html += '<img loading="lazy" src="' + a.shopProfilePhoto + '" style="width:100%;height:100%;object-fit:cover;" />';
-    html += '<button type="button" data-action="remove-shop-photo" data-value="profile" style="position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;background:rgba(0,0,0,0.6);color:white;border:none;font-size:9px;"><i class="fa-solid fa-xmark"></i></button>';
-  } else {
-    html += '<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:var(--text-dim);"><i class="fa-solid fa-store"></i></div>';
-  }
-  html += '<input type="file" accept="image/*" data-action-file="shop-profile-photo" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;" />';
-  html += '</div>';
-  html += '<div style="font-size:10.5px;color:var(--text-dim);margin-bottom:18px;">' + t("shop_customize_profile_pic_hint") + '</div>';
-
-  if (categoriesUsed.length > 1) {
-    html += '<label class="field-label">' + t("shop_customize_category_order") + '</label>';
-    html += '<div style="font-size:10.5px;color:var(--text-dim);margin-bottom:8px;">' + t("shop_customize_category_order_hint") + '</div>';
-    for (var k = 0; k < order.length; k++) {
-      html += '<div class="card-row">';
-      html += '<div style="flex:1;font-weight:700;font-size:12.5px;">' + esc(order[k]) + '</div>';
-      html += '<button class="link-btn" style="padding:4px 8px;" data-action="move-shop-category" data-value="' + k + '" data-dir="-1" ' + (k === 0 ? 'disabled' : '') + '><i class="fa-solid fa-arrow-up"></i></button>';
-      html += '<button class="link-btn" style="padding:4px 8px;" data-action="move-shop-category" data-value="' + k + '" data-dir="1" ' + (k === order.length - 1 ? 'disabled' : '') + '><i class="fa-solid fa-arrow-down"></i></button>';
-      html += '</div>';
-    }
-  }
-
-  if (a.role === "vendeur") {
-    var qDataEditShop = getQuartiersData();
-    var communeNamesEditShop = Object.keys(qDataEditShop);
-    var communeOptionsEditShop = '<option value="">' + t("shop_customize_choose") + '</option>';
-    for (var ceci = 0; ceci < communeNamesEditShop.length; ceci++) {
-      communeOptionsEditShop += '<option value="' + esc(communeNamesEditShop[ceci]) + '" ' + (a.shopCommune === communeNamesEditShop[ceci] ? 'selected' : '') + '>' + esc(communeNamesEditShop[ceci]) + '</option>';
-    }
-    var quartierOptionsEditShop = '<option value="">' + t("shop_customize_choose") + '</option>';
-    if (a.shopCommune && qDataEditShop[a.shopCommune]) {
-      var qListEditShop = qDataEditShop[a.shopCommune];
-      for (var ceqi = 0; ceqi < qListEditShop.length; ceqi++) {
-        quartierOptionsEditShop += '<option value="' + esc(qListEditShop[ceqi]) + '" ' + (a.shopQuartier === qListEditShop[ceqi] ? 'selected' : '') + '>' + esc(qListEditShop[ceqi]) + '</option>';
-      }
-    }
-    html += '<div class="divider-dashed" style="margin:18px 0;"></div>';
-    html += '<label class="field-label" style="margin-top:0;"><i class="fa-solid fa-location-dot"></i> ' + t("shop_customize_position") + '</label>';
-    html += '<div style="font-size:10.5px;color:var(--text-dim);margin-bottom:10px;">' + t("shop_customize_position_hint") + '</div>';
-    html += '<label class="field-label">' + t("shop_customize_commune") + '</label>';
-    html += '<select class="input" data-bind="profile.shopCommune" data-action-change="shop-commune-changed">' + communeOptionsEditShop + '</select>';
-    html += '<label class="field-label">' + t("shop_customize_quartier") + '</label>';
-    html += '<select class="input" data-bind="profile.shopQuartier" ' + (!a.shopCommune ? 'disabled' : '') + '>' + quartierOptionsEditShop + '</select>';
-    html += '<label class="field-label">' + t("shop_customize_landmark") + '</label>';
-    html += '<input class="input" placeholder="' + t("shop_customize_landmark_placeholder") + '" value="' + esc(a.shopRepere || '') + '" data-bind="profile.shopRepere" />';
-    html += '<button type="button" class="btn-secondary" style="margin-top:4px" data-action="capture-shop-gps-profile">';
-    html += '<i class="fa-solid fa-location-crosshairs"></i> ' + ((a.shopLat != null && a.shopLng != null) ? 'Position capturée ✅ (recommencer)' : 'Localiser ma boutique');
-    html += '</button>';
-    html += '<button type="button" class="link-btn" style="width:100%;text-align:center;margin-top:6px;font-size:12px;" data-action="open-manual-location-picker" data-value="shop-profile"><i class="fa-solid fa-map-location-dot"></i> Choisir un autre point sur la carte</button>';
-    if (a.shopLat != null && a.shopLng != null) {
-      html += '<div style="font-size:11px;color:var(--success);margin-top:6px">📍 ' + a.shopLat.toFixed(5) + ', ' + a.shopLng.toFixed(5) + '</div>';
-    }
-    html += '<button class="btn-primary" style="margin-top:12px;" data-action="save-shop-position">' + t("shop_save_new_position") + '</button>';
-
-    var myProductCount = state.products.filter(function(p) { return p.sellerId === a.id; }).length;
-    html += '<div class="divider-dashed" style="margin:22px 0 14px;"></div>';
-    html += '<label class="field-label" style="margin-top:0;color:var(--danger);"><i class="fa-solid fa-triangle-exclamation"></i> Zone dangereuse</label>';
-    html += '<div style="font-size:10.5px;color:var(--text-dim);margin-bottom:10px;">Supprime cette boutique et redevient un compte Acheteur — utile si vous voulez créer un autre type de boutique (une seule est possible à la fois).' + (myProductCount > 0 ? ' Vos ' + myProductCount + ' article(s) publié(s) seront aussi supprimés définitivement.' : '') + '</div>';
-    html += '<button class="btn-secondary" style="color:var(--danger);border-color:var(--danger);" data-action="delete-my-shop"><i class="fa-solid fa-trash"></i> Supprimer ma boutique</button>';
-  }
-
-  return html;
-}
+function renderShopCustomize() { return window.__lzPro && __lzPro.renderShopCustomize ? __lzPro.renderShopCustomize.apply(this, arguments) : snsLazyPro(); }
 
 function renderShopPage() {
   var sellerId = state.shopFilterSellerId;
@@ -18526,97 +17343,7 @@ function renderCart() {
 // Écran entièrement séparé du checkout local — pas de commune/quartier/
 // Express/Point de Retrait, juste : mode de transport, poids facturable,
 // et conversion du total en FCFA au taux du jour.
-function renderInternationalCheckout() {
-  var items = checkoutItems();
-  var subtotalInr = checkoutSubtotal();
-  var availableModes = checkoutAvailableShippingModes();
-  if (!state.checkoutForm.internationalShippingMode || availableModes.indexOf(state.checkoutForm.internationalShippingMode) === -1) {
-    state.checkoutForm.internationalShippingMode = availableModes[0] || "maritime";
-  }
-  var mode = state.checkoutForm.internationalShippingMode;
-  var wv = checkoutInternationalWeightVolume();
-  var billableKg = checkoutInternationalBillableWeight();
-  var shippingCostInr = computeInternationalShippingCostInr(mode);
-  var totalInr = subtotalInr + shippingCostInr;
-  var rate = getInrToXofRate();
-  var totalXof = Math.round(totalInr * rate);
-
-  var html = '<button class="link-btn" style="margin-bottom:14px" data-action="checkout-back"><i class="fa-solid fa-arrow-left"></i> ' + t(state.quickBuyItem ? "checkout_back_product" : "checkout_back_cart") + '</button>';
-  html += '<div class="section-title" style="margin-bottom:4px;"><i class="fa-solid fa-earth-asia"></i> ' + t("intlco_title") + '</div>';
-  html += '<div style="font-size:11.5px;color:var(--text-dim);margin-bottom:16px;">' + t("intlco_explainer") + '</div>';
-
-  for (var i = 0; i < items.length; i++) {
-    var it = items[i];
-    html += '<div style="display:flex;justify-content:space-between;font-size:12.5px;padding:4px 0;"><span>' + it.qty + '× ' + esc(orderItemName(it)) + itemVariant(it) + '</span><span style="flex-shrink:0;">' + money(Math.round(getTieredTotal(it, it.qty) * getInrToXofRate())) + '</span></div>';
-  }
-  html += '<div class="divider-dashed"></div>';
-
-  if (!availableModes.length) {
-    html += '<div style="font-size:12.5px;background:rgba(255,170,0,0.12);border-radius:10px;padding:10px 12px;margin-bottom:14px;">' + t("intlco_no_mode") + '</div>';
-    html += '<a class="btn-secondary" style="display:block;text-align:center;" href="https://wa.me/22393010123">' + t("intlco_contact_us") + '</a>';
-    return html;
-  }
-  var bdAir = availableModes.indexOf("aerien") !== -1 ? computeAirShippingBreakdown() : null;
-  var bdSea = availableModes.indexOf("maritime") !== -1 ? computeSeaShippingBreakdown() : null;
-  var bd = mode === "maritime" ? bdSea : bdAir;
-  var line = function(label, val, strong) { return '<div style="display:flex;justify-content:space-between;gap:8px;font-size:' + (strong ? '16px;font-weight:800;color:var(--accent)' : '13px;color:var(--text-secondary)') + ';margin-bottom:5px;"><span style="min-width:0;">' + label + '</span><span style="flex-shrink:0;">' + Number(val).toLocaleString("fr-FR") + ' FCFA</span></div>'; };
-  // Choix du transport : le client voit les deux prix et choisit lui-même.
-  if (bdAir && bdSea) {
-    html += '<div style="font-size:12.5px;font-weight:700;margin-bottom:6px;">' + t("intlco_choose_mode") + '</div>';
-    html += '<div style="display:flex;gap:8px;margin-bottom:14px;">';
-    [["aerien", bdAir, "fa-plane", t("intlco_mode_air"), bdAir.cfg.delayText || "6 à 12 jours"], ["maritime", bdSea, "fa-ship", t("intlco_mode_sea"), bdSea.cfg.seaDelayText || "6 à 10 semaines"]].forEach(function(o) {
-      var on = mode === o[0];
-      html += '<button data-action="set-international-shipping-mode" data-value="' + o[0] + '" style="flex:1 1 0;min-width:0;text-align:left;padding:10px;border-radius:12px;cursor:pointer;background:' + (on ? 'rgba(46,204,113,0.10)' : 'var(--bg-body)') + ';border:2px solid ' + (on ? 'var(--accent)' : 'var(--border-color)') + ';color:var(--text-primary);">';
-      html += '<div style="font-weight:800;font-size:13px;"><i class="fa-solid ' + o[2] + '"></i> ' + o[3] + (on ? ' <i class="fa-solid fa-circle-check" style="color:var(--accent);"></i>' : '') + '</div>';
-      html += '<div style="font-size:11px;color:var(--text-dim);margin:2px 0 4px;">' + esc(o[4]) + '</div>';
-      html += '<div style="font-weight:800;font-size:13.5px;">' + Number(o[1].totalXof).toLocaleString("fr-FR") + ' F</div>';
-      html += '</button>';
-    });
-    html += '</div>';
-    // Explication en rouge quand le bateau revient plus cher que l'avion à
-    // cause de son minimum (petite commande) — pour que le client comprenne.
-    var seaMinM3 = Number(bdSea.cfg.seaMinM3) || 0;
-    if (bdSea.totalXof > bdAir.totalXof && seaMinM3 > 0 && bdSea.realM3 < seaMinM3 && (bdSea.realKg / (Number(bdSea.cfg.seaKgPerM3) || 1000)) < seaMinM3) {
-      html += '<div style="font-size:12px;line-height:1.5;color:var(--danger,#d93025);background:rgba(217,48,37,0.08);border:1px solid rgba(217,48,37,0.35);border-radius:10px;padding:9px 11px;margin:-6px 0 14px;">';
-      html += '<i class="fa-solid fa-circle-exclamation"></i> <strong>' + t("intlco_sea_dearer_title") + '</strong><br>' + t("intlco_sea_dearer_text").replace("{min}", String(seaMinM3).replace(".", ",")).replace("{cartons}", String(Math.max(1, Math.round(seaMinM3 * 16))));
-      html += '</div>';
-    }
-  }
-  // Détail simple du transport choisi : articles, livraison, douane.
-  // Le détail interne (taxe indienne, frais Sounsouni, colis) reste pour
-  // l'administration, enregistré dans la commande.
-  if (mode === "maritime") {
-    html += '<div style="font-size:12px;color:var(--text-dim);margin-bottom:10px;line-height:1.5;"><i class="fa-solid fa-ship"></i> ' + t("intlco_by_sea") + '<br><i class="fa-solid fa-clock"></i> ' + t("intlco_delay") + ' : <strong>' + esc(bd.cfg.seaDelayText || "6 à 10 semaines") + '</strong><br><i class="fa-solid fa-cube"></i> ' + t("intlco_volume_billed") + ' : <strong>' + String(bd.billableM3).replace(".", ",") + ' m³</strong>' + (bd.billableM3 > bd.realM3 + 0.005 && bd.billableM3 <= (Number(bd.cfg.seaMinM3) || 0) + 1e-9 ? ' (' + t("intlco_sea_min") + ')' : '') + '</div>';
-  } else {
-    html += '<div style="font-size:12px;color:var(--text-dim);margin-bottom:10px;line-height:1.5;"><i class="fa-solid fa-plane"></i> ' + t("intlco_by_air") + '<br><i class="fa-solid fa-clock"></i> ' + t("intlco_delay") + ' : <strong>' + esc(bd.cfg.delayText || "6 à 12 jours") + '</strong><br><i class="fa-solid fa-weight-hanging"></i> ' + t("intlco_weight_billed") + ' : <strong>' + String(bd.billableKg).replace(".", ",") + ' kg</strong></div>';
-  }
-  // Prix d'achat seul sur la ligne « Articles » (le plus bas possible) ;
-  // transport, douane, TVA et livraison à domicile regroupés sur une ligne.
-  html += line(t("intlco_goods"), bd.goodsXof);
-  html += line(t("intlco_delivery_line"), bd.transportXof + bd.marginXof + bd.customsXof + bd.homeXof);
-  html += '<div class="divider-dashed"></div>';
-  html += line(t("orders_total"), bd.totalXof, true);
-  html += '<div style="font-size:11px;color:var(--text-dim);margin-bottom:14px;line-height:1.5;"><i class="fa-solid fa-circle-check" style="color:var(--success,#2a9d5c);"></i> ' + t("intlco_all_included") + '</div>';
-  if (ligdicashEnabled("Mali")) html += '<div style="font-size:11.5px;margin-bottom:14px;padding:8px 10px;border-radius:10px;background:var(--bg-body);"><i class="fa-solid fa-mobile-screen"></i> ' + t("ligdi_option") + ' — <i class="fa-solid fa-lock"></i> ' + t("ligdi_secured") + '</div>';
-  // Adresse de livraison à Bamako
-  var fA = state.checkoutForm;
-  html += '<div style="font-weight:700;font-size:13px;margin-bottom:2px;"><i class="fa-solid fa-house"></i> ' + t("intlco_home_title") + '</div>';
-  html += '<div style="font-size:11px;color:var(--text-dim);margin-bottom:4px;">' + t("intlco_home_hint") + '</div>';
-  html += '<label class="field-label">' + t("shop_customize_commune") + ' *</label>';
-  html += '<select class="input" data-bind="checkoutForm.expressCommune" data-action-change="express-commune-changed">' + communeSelectOptionsHtml(fA.expressCommune, fA.expressCommuneProche, "Choisir\u2026") + '</select>';
-  html += '<label class="field-label">' + t("shop_customize_quartier") + ' *</label>';
-  html += renderQuartierFieldWithToggle(fA.expressCommune, fA.expressCommuneProche, fA.expressQuartier, "checkoutForm.expressQuartier", "express", "Choisir\u2026");
-  html += '<label class="field-label">' + t("addr_landmark_known") + ' *</label>';
-  html += '<input class="input" placeholder="' + t("repere_placeholder") + '" value="' + esc(fA.repere || '') + '" data-bind="checkoutForm.repere" />';
-  html += '<label class="field-label">' + t("co_alt_phone") + '</label>';
-  html += '<input class="input" placeholder="Ex : 70 00 00 00" value="' + esc(fA.contactPhone != null ? fA.contactPhone : (state.profile && state.profile.phone || '')) + '" data-bind="checkoutForm.contactPhone" />';
-
-  html += '<label class="field-label">' + t("co_special_instructions") + '</label>';
-  html += '<textarea class="input" rows="2" placeholder="' + t("co_special_placeholder") + '" data-bind="checkoutForm.specialInstructions">' + esc(state.checkoutForm.specialInstructions || '') + '</textarea>';
-
-  html += '<button class="btn-primary" style="margin-top:16px;" data-action="place-international-order">' + t("intlco_confirm") + ' <i class="fa-solid fa-arrow-right"></i></button>';
-  return html;
-}
+function renderInternationalCheckout() { return window.__lzPlus && __lzPlus.renderInternationalCheckout ? __lzPlus.renderInternationalCheckout.apply(this, arguments) : snsLazyPlus(); }
 
 // ---------- RENDER CHECKOUT ----------
 function renderCheckout() {
@@ -18986,32 +17713,7 @@ function renderPayment() {
 // ---------- RENDER ORDERS ----------
 // Réservations de services (soins, santé, hôtel…) du client : il paie en
 // ligne une fois que le prestataire a confirmé le rendez-vous.
-function renderBuyerBookings() {
-  if (!state.profile) return "";
-  var mine = (state.bookings || []).filter(function(b) { return b && b.buyerId === state.profile.id && b.status !== "Terminée"; });
-  if (!mine.length) return "";
-  mine.sort(function(a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
-  var canPay = ligdicashEnabled("Mali");
-  var html = '<div class="section-title" style="font-size:14px;margin:4px 0 8px;"><i class="fa-solid fa-calendar-check"></i> ' + t("bk_my_title") + '</div>';
-  for (var i = 0; i < mine.length; i++) {
-    var b = mine[i];
-    var sp = findProductById(b.productId);
-    var price = sp && sp.price != null ? sp.price : b.price;
-    html += '<div class="card-row" style="flex-direction:column;align-items:stretch;">';
-    html += '<div style="display:flex;justify-content:space-between;gap:8px;font-size:12.5px;margin-bottom:6px;"><span style="font-weight:700;min-width:0;word-break:break-word;">' + esc(b.productName || "") + '</span><span class="status-pill" style="flex-shrink:0;"><i class="fa-solid ' + (BOOKING_STATUS_ICONS[b.status] || 'fa-circle') + '"></i> ' + translateStatus(b.status) + '</span></div>';
-    html += '<div style="font-size:12px;color:var(--text-dim);">' + esc(b.sellerName || "") + ' · <b style="color:var(--text-primary);">' + money(price) + '</b></div>';
-    if (b.paymentStatus === "paid") {
-      html += '<div style="margin-top:8px;font-size:11.5px;color:var(--success);"><i class="fa-solid fa-circle-check"></i> ' + t("bk_paid") + '</div>';
-    } else if (b.status === "Confirmée" && canPay) {
-      html += '<div style="margin-top:8px;font-size:11.5px;line-height:1.45;">' + t("bk_confirmed_pay") + '</div>';
-      html += '<button class="btn-primary" style="width:100%;margin-top:8px;padding:10px 8px;font-size:13px;" data-action="pay-booking" data-value="' + esc(b.id) + '"><i class="fa-solid fa-mobile-screen"></i> ' + t("bk_pay_btn") + ' — ' + money(price) + '</button>';
-    } else if (b.status === "Nouvelle" || b.status === "Contactée") {
-      html += '<div style="margin-top:8px;font-size:11.5px;color:var(--text-dim);"><i class="fa-solid fa-hourglass-half"></i> ' + t("bk_waiting_seller") + '</div>';
-    }
-    html += '</div>';
-  }
-  return html;
-}
+function renderBuyerBookings() { return window.__lzPlus && __lzPlus.renderBuyerBookings ? __lzPlus.renderBuyerBookings.apply(this, arguments) : snsLazyPlus(); }
 function renderOrders() {
   var allMyOrders = [];
   for (var i = 0; i < state.orders.length; i++) {
@@ -19189,106 +17891,13 @@ function renderProductCategoryPicker() {
 
 // Grille des produits déjà publiés par le vendeur — réutilisée par la liste
 // et par l'écran de choix de catégorie.
-function renderMyProductsGrid(myProducts) {
-  var STALE_PRODUCT_DAYS = 30;
-  var staleThreshold = Date.now() - STALE_PRODUCT_DAYS * 24 * 60 * 60 * 1000;
-  var html = '<div class="product-grid">';
-  for (var o = 0; o < myProducts.length; o++) {
-    var p = myProducts[o];
-    var isStale = (p.createdAt || 0) < staleThreshold;
-    html += '<div class="product-card">';
-    html += '<div class="product-image" style="height:110px;">';
-    if (p.images && p.images.length > 0) {
-      html += '<img loading="lazy" ' + snsThumbSrc(p.images[0]) + ' alt="' + esc(p.name) + '" style="width:100%;height:100%;object-fit:cover;object-position:' + imagePositionCss(p.imagePositions, 0) + ';" />';
-    } else {
-      html += '<span style="font-size:40px;">' + p.emoji + '</span>';
-    }
-    html += '<span class="price-tag" style="position:absolute;bottom:8px;right:8px;background:var(--accent);color:white;font-size:11px;font-weight:800;padding:4px 9px;border-radius:8px;">' + money(p.price) + '</span>';
-    html += '</div>';
-    html += '<div class="product-body">';
-    html += '<div class="product-title">' + esc(p.name) + '</div>';
-    if (p.stock <= 0) {
-      html += '<span class="stock-badge out">' + t("stock_out") + '</span>';
-    } else if (p.stock <= 5) {
-      html += '<span class="stock-badge low">' + t("stock_low") + ' ' + p.stock + '</span>';
-    } else {
-      html += '<span class="stock-badge ok">' + t("stock_ok") + '</span>';
-    }
-    if (p.tieredPricing && p.tieredPricing.length > 0) {
-      html += '<div style="font-size:9px;color:var(--text-dim);margin-top:4px;">' + t("mpg_tiered_pricing") + '</div>';
-    }
-    if (isProductBoosted(p)) {
-      html += '<div class="boost-badge" style="margin-top:6px;"><i class="fa-solid fa-rocket"></i> ' + t("mpg_boost_active") + '</div>';
-    }
-    if (isStale) {
-      html += '<div style="margin-top:8px;background:rgba(246,195,67,0.15);border:1px solid var(--gold);border-radius:8px;padding:8px;">';
-      html += '<div style="font-size:11px;font-weight:700;margin-bottom:6px;"><i class="fa-solid fa-clock-rotate-left"></i> Cet article commence à dater — il risque de moins apparaître.</div>';
-      html += '<button class="btn-secondary" style="width:100%;padding:8px;font-size:12px;" data-action="refresh-old-product" data-value="' + p.id + '"><i class="fa-solid fa-arrows-rotate"></i> Toujours disponible ? Actualiser</button>';
-      html += '</div>';
-    }
-    // Retours des clients (j'aime/j'aime pas + avis) — visibles ici aussi
-    // pour le vendeur, sans qu'il ait besoin d'aller voir sa fiche publique
-    // comme un acheteur pour savoir comment son article est reçu.
-    var mpgLikes = Array.isArray(p.likedBy) ? p.likedBy.length : 0;
-    var mpgDislikes = Array.isArray(p.dislikedBy) ? p.dislikedBy.length : 0;
-    var mpgReviewCount = getProductReviews(p.id).length;
-    if (mpgLikes > 0 || mpgDislikes > 0 || mpgReviewCount > 0) {
-      html += '<div style="display:flex;gap:8px;margin-top:6px;font-size:10.5px;color:var(--text-dim);flex-wrap:wrap;">';
-      if (mpgLikes > 0) html += '<span><i class="fa-solid fa-thumbs-up"></i> ' + mpgLikes + '</span>';
-      if (mpgDislikes > 0) html += '<span><i class="fa-solid fa-thumbs-down"></i> ' + mpgDislikes + '</span>';
-      if (mpgReviewCount > 0) html += '<span>⭐ ' + getProductAverageRating(p.id).toFixed(1) + ' (' + mpgReviewCount + ' ' + t("mpg_reviews_count") + ')</span>';
-      html += '</div>';
-    }
-    html += '<div style="display:flex;gap:12px;margin-top:8px;flex-wrap:wrap;">';
-    html += '<button class="link-btn" data-action="edit-product" data-value="' + p.id + '"><i class="fa-solid fa-pen"></i> ' + t("mpg_edit") + '</button>';
-    html += '<button class="link-btn" style="color:#a67c00" data-action="open-boost-modal" data-target-type="product" data-value="' + p.id + '"><i class="fa-solid fa-rocket"></i> ' + t("mpg_boost") + '</button>';
-    html += '<button class="link-btn" style="color:var(--danger)" data-action="delete-product" data-value="' + p.id + '"><i class="fa-solid fa-trash"></i></button>';
-    html += '</div>';
-    html += '</div></div>';
-  }
-  html += '</div>';
-  return html;
-}
+function renderMyProductsGrid() { return window.__lzPro && __lzPro.renderMyProductsGrid ? __lzPro.renderMyProductsGrid.apply(this, arguments) : snsLazyPro(); }
 
 // Champs d'un produit NUMÉRIQUE : comment le client le reçoit (fichier à
 // télécharger ou lien d'accès), puis les informations utiles à l'acheteur.
 // Le fichier part dans l'espace PRIVÉ « digital » et le lien est gardé par
 // le serveur : rien de tout ça n'est visible avant le paiement.
-function renderDigitalPublishFields(d) {
-  if (!d.digitalKind) d.digitalKind = d.category === "Formations & Cours en ligne" ? "link" : "file";
-  var h = '<div style="margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(46,125,50,0.10);font-size:12px;line-height:1.5;"><i class="fa-solid fa-cloud-arrow-down"></i> ' + t("dig_pub_info") + '</div>';
-  h += '<label class="field-label">' + t("dig_pub_how") + '</label>';
-  h += '<div style="display:flex;gap:8px;flex-wrap:wrap;">';
-  h += '<button type="button" class="chip ' + (d.digitalKind === "file" ? 'active' : '') + '" style="flex:1 1 130px;white-space:normal;text-align:center;" data-action="set-digital-kind" data-value="file"><i class="fa-solid fa-file-arrow-down"></i> ' + t("dig_pub_kind_file") + '</button>';
-  h += '<button type="button" class="chip ' + (d.digitalKind === "link" ? 'active' : '') + '" style="flex:1 1 130px;white-space:normal;text-align:center;" data-action="set-digital-kind" data-value="link"><i class="fa-solid fa-link"></i> ' + t("dig_pub_kind_link") + '</button>';
-  if (d.category === "Formations & Cours en ligne") h += '<button type="button" class="chip ' + (d.digitalKind === "lessons" ? 'active' : '') + '" style="flex:1 1 130px;white-space:normal;text-align:center;" data-action="set-digital-kind" data-value="lessons"><i class="fa-solid fa-chalkboard-user"></i> ' + lt("kind") + '</button>';
-  h += '</div>';
-  if (d.digitalKind === "lessons") {
-    h += renderLessonsEditor(d);
-  } else if (d.digitalKind === "file") {
-    h += '<label class="field-label">' + t("dig_pub_file") + '</label>';
-    if (d.digitalUploading) {
-      h += '<div style="padding:12px;border-radius:12px;background:var(--bg-body);font-size:12.5px;"><i class="fa-solid fa-spinner fa-spin"></i> ' + t("dig_pub_uploading") + '</div>';
-    } else {
-      if (d.digitalFileName) h += '<div style="padding:10px 12px;border-radius:12px;background:var(--bg-body);font-size:12.5px;margin-bottom:6px;word-break:break-all;"><i class="fa-solid fa-circle-check" style="color:var(--success);"></i> ' + esc(d.digitalFileName) + (d.digitalFileSize ? ' · ' + (Math.round(Number(d.digitalFileSize) / 104857.6) / 10) + ' Mo' : '') + '</div>';
-      h += '<div style="position:relative;">';
-      h += '<div class="file-upload-btn" style="display:flex;align-items:center;justify-content:center;gap:8px;border:1.5px dashed var(--border-color);background:var(--bg-body);color:var(--text-secondary);font-size:13px;font-weight:700;padding:14px;border-radius:12px;"><i class="fa-solid fa-upload"></i> ' + (d.digitalFileName ? t("dig_pub_replace") : t("dig_pub_choose")) + '</div>';
-      h += '<input id="digital-file-input" type="file" accept=".pdf,.epub,.mobi,.zip,.rar,.mp3,.m4a,.wav,.mp4,.mov,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.apk,.png,.jpg,.jpeg,.psd,.ai,.svg" data-action-file="digital-file" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;" />';
-      h += '</div>';
-      h += '<div style="font-size:10.5px;color:var(--text-dim);margin-top:4px;">' + t("dig_pub_file_hint") + '</div>';
-    }
-  } else {
-    h += '<label class="field-label">' + t("dig_pub_link") + '</label>';
-    h += '<input class="input" type="url" inputmode="url" placeholder="https://…" value="' + esc(d.digitalLink || '') + '" data-bind="productDraft.digitalLink" />';
-    h += '<div style="font-size:10.5px;color:var(--text-dim);margin-top:4px;"><i class="fa-solid fa-lock"></i> ' + t("dig_pub_link_hint") + '</div>';
-  }
-  var flds = DIGITAL_FIELDS_BY_CAT[d.category] || [];
-  for (var i = 0; i < flds.length; i++) {
-    var f = flds[i];
-    h += '<label class="field-label">' + getSectorFieldLabel(f) + '</label><input class="input" placeholder="' + esc(t("ph_" + f) !== "ph_" + f ? t("ph_" + f) : "") + '" value="' + esc(d[f] || '') + '" data-bind="productDraft.' + f + '" />';
-  }
-  return h;
-}
+function renderDigitalPublishFields() { return window.__lzPro && __lzPro.renderDigitalPublishFields ? __lzPro.renderDigitalPublishFields.apply(this, arguments) : snsLazyPro(); }
 // Envoi du fichier d'un produit numérique vers l'espace privé (adresse
 // d'envoi fournie par le serveur, valable pour CE vendeur seulement).
 function uploadDigitalFile(file) {
@@ -19322,31 +17931,7 @@ var LT = {
 };
 function lt(k) { var l = state.language === "en" ? "en" : (state.language === "hi" ? "hi" : "fr"); return (LT[l] && LT[l][k]) || LT.fr[k] || k; }
 function fmtDur(s) { s = Math.round(Number(s) || 0); if (!s) return ""; var m = Math.floor(s / 60), r = s % 60; return m + ":" + (r < 10 ? "0" : "") + r; }
-function renderLessonsEditor(d) {
-  var L = d.lessons = d.lessons || [];
-  var h = '<div style="font-size:11.5px;color:var(--text-dim);line-height:1.5;margin:8px 0;">' + lt("info") + '</div>';
-  L.forEach(function(l, i) {
-    h += '<div class="glass-card" style="padding:10px;margin-bottom:8px;">';
-    h += '<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;"><b style="font-size:13px;flex:1;">' + lt("lesson") + ' ' + (i + 1) + '</b>';
-    if (i > 0) h += '<button type="button" class="link-btn" aria-label="↑" data-action="lesson-up" data-value="' + i + '"><i class="fa-solid fa-arrow-up"></i></button>';
-    h += '<button type="button" class="link-btn" style="color:var(--danger,#c0392b);" aria-label="×" data-action="lesson-del" data-value="' + i + '"><i class="fa-solid fa-trash"></i></button></div>';
-    h += '<input class="input" placeholder="' + esc(lt("title")) + '" value="' + esc(l.title || "") + '" data-bind="productDraft.lessons.' + i + '.title" />';
-    ["video", "pdf"].forEach(function(w) {
-      var nm = l[w + "Name"] || (l[w] ? "✓" : "");
-      h += '<div style="display:flex;align-items:center;gap:8px;margin-top:6px;"><span style="font-size:12px;font-weight:700;min-width:64px;">' + lt(w) + '</span>';
-      if (l.up === w) h += '<span style="flex:1;font-size:12px;"><i class="fa-solid fa-spinner fa-spin"></i> ' + lt("uploading") + ' ' + (l.pct || 0) + ' %</span>';
-      else {
-        h += '<span style="flex:1;min-width:0;font-size:11.5px;color:var(--text-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + (nm ? '<i class="fa-solid fa-circle-check" style="color:var(--success);"></i> ' + esc(nm) + (w === "video" && l.dur ? ' · ' + fmtDur(l.dur) : '') : '') + '</span>';
-        h += '<span style="position:relative;flex:none;"><span class="chip" style="pointer-events:none;">' + (nm ? lt("replace") : lt("choose")) + '</span><input type="file" accept="' + (w === "video" ? "video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.m4v" : "application/pdf,.pdf") + '" data-action-file="lesson-' + w + '" data-idx="' + i + '" style="position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;" /></span>';
-      }
-      h += '</div>';
-    });
-    h += '<label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12.5px;cursor:pointer;"><input type="checkbox" ' + (l.free ? 'checked' : '') + ' data-action="lesson-free" data-value="' + i + '" style="width:18px;height:18px;"> ' + lt("free") + '</label>';
-    h += '</div>';
-  });
-  h += '<button type="button" class="btn-secondary" style="width:100%;" data-action="lesson-add"><i class="fa-solid fa-plus"></i> ' + lt("add") + '</button>';
-  return h;
-}
+function renderLessonsEditor() { return window.__lzPro && __lzPro.renderLessonsEditor ? __lzPro.renderLessonsEditor.apply(this, arguments) : snsLazyPro(); }
 function uploadLessonFile(i, what, file) {
   var d = state.productDraft; if (!d || !file || !d.lessons || !d.lessons[i]) return;
   var l = d.lessons[i];
@@ -19374,23 +17959,7 @@ function uploadLessonFile(i, what, file) {
 function lessonProgress(pid) { try { return JSON.parse(localStorage.getItem("sns_lprog_" + pid) || "{}") || {}; } catch (e) { return {}; } }
 function lessonMarkSeen(pid, i) { try { var pr = lessonProgress(pid); pr[i] = 1; pr.last = i; localStorage.setItem("sns_lprog_" + pid, JSON.stringify(pr)); } catch (e) {} }
 function lessonResumeIdx(p) { var pr = p ? lessonProgress(p.id) : {}; return typeof pr.last === "number" ? pr.last : 0; }
-function renderLessonsProgramme(p, paid) {
-  var L = p.lessonsInfo || [], pr = lessonProgress(p.id), own = state.profile && p.sellerId === state.profile.id;
-  var seen = L.filter(function(x, i) { return pr[i]; }).length, tot = L.reduce(function(a, x) { return a + (Number(x.dur) || 0); }, 0);
-  var h = '<div class="glass-card" style="padding:12px;margin:10px 0;">';
-  h += '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><i class="fa-solid fa-chalkboard-user" style="color:var(--accent);"></i><b style="flex:1;font-size:14px;">' + lt("programme") + '</b><span style="font-size:11.5px;color:var(--text-dim);">' + L.length + ' ' + lt("lessons") + (tot ? ' · ' + Math.round(tot / 60) + ' min' : '') + '</span></div>';
-  if (paid && L.length) h += '<div style="height:6px;border-radius:3px;background:var(--bg-body);overflow:hidden;margin-bottom:4px;"><div style="height:100%;width:' + Math.round(seen * 100 / L.length) + '%;background:var(--success);"></div></div><div style="font-size:11px;color:var(--text-dim);margin-bottom:8px;">' + seen + '/' + L.length + ' ' + lt("done") + '</div>';
-  L.forEach(function(l, i) {
-    var open = l.free || paid || own;
-    h += '<button type="button" ' + (open ? 'data-action="lesson-play" data-value="' + p.id + '" data-idx="' + i + '"' + (paid ? ' data-order="' + paid.id + '"' : '') : 'disabled') + ' style="display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:9px 4px;border:0;border-top:1px solid var(--border-color);background:none;color:inherit;cursor:' + (open ? 'pointer' : 'default') + ';">';
-    h += '<span style="flex:none;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;background:' + (pr[i] ? 'var(--success)' : 'var(--bg-body)') + ';color:' + (pr[i] ? '#fff' : 'inherit') + ';">' + (pr[i] ? '<i class="fa-solid fa-check"></i>' : (i + 1)) + '</span>';
-    h += '<span style="flex:1;min-width:0;"><span style="display:block;font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(l.t) + '</span><span style="font-size:11px;color:var(--text-dim);">' + (l.v ? '<i class="fa-solid fa-video"></i> ' + (fmtDur(l.dur) || lt("video")) : '') + (l.pdf ? ' · <i class="fa-solid fa-file-pdf"></i> PDF' : '') + '</span></span>';
-    h += l.free && !paid ? '<span style="flex:none;font-size:10.5px;font-weight:800;color:#fff;background:var(--success);padding:3px 8px;border-radius:999px;">' + lt("free_badge") + '</span>' : (open ? '<i class="fa-solid fa-circle-play" style="color:var(--accent);font-size:20px;"></i>' : '<i class="fa-solid fa-lock" style="color:var(--text-dim);"></i>');
-    h += '</button>';
-  });
-  h += '</div>';
-  return h;
-}
+function renderLessonsProgramme() { return window.__lzPlus && __lzPlus.renderLessonsProgramme ? __lzPlus.renderLessonsProgramme.apply(this, arguments) : snsLazyPlus(); }
 // Lecteur plein écran, posé au-dessus de l'application (hors render(), pour
 // que la vidéo ne soit jamais coupée par un rafraîchissement de l'écran).
 function lessonOpen(productId, idx, orderId) {
@@ -19519,65 +18088,7 @@ function payoutFeeFor(operator, gross) {
   return Math.max(0, Math.round(gross * (Number(f.pct) || 0) / 100 + (Number(f.fixed) || 0)));
 }
 // Carte "Recevoir mon argent" + "Prochain versement" (vendeur ou point de retrait)
-function renderPayoutCard(kind) {
-  if (!state.profile) return "";
-  var groups = {};
-  if (kind === "relais") {
-    (state.orders || []).forEach(function(o) {
-      if (o.deliveryMode === "relais" && o.relaisShopId === state.profile.id && o.status === "Livrée" && !o.commissionSettled && Number(o.commissionAmount) > 0) {
-        var dd = payoutDateFor(orderDeliveredAt(o), "relais");
-        groups[dd] = (groups[dd] || 0) + Number(o.commissionAmount);
-      }
-    });
-  } else {
-    ((state.myEarnings && state.myEarnings.transactions) || []).forEach(function(tx) {
-      if (tx && !tx.paidOutAt && Number(tx.amount) > 0) {
-        var dd = payoutDateFor(Number(tx.createdAt) || 0, "seller");
-        groups[dd] = (groups[dd] || 0) + Number(tx.amount);
-      }
-    });
-  }
-  var dates = Object.keys(groups).sort();
-  var op = state.profile.payoutOperator || "";
-  var html = '<div class="glass-card" style="padding:14px;margin-bottom:14px;">';
-  html += '<div style="font-weight:800;font-size:13.5px;margin-bottom:6px;"><i class="fa-solid fa-coins"></i> ' + t("payout_card_title") + '</div>';
-  if (dates.length) {
-    dates.slice(0, 3).forEach(function(dd, i) {
-      var gross = Math.round(groups[dd]);
-      var fee = kind === "relais" ? 0 : payoutFeeFor(op, gross);
-      html += '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px;padding:4px 0;' + (i ? 'border-top:1px dashed var(--border-color);' : '') + '">';
-      html += '<span>' + (i === 0 ? '<strong>' + t("payout_next") + '</strong> ' : '') + esc(fmtPayoutDate(dd)) + '</span>';
-      html += '<strong style="color:var(--accent);">' + money(gross - fee) + '</strong></div>';
-      if (fee) html += '<div style="font-size:10.5px;color:var(--text-dim);">' + money(gross) + ' − ' + money(fee) + ' ' + t("payout_fee_word") + '</div>';
-    });
-  } else {
-    html += '<div style="font-size:12px;color:var(--text-dim);">' + t("payout_nothing") + '</div>';
-  }
-  html += '<div style="font-size:10.5px;color:var(--text-dim);margin-top:6px;">' + t(kind === "relais" ? "payout_rule_relais" : "payout_rule_seller") + '</div>';
-  html += '<button class="link-btn" style="font-size:11.5px;margin-top:4px;" data-action="open-contract-view" data-value="' + (kind === "relais" ? "relais" : "vendeur") + '"><i class="fa-solid fa-file-contract"></i> Voir mon contrat</button>';
-  // Moyen de réception
-  html += '<div style="font-size:12px;font-weight:700;margin:12px 0 6px;">' + t("payout_receive_on") + '</div>';
-  html += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">';
-  PAYOUT_OPERATORS.forEach(function(o) {
-    html += '<button class="' + (op === o[0] ? 'btn-primary' : 'btn-secondary') + '" style="padding:6px 10px;font-size:12px;flex:1;min-width:90px;" data-action="set-payout-operator" data-value="' + o[0] + '">' + o[1] + '</button>';
-  });
-  html += '</div>';
-  html += '<div style="display:flex;gap:6px;">';
-  html += '<input class="input" id="payout-number-input" type="tel" style="flex:1;min-width:0;" placeholder="' + esc(t("payout_number_ph")) + '" value="' + esc(state.profile.payoutNumber || state.profile.phone || "") + '" />';
-  html += '<button class="btn-secondary" style="flex:0;padding:8px 12px;font-size:12px;" data-action="save-payout-number">' + t("payout_save_btn") + '</button>';
-  html += '</div>';
-  if (!op) html += '<div style="font-size:11px;color:var(--danger);margin-top:6px;"><i class="fa-solid fa-circle-exclamation"></i> ' + t("payout_choose_operator") + '</div>';
-  // Derniers versements reçus (vendeur)
-  var pays = kind === "relais" ? [] : (((state.myEarnings && state.myEarnings.payouts) || []).slice(-3).reverse());
-  if (pays.length) {
-    html += '<div style="font-size:12px;font-weight:700;margin:12px 0 4px;">' + t("payout_history") + '</div>';
-    pays.forEach(function(py) {
-      html += '<div style="font-size:11.5px;color:var(--text-dim);">' + fmtDateTime(py.at) + ' · <strong>' + money(py.net) + '</strong>' + (py.reference ? ' · réf. ' + esc(py.reference) : '') + '</div>';
-    });
-  }
-  html += '</div>';
-  return html;
-}
+function renderPayoutCard() { return window.__lzPro && __lzPro.renderPayoutCard ? __lzPro.renderPayoutCard.apply(this, arguments) : snsLazyPro(); }
 
 function renderSellerOrders() { return window.__lzPro && __lzPro.renderSellerOrders ? __lzPro.renderSellerOrders.apply(this, arguments) : snsLazyPro(); }
 
@@ -19621,67 +18132,9 @@ function renderLivreur() { return window.__lzPro && __lzPro.renderLivreur ? __lz
 function renderRelaisEarningsSection() { return window.__lzPro && __lzPro.renderRelaisEarningsSection ? __lzPro.renderRelaisEarningsSection.apply(this, arguments) : snsLazyPro(); }
 
 // ---------- ÉCRAN "COLIS EXTERNES" (Point de Retrait) ----------
-function renderExternalParcelsScreen() {
-  var shopId = state.profile.id;
-  var myParcels = state.externalParcels.filter(function(p) { return p.relaisShopId === shopId; });
-  var pending = myParcels.filter(function(p) { return p.status !== "Retiré" && p.status !== "Retour à l'expéditeur" && p.status !== "Annulé"; });
-  var done = myParcels.filter(function(p) { return p.status === "Retiré" || p.status === "Retour à l'expéditeur"; });
+function renderExternalParcelsScreen() { return window.__lzPlus && __lzPlus.renderExternalParcelsScreen ? __lzPlus.renderExternalParcelsScreen.apply(this, arguments) : snsLazyPlus(); }
 
-  var html = '<button class="link-btn" style="margin-bottom:14px;" data-action="close-external-parcels"><i class="fa-solid fa-arrow-left"></i> ' + t("ext_back") + '</button>';
-  html += '<div class="section-title" style="margin-bottom:14px;">' + t("ext_title") + '</div>';
-  html += '<div style="font-size:11.5px;color:var(--text-dim);margin-bottom:14px;">' + t("ext_explainer") + '</div>';
-
-  if (pending.length === 0 && done.length === 0) {
-    html += '<div class="empty-state"><i class="fa-solid fa-box-open"></i><div class="title">' + t("ext_none") + '</div></div>';
-    return html;
-  }
-
-  if (pending.length > 0) {
-    html += '<div style="font-weight:800;font-size:13px;margin-bottom:8px;">' + t("ext_ongoing") + ' (' + pending.length + ')</div>';
-    for (var i = 0; i < pending.length; i++) {
-      html += renderExternalParcelCard(pending[i]);
-    }
-  }
-  if (done.length > 0) {
-    html += '<div style="font-weight:800;font-size:13px;margin:16px 0 8px;">' + t("ext_done") + ' (' + done.length + ')</div>';
-    for (var j = 0; j < done.length; j++) {
-      html += renderExternalParcelCard(done[j]);
-    }
-  }
-  return html;
-}
-
-function renderExternalParcelCard(p) {
-  var html = '<div class="glass-card" style="padding:12px;margin-bottom:10px;">';
-  html += '<div style="display:flex;justify-content:space-between;font-weight:800;font-size:12.5px;"><span>' + esc(p.trackingNumber) + '</span><span class="status-pill">' + esc(transitStatusLabel(p)) + '</span></div>';
-  html += '<div style="font-size:11.5px;color:var(--text-dim);margin-top:2px;">' + esc(p.transitaireId ? 'Transitaire ' + (p.transitaireName || '') : p.platform) + ' · ' + esc(p.recipientName) + ' · ' + esc(p.recipientPhone) + '</div>';
-  var commissionAmt = getParcelCommissionAmount(p.platform);
-  if (commissionAmt) {
-    html += '<div style="font-size:11.5px;font-weight:700;color:#2e9e4f;margin-top:4px;"><i class="fa-solid fa-sack-dollar"></i> ' + esc(p.platform) + ' — ' + t("ext_you_earn") + ' ' + money(commissionAmt) + ' ' + t("ext_on_parcel") + '</div>';
-  }
-  if (p.transitaireId && parcelToCollectXof(p) && p.status !== "Retiré") html += '<div style="font-size:12px;font-weight:800;color:var(--accent);margin-top:4px;"><i class="fa-solid fa-money-bill"></i> À encaisser au retrait : ' + money(parcelToCollectXof(p)) + '</div>';
-  if (p.status === "Pris en charge par le livreur") {
-    html += '<div style="font-size:10.5px;color:var(--text-dim);margin-top:4px;">' + t("ext_delivery_person") + ' : ' + esc(p.livreurName || '') + '</div>';
-    html += '<div style="display:flex;gap:8px;margin-top:8px;">';
-    html += '<input class="input" id="ext-parcel-depot-input-' + p.id + '" placeholder="0000" maxlength="4" style="flex:1;text-align:center;letter-spacing:4px;" />';
-    html += '<button class="btn-secondary" style="flex:0;padding:8px 10px;" data-action="open-scanner" data-target="ext-parcel-depot-input-' + p.id + '" data-confirm-action="confirm-external-parcel-depot" data-confirm-value="' + p.id + '"><i class="fa-solid fa-qrcode"></i></button>';
-    html += '<button class="btn-primary" style="flex:0;padding:8px 14px;font-size:12px;" data-action="confirm-external-parcel-depot" data-value="' + p.id + '">' + t("livreur_validate") + '</button>';
-    html += '</div>';
-  } else if (p.status === "Reçu au point de retrait") {
-    html += '<button class="btn-secondary" style="width:100%;margin-top:8px;font-size:12px;padding:6px;" data-action="mark-parcel-available" data-value="' + p.id + '">' + t("ext_mark_available") + '</button>';
-  } else if (p.status === "Disponible pour retrait") {
-    html += '<div style="display:flex;gap:8px;margin-top:8px;">';
-    html += '<input class="input" id="parcel-retrait-input-' + p.id + '" placeholder="0000" maxlength="4" style="flex:1;text-align:center;letter-spacing:4px;" />';
-    html += '<button class="btn-secondary" style="flex:0;padding:8px 10px;" data-action="open-scanner" data-target="parcel-retrait-input-' + p.id + '" data-confirm-action="confirm-external-parcel-retrieval" data-confirm-value="' + p.id + '"><i class="fa-solid fa-qrcode"></i></button>';
-    html += '<button class="btn-primary" style="flex:0;padding:8px 14px;font-size:12px;" data-action="confirm-external-parcel-retrieval" data-value="' + p.id + '">' + t("livreur_validate") + '</button>';
-    html += '</div>';
-  }
-  if (p.lastRecipientMessage) {
-    html += '<div style="font-size:10.5px;color:var(--text-dim);background:var(--bg-body);border-radius:8px;padding:8px;margin-top:8px;"><i class="fa-solid fa-message"></i> ' + t("ext_message_to_recipient") + ' : « ' + esc(p.lastRecipientMessage) + ' »</div>';
-  }
-  html += '</div>';
-  return html;
-}
+function renderExternalParcelCard() { return window.__lzPlus && __lzPlus.renderExternalParcelCard ? __lzPlus.renderExternalParcelCard.apply(this, arguments) : snsLazyPlus(); }
 
 // ---------- ÉCRAN : ESPACE TRANSITAIRE ----------
 function trRow(l, v, strong) { return '<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;margin-top:3px;"><span style="color:var(--text-dim);min-width:0;">' + l + '</span><span style="flex-shrink:0;text-align:right;' + (strong ? 'font-weight:800;' : '') + '">' + v + '</span></div>'; }
@@ -19692,87 +18145,7 @@ function renderTransitaireSpace() { return window.__lzPro && __lzPro.renderTrans
 // ---------- ADMIN : TRANSITAIRES ----------
 function renderAdminTransitairesSection() { return window.__lzPro && __lzPro.renderAdminTransitairesSection ? __lzPro.renderAdminTransitairesSection.apply(this, arguments) : snsLazyPro(); }
 
-function renderPointVente() {
-  if (!state.profile) return '';
-  var shopId = state.profile.id;
-  var myOrders = state.orders.filter(function(o) { return o.deliveryMode === "relais" && o.relaisShopId === shopId; });
-  var enRoute = myOrders.filter(function(o) { return o.status === "En route"; });
-  var enBoutique = myOrders.filter(function(o) { return o.status === "En boutique"; });
-  var livrees = myOrders.filter(function(o) { return o.status === "Livrée"; });
-
-  var totalEncaisse = 0, commissionDue = 0, commissionReglee = 0;
-  for (var i = 0; i < livrees.length; i++) {
-    totalEncaisse += Number(livrees[i].total) || 0;
-    if (livrees[i].commissionSettled) commissionReglee += livrees[i].commissionAmount || 0;
-    else commissionDue += livrees[i].commissionAmount || 0;
-  }
-
-  var html = '<button class="link-btn" style="margin-bottom:14px;" data-action="leave-agent-view-to-buyer"><i class="fa-solid fa-bars"></i> ' + t("op_change_role") + '</button>';
-  html += '<div style="display:flex;justify-content:space-between;align-items:center;">';
-  html += '<div class="section-title" style="margin:0;">' + esc(state.profile.shopName || t("pv_default_name")) + '</div>';
-  html += '<button class="link-btn" data-action="edit-relais-info"><i class="fa-solid fa-pen"></i> ' + t("pv_edit_info") + '</button>';
-  html += '</div>';
-  html += '<button class="btn-secondary" style="width:100%;margin:10px 0;" data-action="open-external-parcels"><i class="fa-solid fa-box-open"></i> ' + t("pv_external_parcels") + (state.externalParcels.filter(function(p){return p.relaisShopId===shopId && p.status!=="Retiré" && p.status!=="Retour à l\'expéditeur";}).length > 0 ? ' (' + state.externalParcels.filter(function(p){return p.relaisShopId===shopId && p.status!=="Retiré" && p.status!=="Retour à l\'expéditeur";}).length + ')' : '') + '</button>';
-  html += renderPayoutCard("relais");
-  html += '<button class="link-btn" style="width:100%;text-align:center;margin-bottom:10px;" data-action="view-relais-policy"><i class="fa-solid fa-file-lines"></i> Relire la politique d\'utilisation</button>';
-  html += '<div class="stats-row">';
-  html += '<div class="stat-card"><div class="stat-value">' + (enRoute.length + enBoutique.length) + '</div><div class="stat-label">' + t("pv_parcels_ongoing") + '</div></div>';
-  html += '<div class="stat-card"><div class="stat-value">' + money(totalEncaisse) + '</div><div class="stat-label">' + t("pv_total_collected") + '</div></div>';
-  html += '</div>';
-
-  html += '<div class="glass-card" style="padding:14px;margin-bottom:18px">';
-  html += '<div style="font-size:11px;color:var(--text-dim);text-transform:uppercase;font-weight:700;">Commission GEMS (' + (getRelaisCommissionRate() * 100).toFixed(0) + '% ' + t("pv_commission_title") + '</div>';
-  html += '<div style="display:flex;justify-content:space-between;margin-top:8px;font-size:13.5px;"><span>' + t("pv_commission_due") + '</span><span style="font-weight:800;color:var(--accent)">' + money(commissionDue) + '</span></div>';
-  html += '<div style="display:flex;justify-content:space-between;margin-top:4px;font-size:13.5px;color:var(--text-dim);"><span>' + t("pv_commission_paid") + '</span><span>' + money(commissionReglee) + '</span></div>';
-  html += '<div style="font-size:10.5px;color:var(--text-dim);margin-top:8px;">' + t("pv_commission_note") + '</div>';
-  html += '</div>';
-
-  html += renderRelaisEarningsSection(myOrders);
-  html += '<div class="divider-dashed" style="margin:18px 0;"></div>';
-
-  // Colis à réceptionner (le livreur va arriver / est arrivé)
-  html += '<div style="font-weight:800;font-size:13.5px;margin-bottom:10px"><i class="fa-solid fa-truck-ramp-box"></i> ' + t("pv_to_receive") + ' (' + enRoute.length + ')</div>';
-  if (enRoute.length === 0) {
-    html += '<div class="empty-state" style="padding:20px"><i class="fa-solid fa-inbox"></i><div class="title">' + t("pv_none_en_route") + '</div></div>';
-  } else {
-    for (var j = 0; j < enRoute.length; j++) {
-      var o1 = enRoute[j];
-      html += relaisOrderCard(o1, "depot");
-    }
-  }
-
-  html += '<div class="divider-dashed"></div>';
-
-  // Colis à remettre au client
-  html += '<div style="font-weight:800;font-size:13.5px;margin:14px 0 10px"><i class="fa-solid fa-hand-holding-box"></i> ' + t("pv_to_give_client") + ' (' + enBoutique.length + ')</div>';
-  if (enBoutique.length === 0) {
-    html += '<div class="empty-state" style="padding:20px"><i class="fa-solid fa-box-open"></i><div class="title">' + t("pv_none_pickup") + '</div></div>';
-  } else {
-    for (var k = 0; k < enBoutique.length; k++) {
-      var o2 = enBoutique[k];
-      html += relaisOrderCard(o2, "retrait");
-    }
-  }
-
-  // Colis à rendre au livreur (retours vers le vendeur)
-  var aRendre = myOrders.filter(function(o) { return o.status === "Refusée au retrait" && o.returnStatus === "en_attente_retour"; });
-  if (aRendre.length) {
-    html += '<div style="font-weight:800;font-size:13.5px;margin:18px 0 10px"><i class="fa-solid fa-rotate-left"></i> ' + t("relais_to_return") + ' (' + aRendre.length + ')</div>';
-    aRendre.forEach(function(ro) { html += relaisOrderCard(ro, "reprise"); });
-  }
-
-  if (livrees.length > 0) {
-    html += '<div class="section-title" style="font-size:15px;margin-top:22px">' + t("pv_history") + ' (' + livrees.length + ')</div>';
-    var recent = livrees.slice(0, 10);
-    for (var m = 0; m < recent.length; m++) {
-      var d2 = recent[m];
-      html += relaisOrderCard(d2, "historique");
-      html += '<div style="display:flex;justify-content:flex-end;margin:-4px 0 8px;"><span class="status-pill" style="font-size:10px;">' + (d2.commissionSettled ? t("pv_settled") : t("pv_not_settled")) + '</span></div>';
-    }
-  }
-
-  return html;
-}
+function renderPointVente() { return window.__lzPro && __lzPro.renderPointVente ? __lzPro.renderPointVente.apply(this, arguments) : snsLazyPro(); }
 
 function relaisOrderCard(order, stage) {
   var html = '<div class="card-row" style="flex-direction:column;align-items:stretch">';
@@ -20057,63 +18430,7 @@ var BRAND_FX_LABELS = { none: "Aucun", float: "Flottement", pulse: "Pulsation", 
 // (texte du titre, police, gras, couleur, halo, couleur des formes, effet,
 // afficher/masquer) — réutilisée par les 6 zones personnalisables.
 // options: { showLogoSize, showShapeColor, showTitleField }
-function renderSectionStyleAdminSection(configId, title, extraDefaults, options) {
-  options = options || {};
-  var cfg = getSectionStyleConfig(configId, extraDefaults);
-  var html = '<div class="glass-card" style="padding:14px;">';
-  html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">';
-  html += '<div style="font-weight:800;font-size:14px;">' + title + '</div>';
-  html += '<div class="toggle-switch ' + (cfg.visible ? 'active' : '') + '" data-action="toggle-section-style-visible" data-value="' + configId + '"><div class="toggle-knob"></div></div>';
-  html += '</div>';
-
-  if (options.showTitleField) {
-    html += '<label class="field-label" style="margin-top:0;">Texte du titre</label>';
-    html += '<input type="text" id="title-' + configId + '" class="input" value="' + esc(cfg.title || "") + '" placeholder="' + esc(t(options.titleDefaultKey || "")) + '" data-action-input="section-style-title" data-config="' + configId + '" />';
-    html += '<div style="font-size:11px;color:var(--text-dim);margin:4px 0 10px;">Laissez vide pour utiliser la traduction automatique selon la langue du visiteur. Un texte personnalisé restera affiché tel quel, dans toutes les langues. <span data-action="reset-section-style-title" data-value="' + configId + '" style="color:var(--accent);cursor:pointer;font-weight:700;">↺ Réinitialiser (auto)</span></div>';
-  }
-
-  if (options.showLogoSize) {
-    html += '<label class="field-label" style="margin-top:0;">Taille du logo : ' + cfg.logoSize + 'px</label>';
-    html += '<input type="range" min="16" max="60" value="' + cfg.logoSize + '" data-action-input="section-style-logosize" data-config="' + configId + '" style="width:100%;" />';
-  }
-
-  html += '<label class="field-label">Police</label>';
-  html += '<div style="display:flex;gap:6px;">';
-  [["system", "Standard"], ["serif", "Élégante"], ["rounded", "Arrondie"]].forEach(function(f) {
-    html += '<button class="chip ' + (cfg.fontFamily === f[0] ? 'active' : '') + '" data-action="set-section-style-field" data-config="' + configId + '" data-field="fontFamily" data-value="' + f[0] + '">' + f[1] + '</button>';
-  });
-  html += '</div>';
-
-  html += '<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;">';
-  html += '<div style="font-weight:700;font-size:13px;">Gras</div>';
-  html += '<div class="toggle-switch ' + (cfg.bold ? 'active' : '') + '" data-action="toggle-section-style-bold" data-value="' + configId + '"><div class="toggle-knob"></div></div>';
-  html += '</div>';
-
-  html += '<label class="field-label">Taille du texte : ' + cfg.fontSize + 'px</label>';
-  html += '<input type="range" min="11" max="26" value="' + cfg.fontSize + '" data-action-input="section-style-fontsize" data-config="' + configId + '" style="width:100%;" />';
-
-  html += '<label class="field-label">Couleur du texte</label>';
-  html += '<input type="color" value="' + cfg.textColor + '" data-action-input="section-style-textcolor" data-config="' + configId + '" style="width:100%;height:38px;border-radius:10px;border:1.5px solid var(--border-color);" />';
-
-  if (options.showShapeColor) {
-    html += '<label class="field-label">Couleur des formes</label>';
-    html += '<input type="color" value="' + cfg.shapeColor + '" data-action-input="section-style-shapecolor" data-config="' + configId + '" style="width:100%;height:38px;border-radius:10px;border:1.5px solid var(--border-color);" />';
-  }
-
-  html += '<label class="field-label">Couleur du halo</label>';
-  html += '<input type="text" id="glow-' + configId + '" placeholder="Ex : 212, 175, 55" value="' + cfg.glowColor + '" data-action-input="section-style-glowcolor" data-config="' + configId + '" class="input" />';
-
-  html += '<label class="field-label">Effet</label>';
-  html += '<div style="display:flex;flex-wrap:wrap;gap:6px;">';
-  Object.keys(BRAND_FX_LABELS).forEach(function(fx) {
-    html += '<button class="chip ' + (cfg.effect === fx ? 'active' : '') + '" data-action="set-section-style-field" data-config="' + configId + '" data-field="effect" data-value="' + fx + '">' + BRAND_FX_LABELS[fx] + '</button>';
-  });
-  html += '</div>';
-
-  html += '<button class="link-btn" style="color:var(--danger);margin-top:12px;" data-action="reset-section-style" data-value="' + configId + '"><i class="fa-solid fa-rotate-left"></i> Réinitialiser</button>';
-  html += '</div>';
-  return html;
-}
+function renderSectionStyleAdminSection() { return window.__lzPro && __lzPro.renderSectionStyleAdminSection ? __lzPro.renderSectionStyleAdminSection.apply(this, arguments) : snsLazyPro(); }
 
 // Éditeur visuel de cadrage — 4 poignées aux coins d'un rectangle que
 // l'admin peut glisser directement sur un aperçu de la photo, plutôt que
@@ -20150,71 +18467,7 @@ function renderFrameEditorCard(configId, imageUrl, title, aspectRatio) {
   return html;
 }
 
-function renderBrandImageAdminSection(configId, title, options) {
-  options = options || {};
-  var cfg = getBrandImageConfig(configId);
-  var imgSrc = cfg.imageUrl || SOUGOUBA_BANNER_IMG;
-  var html = '<div class="glass-card" style="padding:14px;">';
-  html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">';
-  html += '<div style="font-weight:800;font-size:14px;">' + title + '</div>';
-  html += '<div class="toggle-switch ' + (cfg.enabled ? 'active' : '') + '" data-action="toggle-brand-image-enabled" data-value="' + configId + '"><div class="toggle-knob"></div></div>';
-  html += '</div>';
-
-  html += '<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">';
-  html += '<img loading="lazy" src="' + imgSrc + '" style="width:64px;height:64px;border-radius:10px;object-fit:cover;flex-shrink:0;" />';
-  html += '<div style="flex:1;position:relative;">';
-  html += '<div class="file-upload-btn" style="text-align:center;border:1.5px dashed var(--border-color);background:var(--bg-body);color:var(--text-secondary);font-size:12px;font-weight:700;padding:10px;border-radius:10px;"><i class="fa-solid fa-image"></i> Changer la photo</div>';
-  html += '<input type="file" accept="image/*" data-action-file="brand-image-' + configId + '" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;" />';
-  html += '</div>';
-  html += '</div>';
-
-  html += '<label class="field-label" style="margin-top:0;">Opacité : ' + Math.round(cfg.opacity * 100) + '%</label>';
-  html += '<input type="range" min="10" max="100" value="' + Math.round(cfg.opacity * 100) + '" data-action-input="brand-image-opacity" data-config="' + configId + '" style="width:100%;" />';
-
-  if (options.showOverlayToggle) {
-    html += '<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;">';
-    html += '<div><div style="font-weight:700;font-size:13px;">Assombrir la photo</div><div style="font-size:10.5px;color:var(--text-dim);">Pour garder le texte lisible par-dessus</div></div>';
-    html += '<div class="toggle-switch ' + (cfg.overlayEnabled ? 'active' : '') + '" data-action="toggle-brand-image-overlay" data-value="' + configId + '"><div class="toggle-knob"></div></div>';
-    html += '</div>';
-  }
-
-  html += '<label class="field-label">Effet</label>';
-  html += '<div style="display:flex;flex-wrap:wrap;gap:6px;">';
-  Object.keys(BRAND_FX_LABELS).forEach(function(fx) {
-    html += '<button class="chip ' + (cfg.effect === fx ? 'active' : '') + '" data-action="set-brand-image-field" data-config="' + configId + '" data-field="effect" data-value="' + fx + '">' + BRAND_FX_LABELS[fx] + '</button>';
-  });
-  html += '</div>';
-
-  if (options.showFrameZoom) {
-    html += '<label class="field-label">Cadrage / zoom de la photo : ' + cfg.frameZoom + '%</label>';
-    html += '<input type="range" min="40" max="220" value="' + cfg.frameZoom + '" data-action-input="brand-image-framezoom" data-config="' + configId + '" style="width:100%;" />';
-    html += '<div style="font-size:10.5px;color:var(--text-dim);margin-top:-6px;margin-bottom:10px;">En dessous de 100% : toute la photo est visible. Au-dessus : ça zoome et recadre.</div>';
-  }
-  if (options.showFrameHeight) {
-    html += '<label class="field-label">Hauteur du cadre : ' + cfg.frameHeight + 'px</label>';
-    html += '<input type="range" min="60" max="320" value="' + cfg.frameHeight + '" data-action-input="brand-image-frameheight" data-config="' + configId + '" style="width:100%;" />';
-  }
-
-  if (options.showFontSizeAndBold) {
-    html += '<label class="field-label">Taille du texte : ' + cfg.fontSize + 'px</label>';
-    html += '<input type="range" min="14" max="40" value="' + cfg.fontSize + '" data-action-input="brand-image-fontsize" data-config="' + configId + '" style="width:100%;" />';
-    html += '<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;">';
-    html += '<div style="font-weight:700;font-size:13px;">Gras</div>';
-    html += '<div class="toggle-switch ' + (cfg.bold ? 'active' : '') + '" data-action="toggle-brand-image-bold" data-value="' + configId + '"><div class="toggle-knob"></div></div>';
-    html += '</div>';
-  }
-
-  html += '<label class="field-label">Couleur du texte</label>';
-  html += '<input type="color" value="' + cfg.textColor + '" data-action-input="brand-image-textcolor" data-config="' + configId + '" style="width:100%;height:38px;border-radius:10px;border:1.5px solid var(--border-color);" />';
-
-  html += '<label class="field-label">Couleur du halo (contraste)</label>';
-  html += '<input type="text" id="glowcolor-' + configId + '" placeholder="Ex : 212, 175, 55 (doré)" value="' + cfg.glowColor + '" data-action-input="brand-image-glowcolor" data-config="' + configId + '" class="input" />';
-  html += '<div style="font-size:10px;color:var(--text-dim);margin-top:4px;">Format : Rouge, Vert, Bleu — ex : 212, 175, 55 pour un doré, 255, 122, 26 pour un orange.</div>';
-
-  html += '<button class="link-btn" style="color:var(--danger);margin-top:12px;" data-action="reset-brand-image" data-value="' + configId + '"><i class="fa-solid fa-rotate-left"></i> Réinitialiser cette image</button>';
-  html += '</div>';
-  return html;
-}
+function renderBrandImageAdminSection() { return window.__lzPro && __lzPro.renderBrandImageAdminSection ? __lzPro.renderBrandImageAdminSection.apply(this, arguments) : snsLazyPro(); }
 
 // ---------- ADMIN : PUB VIP ----------
 function renderAdminVipAds() { return window.__lzPro && __lzPro.renderAdminVipAds ? __lzPro.renderAdminVipAds.apply(this, arguments) : snsLazyPro(); }
@@ -20617,119 +18870,15 @@ function renderAdminInternational() { return window.__lzPro && __lzPro.renderAdm
 
 function renderAdminExternalParcelsTab() { return window.__lzPro && __lzPro.renderAdminExternalParcelsTab ? __lzPro.renderAdminExternalParcelsTab.apply(this, arguments) : snsLazyPro(); }
 
-function renderExternalParcelFormSection() {
-  var approvedRelais = state.accounts.filter(function(a) { return a.relaisApplicationStatus === "approved"; });
-  var html = '<div class="glass-card" style="padding:14px;margin-bottom:16px;">';
-  if (!state.adminExternalParcelForm) {
-    html += '<button class="btn-primary" style="width:100%;" data-action="open-admin-parcel-form"><i class="fa-solid fa-plus"></i> ' + (state.adminExternalParcelEditId ? "Continuer la modification" : "Créer un colis externe") + '</button>';
-    html += '</div>';
-    return html;
-  }
-  var d = state.externalParcelDraft || { trackingNumber: "", platform: "Alibaba", recipientName: "", recipientPhone: "", description: "", relaisShopId: "" };
-  html += '<div style="font-weight:800;font-size:14px;margin-bottom:10px;">' + (state.adminExternalParcelEditId ? "Modifier le colis" : "Nouveau colis externe") + '</div>';
-  html += '<label class="field-label" style="margin-top:0;">Numéro de suivi</label>';
-  html += '<div style="display:flex;gap:8px;">';
-  html += '<input class="input" id="admin-parcel-tracking-input" value="' + esc(d.trackingNumber) + '" placeholder="Ex : LP123456789CN" data-bind="externalParcelDraft.trackingNumber" style="flex:1;" />';
-  html += '<button class="btn-secondary" style="flex:0;padding:8px 12px;" data-action="open-scanner" data-target="admin-parcel-tracking-input"><i class="fa-solid fa-qrcode"></i></button>';
-  html += '</div>';
-  html += '<label class="field-label">Plateforme d\'origine</label>';
-  html += '<div style="display:flex;gap:6px;flex-wrap:wrap;">';
-  ["Alibaba", "Amazon", "Autre"].forEach(function(pf) {
-    html += '<button class="chip ' + (d.platform === pf ? 'active' : '') + '" data-action="set-parcel-platform" data-value="' + pf + '">' + pf + '</button>';
-  });
-  html += '</div>';
-  html += '<label class="field-label">Point de Retrait de destination</label>';
-  html += '<select class="input" data-bind="externalParcelDraft.relaisShopId">';
-  html += '<option value="">Choisir…</option>';
-  approvedRelais.forEach(function(r) {
-    html += '<option value="' + r.id + '" ' + (d.relaisShopId === r.id ? 'selected' : '') + '>' + esc(r.shopName || r.name) + '</option>';
-  });
-  html += '</select>';
-  if (approvedRelais.length === 0) html += '<div style="font-size:10.5px;color:var(--danger);margin-top:4px;">Aucun Point de Retrait approuvé pour l\'instant.</div>';
-  html += '<label class="field-label">Nom du destinataire</label>';
-  html += '<input class="input" value="' + esc(d.recipientName) + '" placeholder="Ex : Aïcha Coulibaly" data-bind="externalParcelDraft.recipientName" />';
-  html += '<label class="field-label">Téléphone du destinataire</label>';
-  html += '<input class="input" value="' + esc(d.recipientPhone) + '" placeholder="Ex : 70000000" data-bind="externalParcelDraft.recipientPhone" />';
-  html += '<label class="field-label">Description (optionnel)</label>';
-  html += '<input class="input" value="' + esc(d.description || '') + '" placeholder="Ex : Vêtements" data-bind="externalParcelDraft.description" />';
-  html += '<button class="btn-primary" style="margin-top:14px;" data-action="submit-admin-external-parcel">' + (state.adminExternalParcelEditId ? "Enregistrer les modifications" : "Créer le colis") + '</button>';
-  html += '<button class="link-btn" style="margin-top:8px;width:100%;text-align:center;" data-action="cancel-admin-parcel-form">' + t("cancel_generic") + '</button>';
-  html += '</div>';
-  return html;
-}
+function renderExternalParcelFormSection() { return window.__lzPlus && __lzPlus.renderExternalParcelFormSection ? __lzPlus.renderExternalParcelFormSection.apply(this, arguments) : snsLazyPlus(); }
 
 function renderAdminExternalIntegration() { return window.__lzPro && __lzPro.renderAdminExternalIntegration ? __lzPro.renderAdminExternalIntegration.apply(this, arguments) : snsLazyPro(); }
 
-function renderWebhookPartnersSection() {
-  var html = '<div class="glass-card" style="padding:14px;margin-bottom:16px;">';
-  html += '<div style="font-weight:800;font-size:14px;margin-bottom:6px;"><i class="fa-solid fa-plug"></i> Webhooks partenaires (' + state.webhookPartners.length + ')</div>';
-  html += '<div style="font-size:11.5px;color:var(--text-dim);margin-bottom:12px;">Chaque partenaire a sa propre adresse — seuls ses colis à lui déclenchent un envoi vers son adresse, jamais mélangés avec un autre.</div>';
-  for (var i = 0; i < state.webhookPartners.length; i++) {
-    var w = state.webhookPartners[i];
-    html += '<div style="background:var(--bg-body);border-radius:10px;padding:10px;margin-bottom:8px;">';
-    html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">';
-    html += '<div style="font-weight:800;font-size:12.5px;">' + esc(w.platform) + '</div>';
-    html += '<div style="display:flex;gap:8px;align-items:center;"><div class="toggle-switch ' + (w.enabled ? 'active' : '') + '" data-action="toggle-webhook-partner" data-value="' + w.id + '"><div class="toggle-knob"></div></div><button class="link-btn" style="color:var(--danger);padding:2px;" data-action="remove-webhook-partner" data-value="' + w.id + '"><i class="fa-solid fa-trash"></i></button></div>';
-    html += '</div>';
-    html += '<input class="input" id="webhook-url-' + w.id + '" placeholder="https://partenaire.exemple.com/webhook" value="' + esc(w.url) + '" data-action-input="webhook-partner-url" data-config="' + w.id + '" style="margin-bottom:6px;" />';
-    html += '<div style="position:relative;"><input class="input" id="webhook-token-' + w.id + '" type="password" style="padding-right:44px;" placeholder="🔒 Protégé — tapez pour remplacer (optionnel)" value="" data-action-input="webhook-partner-token" data-config="' + w.id + '" /><button type="button" class="pw-eye-btn" data-action="reveal-partner-secret" data-value="' + w.id + '" data-secret-type="authToken" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text-dim);padding:8px;" title="Voir le jeton"><i class="fa-solid fa-eye"></i></button></div>';
-    html += '<button class="btn-secondary" style="margin-top:8px;width:100%;font-size:12px;padding:6px;" data-action="test-webhook-partner" data-value="' + w.id + '"><i class="fa-solid fa-vial"></i> Envoyer un test</button>';
-    if (w.lastTestResult) html += '<div style="font-size:10.5px;margin-top:6px;color:' + (w.lastTestResult === "success" ? "#2e9e4f" : "var(--danger)") + ';">' + (w.lastTestResult === "success" ? "✅ Test envoyé." : "❌ Échec.") + '</div>';
-    html += '</div>';
-  }
-  html += '<button class="btn-primary" style="width:100%;" data-action="add-webhook-partner"><i class="fa-solid fa-plus"></i> Ajouter un partenaire webhook</button>';
-  html += '</div>';
-  return html;
-}
+function renderWebhookPartnersSection() { return window.__lzPro && __lzPro.renderWebhookPartnersSection ? __lzPro.renderWebhookPartnersSection.apply(this, arguments) : snsLazyPro(); }
 
-function renderDashboardPartnersSection() {
-  var html = '<div class="glass-card" style="padding:14px;margin-bottom:16px;">';
-  html += '<div style="font-weight:800;font-size:14px;margin-bottom:6px;"><i class="fa-solid fa-table-columns"></i> Tableaux de bord partagés (' + state.dashboardPartners.length + ')</div>';
-  html += '<div style="font-size:11.5px;color:var(--text-dim);margin-bottom:12px;">Chaque partenaire a ses propres identifiants et ne voit jamais que ses propres colis — rien ne se mélange entre partenaires.</div>';
-  for (var i = 0; i < state.dashboardPartners.length; i++) {
-    var d = state.dashboardPartners[i];
-    html += '<div style="background:var(--bg-body);border-radius:10px;padding:10px;margin-bottom:8px;">';
-    html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">';
-    html += '<div style="font-weight:800;font-size:12.5px;">' + esc(d.platform) + '</div>';
-    html += '<div style="display:flex;gap:8px;align-items:center;"><div class="toggle-switch ' + (d.enabled ? 'active' : '') + '" data-action="toggle-dashboard-partner" data-value="' + d.id + '"><div class="toggle-knob"></div></div><button class="link-btn" style="color:var(--danger);padding:2px;" data-action="remove-dashboard-partner" data-value="' + d.id + '"><i class="fa-solid fa-trash"></i></button></div>';
-    html += '</div>';
-    html += '<input class="input" id="dash-user-' + d.id + '" placeholder="Nom d\'utilisateur" value="' + esc(d.username) + '" data-action-input="dashboard-partner-username" data-config="' + d.id + '" style="margin-bottom:6px;" />';
-    html += '<div style="position:relative;"><input class="input" id="dash-pass-' + d.id + '" type="password" style="padding-right:44px;" placeholder="🔒 Protégé — tapez pour remplacer" value="" data-action-input="dashboard-partner-password" data-config="' + d.id + '" /><button type="button" class="pw-eye-btn" data-action="toggle-pw-visibility" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text-dim);padding:8px;"><i class="fa-solid fa-eye"></i></button></div>';
-    if (d.enabled && d.username) {
-      html += '<div style="font-size:10.5px;color:var(--text-dim);margin-top:8px;background:var(--bg-card);padding:6px;border-radius:6px;word-break:break-all;">Lien : ' + PUBLIC_SITE_URL + '/#partner-dashboard</div>';
-    }
-    html += '</div>';
-  }
-  html += '<button class="btn-primary" style="width:100%;" data-action="add-dashboard-partner"><i class="fa-solid fa-plus"></i> Ajouter un partenaire</button>';
-  html += '</div>';
-  return html;
-}
+function renderDashboardPartnersSection() { return window.__lzPro && __lzPro.renderDashboardPartnersSection ? __lzPro.renderDashboardPartnersSection.apply(this, arguments) : snsLazyPro(); }
 
-function renderApiPartnersSection() {
-  var html = '<div class="glass-card" style="padding:14px;margin-bottom:16px;">';
-  html += '<div style="font-weight:800;font-size:14px;margin-bottom:6px;"><i class="fa-solid fa-code"></i> API à interroger (' + state.apiPartners.length + ')</div>';
-  html += '<div style="font-size:11.5px;color:var(--text-dim);margin-bottom:12px;">Chaque partenaire a sa propre clé — impossible pour l\'un de consulter les colis d\'un autre, même avec un numéro de suivi deviné.</div>';
-  for (var i = 0; i < state.apiPartners.length; i++) {
-    var a = state.apiPartners[i];
-    html += '<div style="background:var(--bg-body);border-radius:10px;padding:10px;margin-bottom:8px;">';
-    html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">';
-    html += '<div style="font-weight:800;font-size:12.5px;">' + esc(a.platform) + '</div>';
-    html += '<div style="display:flex;gap:8px;align-items:center;"><div class="toggle-switch ' + (a.enabled ? 'active' : '') + '" data-action="toggle-api-partner" data-value="' + a.id + '"><div class="toggle-knob"></div></div><button class="link-btn" style="color:var(--danger);padding:2px;" data-action="remove-api-partner" data-value="' + a.id + '"><i class="fa-solid fa-trash"></i></button></div>';
-    html += '</div>';
-    html += '<div style="display:flex;gap:8px;">';
-    html += '<input class="input" id="api-key-' + a.id + '" placeholder="🔒 Protégé — tapez pour remplacer" value="" data-action-input="api-partner-key" data-config="' + a.id + '" style="flex:1;" />';
-    html += '<button class="btn-secondary" style="flex:0;padding:8px 12px;" data-action="reveal-partner-secret" data-value="' + a.id + '" data-secret-type="apiKey" title="Voir la clé"><i class="fa-solid fa-eye"></i></button>';
-    html += '<button class="btn-secondary" style="flex:0;padding:8px 12px;" data-action="regenerate-api-partner-key" data-value="' + a.id + '"><i class="fa-solid fa-arrows-rotate"></i></button>';
-    html += '</div>';
-    if (a.enabled && a.hasApiKey) {
-      html += '<div style="font-size:10.5px;color:var(--text-dim);margin-top:8px;background:var(--bg-card);padding:6px;border-radius:6px;">Appuyez sur 👁 pour voir le lien complet avec la clé, à donner au partenaire.</div>';
-    }
-    html += '</div>';
-  }
-  html += '<button class="btn-primary" style="width:100%;" data-action="add-api-partner"><i class="fa-solid fa-plus"></i> Ajouter un partenaire</button>';
-  html += '</div>';
-  return html;
-}
+function renderApiPartnersSection() { return window.__lzPro && __lzPro.renderApiPartnersSection ? __lzPro.renderApiPartnersSection.apply(this, arguments) : snsLazyPro(); }
 
 function renderPlatformCommissionsSection() {
   var html = '<div class="glass-card" style="padding:14px;margin-bottom:16px;">';
@@ -22924,7 +21073,8 @@ root.addEventListener("click", function(e) {
   }
   if (action === "close-chat") { state.currentConversationId = null; state.currentAdminConvId = null; render(); return; }
   
-  switch (action) {
+  if (SNS_PRO_ACTIONS[action]) snsRunProAction(e, btn, action, value, gdl, guestCartBefore, gNudgeShown, actionLabel);
+  else switch (action) {
     case "go": {
       state.view = value;
       logFilatureEvent("navigation", "Onglet : " + value);
@@ -22975,73 +21125,13 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "admin-make-agent-sourcing": {
-      var accToPromote = null;
-      for (var atp = 0; atp < state.accounts.length; atp++) { if (state.accounts[atp].id === value) { accToPromote = state.accounts[atp]; break; } }
-      if (accToPromote) {
-        accToPromote.role = "agent_sourcing";
-        accToPromote.isSourcingAgent = true;
-        save();
-        saveDoc("accounts", accToPromote);
-        showToast("✅ " + accToPromote.name + " est maintenant responsable d'un Pôle Sounsouni.");
-        render();
-      }
-      break;
-    }
-    case "admin-remove-agent-role": {
-      var accToDemote = null;
-      for (var atd = 0; atd < state.accounts.length; atd++) { if (state.accounts[atd].id === value) { accToDemote = state.accounts[atd]; break; } }
-      if (accToDemote) {
-        accToDemote.role = "acheteur";
-        accToDemote.isSourcingAgent = false;
-        save();
-        saveDoc("accounts", accToDemote);
-        showToast("✅ Rôle Pôle Sounsouni retiré.");
-        render();
-      }
-      break;
-    }
-    case "agent-required-hint": {
-      var agentsNowCount = state.accounts.filter(function(a) { return a.isSourcingAgent; }).length;
-      showToast(agentsNowCount === 0 ? t("intl_no_agent_yet") : t("toast_choose_agent_first"));
-      break;
-    }
-    case "open-agent-order-detail": state.detailAgentOrderId = value; render(); break;
-    case "close-agent-order-detail": state.detailAgentOrderId = null; render(); break;
-    case "agent-inspect-order": {
-      var orderToInspect = null;
-      for (var oti = 0; oti < state.orders.length; oti++) { if (state.orders[oti].id === value) { orderToInspect = state.orders[oti]; break; } }
-      if (orderToInspect) {
-        orderToInspect.agentInspected = true;
-        orderToInspect.agentInspectedAt = Date.now();
-        save();
-        secureOrderSaveDoc(orderToInspect);
-        showToast(t("as_inspection_done"));
-        render();
-      }
-      break;
-    }
-    case "agent-advance-status": {
-      var intlOrder = null;
-      for (var aoi = 0; aoi < state.orders.length; aoi++) { if (state.orders[aoi].id === value) { intlOrder = state.orders[aoi]; break; } }
-      if (!intlOrder) break;
-      // La preuve d'envoi n'est saisissable qu'à la toute première étape —
-      // on la récupère ici si le champ existe encore dans la page.
-      var proofField = document.getElementById('agent-proof-' + value);
-      if (proofField) intlOrder.agentProofNote = proofField.value;
-      var curIdx = INTERNATIONAL_STATUS_FLOW.indexOf(intlOrder.status);
-      if (curIdx === -1 || curIdx >= INTERNATIONAL_STATUS_FLOW.length - 1) break;
-      var newStatus = INTERNATIONAL_STATUS_FLOW[curIdx + 1];
-      if (newStatus === "Arrivé" && !state.adminUnlocked) { showToast("ℹ️ L'arrivée est enregistrée par l'équipe Sounsouni quand elle scanne le colis à Bamako."); break; }
-      intlOrder.status = newStatus;
-      intlOrder.statusHistory = intlOrder.statusHistory || [];
-      intlOrder.statusHistory.push({ status: newStatus, at: Date.now(), note: null });
-      save();
-      secureOrderSaveDoc(intlOrder);
-      addNotification("sms", "🌍 Commande #" + intlOrder.id.slice(-5).toUpperCase() + " : " + translateStatus(newStatus) + ".", intlOrder.buyerId, "orders");
-      render();
-      break;
-    }
+    
+    
+    
+    
+    
+    
+    
     case "place-international-order": {
       placeInternationalOrder();
       break;
@@ -23125,35 +21215,7 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "set-onboard-vendor-type": {
-      state.onboardDraft.sellerType = value;
-      if (value === "particulier") {
-        // Même vérification que partout ailleurs — "Particulier" est le
-        // seul type qui n'a pas d'étape de détails après, il appelait donc
-        // la création du compte directement, en sautant complètement
-        // l'écran d'accord sur la commission.
-        state.onboardDraft.commissionConsentReturnStep = "vendorType";
-        if (!state.onboardDraft.commissionConsent) {
-          state.onboardStep = "commissionConsent";
-          render();
-        } else {
-          registerAccount();
-        }
-      } else if (value === "restaurant") {
-        state.onboardStep = "restaurantDetails";
-        render();
-      } else if (value === "agriculteur") {
-        state.onboardStep = "agriculteurDetails";
-        render();
-      } else if (value === "entreprise") {
-        state.onboardStep = "sectorChoice";
-        render();
-      } else if (value === "international") {
-        state.onboardStep = "internationalDetails";
-        render();
-      }
-      break;
-    }
+    
     case "set-onboard-sector": {
       state.onboardDraft.sellerSector = value;
       state.onboardStep = "sectorDetails";
@@ -23183,50 +21245,8 @@ root.addEventListener("click", function(e) {
         }
       });
       break;
-    case "edit-relais-info": state.view = "relaisEditInfo"; render(); break;
-    case "save-relais-info": {
-      if (!state.profile.commune) { showToast(t("toast_commune_required")); break; }
-      if (!state.profile.quartier) { showToast(t("toast_neighborhood_required")); break; }
-      var editReq = {
-        id: uid(),
-        accountId: state.profile.id,
-        accountName: state.profile.name,
-        changes: {
-          shopName: state.profile.shopName,
-          phone: state.profile.phone,
-          commune: state.profile.commune,
-          quartier: state.profile.quartier
-        },
-        status: "pending",
-        createdAt: Date.now()
-      };
-      state.relaisEditRequests.push(editReq);
-      save();
-      // Même correctif que pour la candidature initiale : on attend que
-      // la fiche existe côté serveur avant d'y attacher le GPS.
-      var editSavePromise = saveDoc("relaisEditRequests", editReq);
-      (editSavePromise || Promise.resolve()).then(function() {
-        // Adresse détaillée et GPS proposés — envoyés à part, vers la
-        // collection protégée dédiée, jamais dans "relaisEditRequests"
-        // lui-même, qui reste largement synchronisé.
-        callAdminAccessOperation({
-          operation: "save_relais_edit_location",
-          editRequestId: editReq.id,
-          addressDetail: state.profile.addressDetail,
-          shopLat: state.profile.shopLat,
-          shopLng: state.profile.shopLng
-        });
-      });
-      // Revient à l'état réellement approuvé du compte — évite d'afficher
-      // les changements comme déjà actifs avant validation par l'admin.
-      for (var revi = 0; revi < state.accounts.length; revi++) {
-        if (state.accounts[revi].id === state.profile.id) { state.profile = { ...state.accounts[revi] }; break; }
-      }
-      state.view = "pointvente";
-      render();
-      showToast(t("toast_request_sent_changes_after_validation"));
-      break;
-    }
+    
+    
     case "pan-location-picker": {
       var lpMap = window._locationPickerMapInstance;
       if (!lpMap) break;
@@ -23278,8 +21298,8 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "show-order-relais-map": state.showOrderRelaisMap = value; render(); break;
-    case "close-order-relais-map": state.showOrderRelaisMap = null; render(); break;
+    
+    
     case "tour-prev": {
       if (state.activeTour && state.activeTour.index > 0) state.activeTour.index--;
       render();
@@ -23432,24 +21452,10 @@ root.addEventListener("click", function(e) {
     case "show-onboard-list": state.onboardMode = "list"; render(); break;
     case "set-theme": saveThemeConfig(value); showToast(t("toast_platform_theme_updated")); render(); break;
     case "logout": logout(); break;
-    case "close-admin-gate": state.showAdminGate = false; state.pendingRole = null; state.adminGateChosenGroup = null; render(); break;
-    case "choose-admin-group": {
-      state.adminGateChosenGroup = value;
-      state.adminGateUser = "";
-      state.adminGatePass = "";
-      state.adminGateError = "";
-      render();
-      break;
-    }
-    case "back-admin-group-choice": {
-      state.adminGateChosenGroup = null;
-      state.adminGateUser = "";
-      state.adminGatePass = "";
-      state.adminGateError = "";
-      render();
-      break;
-    }
-    case "toggle-admin-pass-visible": state.adminGatePassVisible = !state.adminGatePassVisible; render(); break;
+    
+    
+    
+    
     case "toggle-pw-visibility": {
       // Générique, réutilisable sur n'importe quel champ mot de passe de
       // l'app : le bouton œil est toujours juste après le champ dans le
@@ -23464,55 +21470,13 @@ root.addEventListener("click", function(e) {
       }
       break;
     }
-    case "apply-livreur": applyToBecomeLivreur(); break;
-    case "open-become-relais": {
-      // Le document de politique s'affiche D'ABORD, avant même le
-      // formulaire — la personne doit explicitement accepter avant de
-      // pouvoir candidater (voir "accept-relais-policy" plus bas).
-      state.view = "relaisPolicy";
-      state.showRoleMenu = false;
-      render();
-      break;
-    }
-    case "accept-relais-policy": {
-      if (!isPolicyBoxScrolledToBottom("relaisPolicyBox")) {
-        var relaisBox = document.getElementById("relaisPolicyBox");
-        if (relaisBox) relaisBox.scrollTo({ top: relaisBox.scrollHeight, behavior: "smooth" });
-        showToast("📖 Merci de lire le document jusqu'en bas avant de continuer.");
-        break;
-      }
-      state.relaisApplyDraft = { email: state.profile.email || "", shopName: "", commune: "", quartier: "", addressDetail: "", shopLat: null, shopLng: null, selfiePhotoUri: null, verificationDocs: [], useAutreQuartier: false, autreQuartierNom: "", autreQuartierLat: null, autreQuartierLng: null };
-      state.view = "becomeRelais";
-      render();
-      break;
-    }
-    case "close-become-relais": state.view = "market"; state.relaisApplyDraft = null; render(); break;
-    case "remove-relais-apply-selfie": state.relaisApplyDraft.selfiePhotoUri = null; render(); break;
-    case "remove-relais-apply-doc": {
-      var raDocIdx = parseInt(value, 10);
-      if (Array.isArray(state.relaisApplyDraft.verificationDocs)) state.relaisApplyDraft.verificationDocs.splice(raDocIdx, 1);
-      render();
-      break;
-    }
-    case "capture-relais-apply-gps": {
-      showToast(t("toast_locating"));
-      getUserLocation().then(function(loc) {
-        if (loc) {
-          window._manualPinLatLng = { lat: loc.lat, lng: loc.lng };
-          state.locationPickerTarget = "relais-apply";
-          state.locationPickerIsConfirm = true;
-          state.showLocationPicker = true;
-          render();
-        } else {
-          showToast(geoErrorMessage());
-          state.locationPickerTarget = "relais-apply";
-          state.locationPickerIsConfirm = false;
-          state.showLocationPicker = true;
-          render();
-        }
-      });
-      break;
-    }
+    
+    
+    
+    
+    
+    
+    
     case "add-address": openAddressModal(null); break;
     case "edit-address": openAddressModal(value); break;
     case "delete-address": deleteAddress(value); break;
@@ -23552,11 +21516,7 @@ root.addEventListener("click", function(e) {
       if (savedAddrExp) applyAddressToCheckout(savedAddrExp, "express");
       break;
     }
-    case "use-saved-address-relais": {
-      var savedAddrRel = getSavedAddresses().find(function(a) { return a.id === value; });
-      if (savedAddrRel) applyAddressToCheckout(savedAddrRel, "relais");
-      break;
-    }
+    
     case "add-new-express-address": {
       state.checkoutForm.expressUseNew = true;
       state.checkoutForm.expressSavedAddressId = null;
@@ -23575,18 +21535,7 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "add-new-relais-address": {
-      state.checkoutForm.relaisUseNew = true;
-      state.checkoutForm.relaisSavedAddressId = null;
-      state.checkoutForm.relaisCommune = "";
-      state.checkoutForm.relaisQuartier = "";
-      state.checkoutForm.buyerLat = null;
-      state.checkoutForm.buyerLng = null;
-      state.checkoutForm.buyerGpsAccuracy = null;
-      state.checkoutForm.relaisSaveAsked = false;
-      render();
-      break;
-    }
+    
     case "change-express-address": {
       state.checkoutForm.expressSavedAddressId = null;
       state.checkoutForm.expressUseNew = false;
@@ -23594,12 +21543,7 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "change-relais-address": {
-      state.checkoutForm.relaisSavedAddressId = null;
-      state.checkoutForm.relaisUseNew = false;
-      render();
-      break;
-    }
+    
     case "save-express-address-yes": {
       var fExp = state.checkoutForm;
       // Corrigé : ça écrivait avant dans un vieux champ (profile.savedAddresses
@@ -23622,26 +21566,12 @@ root.addEventListener("click", function(e) {
       break;
     }
     case "save-express-address-no": state.checkoutForm.expressSaveAsked = true; render(); break;
-    case "save-relais-address-yes": {
-      var fRel = state.checkoutForm;
-      var newAddrRel = { label: "Adresse " + (getSavedAddresses().length + 1), city: "Bamako", commune: fRel.relaisCommune, quartier: fRel.relaisQuartier, repere: "", lat: fRel.buyerLat, lng: fRel.buyerLng };
-      callAddressesOperation({ operation: "save_my_address", address: newAddrRel }).then(function(res) {
-        if (!res.success) { showToast("❌ Une erreur est survenue, réessayez."); return; }
-        state.myAddresses = res.addresses || [];
-        save();
-        var savedOneRel = state.myAddresses[state.myAddresses.length - 1];
-        fRel.relaisSavedAddressId = savedOneRel ? savedOneRel.id : null;
-        fRel.relaisSaveAsked = true;
-        showToast(t("toast_address_saved_future"));
-        render();
-      });
-      break;
-    }
-    case "save-relais-address-no": state.checkoutForm.relaisSaveAsked = true; render(); break;
-    case "submit-become-relais": submitBecomeRelais(); break;
-    case "submit-admin-gate": submitAdminGate(); break;
+    
+    
+    
+    
     case "switch-role": switchRole(value); break;
-    case "gx-open": gestionOpen(value); break;
+    
     case "open-meta-catalog": state.showMetaCatalog = true; render(); break;
     case "open-vitrine": {
       var vv = state.profile.vitrine || {};
@@ -23673,22 +21603,17 @@ root.addEventListener("click", function(e) {
       for (var mpi = 0; mpi < state.accounts.length; mpi++) { if (state.accounts[mpi].id === state.profile.id) { state.accounts[mpi].metaPixelId = state.profile.metaPixelId; break; } }
       save(); saveDoc("accounts", state.profile); showToast("✅ " + t("gx_admin_saved")); render(); break;
     }
-    case "gx-admin-reload": state.gxAdmin = null; render(); break;
-    case "gx-admin-mode": if (state.gxAdmin && state.gxAdmin.config) { state.gxAdmin.config.mode = value; render(); } break;
-    case "gx-admin-save": {
-      var gxc = state.gxAdmin && state.gxAdmin.config; if (!gxc) break;
-      var gxp = Number((document.getElementById("gx-admin-price") || {}).value) || 0, gxd = Number((document.getElementById("gx-admin-days") || {}).value) || 30;
-      gestionAdminApi("admin_config", { mode: gxc.mode, price: gxp, days: gxd }).then(function(r) { if (r.success) { showToast("✅ " + t("gx_admin_saved")); state.gxAdmin = null; render(); } else showToast("❌ " + (r.error === "price_min_100" ? t("ligdi_err_too_low") : r.error)); });
-      break;
-    }
-    case "gx-admin-offer": gestionAdminApi("admin_set_plan", { companyId: value, plan: btn.dataset.plan }).then(function(r) { if (!r.success) showToast("❌ " + r.error); state.gxAdmin = null; render(); }); break;
-    case "gx-admin-pro": { var gxDays = Number(btn.dataset.days) || 0; if (!gxDays && !confirm("Retirer Gestion Pro à cette entreprise ?")) break; gestionAdminApi("admin_set_pro", { companyId: value, addDays: gxDays }).then(function(r) { showToast(r.success ? (gxDays ? "✅ Gestion Pro activée" : "Gestion Pro retirée") : "❌ " + r.error); state.gxAdmin = null; render(); }); break; }
-    case "adm-doc-open": admDocOpen(value); break;
-    case "adm-docs-reload": state.admDocs = null; render(); break;
-    case "gx-admin-add30": gestionAdminApi("admin_set_plan", { companyId: value, addDays: 30 }).then(function(r) { if (!r.success) showToast("❌ " + r.error); state.gxAdmin = null; render(); }); break;
-    case "gx-create": gestionCreate(); break;
-    case "gx-accept": gestionRespond(value, true); break;
-    case "gx-refuse": gestionRespond(value, false); break;
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     case "close-role-menu": state.showRoleMenu = false; render(); break;
     case "switch-to-linked-account": {
       state.showRoleMenu = false;
@@ -23746,33 +21671,8 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "accept-vendor-consent-gate": {
-      // L'accord vaut pour l'identité entière : toutes ses boutiques liées
-      // (jusqu'à 3) sont marquées d'un coup, pas seulement celle active.
-      refreshProfileFromAccounts();
-      state.profile.vendorCommissionAccepted = true;
-      var gateShops = [state.profile].concat(findLinkedAccounts(state.profile).filter(function(a) { return !!a.sellerType; }));
-      for (var gsi = 0; gsi < gateShops.length; gsi++) {
-        for (var gai = 0; gai < state.accounts.length; gai++) {
-          if (state.accounts[gai].id === gateShops[gsi].id) {
-            state.accounts[gai].vendorCommissionAccepted = true;
-            saveDoc("accounts", state.accounts[gai]);
-            break;
-          }
-        }
-      }
-      save();
-      state.showVendorConsentGate = false;
-      state.showShopPicker = true;
-      render();
-      break;
-    }
-    case "decline-vendor-consent-gate": {
-      state.showVendorConsentGate = false;
-      showToast(t("toast_no_worries_continue"));
-      render();
-      break;
-    }
+    
+    
     case "close-shop-picker": state.showShopPicker = false; render(); break;
     case "back-to-role-menu": {
       state.showShopPicker = false;
@@ -23871,21 +21771,14 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "close-vendor-hub": state.showVendorHub = false; render(); break;
+    
     case "back-to-shop-picker": {
       state.showVendorHub = false;
       state.showShopPicker = true;
       render();
       break;
     }
-    case "open-vendor-hub-section": {
-      state.showVendorHub = false;
-      state.view = "seller";
-      state.sellerTab = value; // "orders" | "products"
-      state.sellerScreenOrigin = btn.dataset.origin === "shop" ? "shop" : null;
-      render();
-      break;
-    }
+    
     case "add-product-from-shop": {
       state.editingProductId = null;
       state.productDraft = emptyProductDraft(state.profile);
@@ -23905,19 +21798,7 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "back-to-vendor-hub": {
-      if (state.sellerScreenOrigin === "shop") {
-        state.sellerScreenOrigin = null;
-        state.shopFilterSellerId = state.profile.id;
-        state.shopPageOrigin = "vendorHub";
-        state.view = "shop";
-      } else {
-        state.view = "market";
-        state.showVendorHub = true;
-      }
-      render();
-      break;
-    }
+    
     case "show-second-account-info": {
       // Une seule boutique par personne, volontairement — plus de chemin
       // pour en créer une deuxième. Si ce bouton est encore atteint par
@@ -24065,18 +21946,12 @@ root.addEventListener("click", function(e) {
       }, 0);
       break;
     }
-    case "view-relais-policy": state.view = "relaisPolicyView"; render(); break;
-    case "close-relais-policy-view": state.view = "pointvente"; render(); break;
+    
+    
     case "view-seller-policy": state.view = "sellerPolicyView"; render(); break;
-    case "close-seller-policy-view": state.view = "seller"; render(); break;
-    case "download-relais-policy": {
-      downloadPolicyAsPdf("Contrat Point de retrait — Sounsouni", relaisPolicyBodyHtml(), "Contrat-Point-de-retrait-Sounsouni.pdf");
-      break;
-    }
-    case "download-seller-policy": {
-      downloadPolicyAsPdf("Contrat Vendeur — Sounsouni", sellerPolicyBodyHtml(), "Contrat-Vendeur-Sounsouni.pdf");
-      break;
-    }
+    
+    
+    
     case "download-user-guide": {
       var cfgGuide = getCommissionConfig();
       var USER_GUIDE_SECTIONS = getUserGuideSections();
@@ -24353,33 +22228,7 @@ root.addEventListener("click", function(e) {
       });
       break;
     }
-    case "admin-set-new-password": {
-      var newPwEl = document.getElementById('admin-new-password-input');
-      var newPw = newPwEl ? newPwEl.value : "";
-      if (!newPw || newPw.length < 4) { showToast(t("toast_password_min_4_chars")); break; }
-      var targetAccId = value;
-      setAccountPassword(targetAccId, newPw).then(function(ok) {
-        if (!ok) { showToast("❌ Une erreur est survenue, réessayez."); return; }
-        for (var apwi = 0; apwi < state.accounts.length; apwi++) {
-          if (state.accounts[apwi].id === targetAccId) {
-            state.accounts[apwi].hasPassword = true;
-            break;
-          }
-        }
-        if (state.passwordRecoveryRequests) {
-          for (var arqi = 0; arqi < state.passwordRecoveryRequests.length; arqi++) {
-            if (state.passwordRecoveryRequests[arqi].accountId === targetAccId && state.passwordRecoveryRequests[arqi].status === "pending") {
-              state.passwordRecoveryRequests[arqi].status = "resolved";
-              saveDoc("passwordRecoveryRequests", state.passwordRecoveryRequests[arqi]);
-            }
-          }
-        }
-        save();
-        showToast(t("toast_new_password_set_account"));
-        render();
-      });
-      break;
-    }
+    
     case "dismiss-recovery-request": {
       if (state.passwordRecoveryRequests) {
         for (var drqi = 0; drqi < state.passwordRecoveryRequests.length; drqi++) {
@@ -24523,20 +22372,8 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "open-reveal-relais-location": {
-      state.revealPasswordContext = { type: "relais_location", applicationId: value };
-      state.revealPasswordValue = "";
-      state.revealPasswordError = "";
-      render();
-      break;
-    }
-    case "open-reveal-relais-edit-location": {
-      state.revealPasswordContext = { type: "relais_edit_location", editRequestId: value };
-      state.revealPasswordValue = "";
-      state.revealPasswordError = "";
-      render();
-      break;
-    }
+    
+    
     case "open-reveal-conversation-messages": {
       state.revealPasswordContext = { type: "conversation_messages", conversationId: value };
       state.revealPasswordValue = "";
@@ -24685,185 +22522,21 @@ root.addEventListener("click", function(e) {
       });
       break;
     }
-    case "submit-admin-wallet-search": {
-      var awsQuery = (state.adminWalletSearch || "").trim();
-      if (!awsQuery) { state.adminWalletSearchResults = []; render(); break; }
-      state.adminWalletSearchLoading = true;
-      render();
-      callWalletOperation({ operation: "admin_search_wallets", query: awsQuery }).then(function(res) {
-        state.adminWalletSearchLoading = false;
-        if (res.success) state.adminWalletSearchResults = res.results || [];
-        else showToast("❌ Recherche impossible (accès Admin non reconnu ?).");
-        render();
-      });
-      break;
-    }
-    case "submit-admin-account-search": render(); break;
-    case "add-filature-watch": {
-      var addPhoneEl = document.getElementById('filature-add-phone');
-      var addPhoneVal = addPhoneEl ? addPhoneEl.value.trim() : "";
-      var addPhoneDigits = addPhoneVal.replace(/\D/g, "");
-      if (addPhoneDigits.length < 8) { showToast(t("toast_enter_valid_number")); break; }
-      var resolvedWatchPhone = resolveWalletPhone(addPhoneVal);
-      var matchedWatchAcc = findAccountByPhone(addPhoneVal);
-      if (matchedWatchAcc) resolvedWatchPhone = matchedWatchAcc.phone;
-      // Un admin national ne peut surveiller que des comptes DE SON PROPRE
-      // PAYS — jamais le reste du monde, même s'il a accès à l'onglet.
-      if (state.adminCountryScope && matchedWatchAcc && matchedWatchAcc.country !== state.adminCountryScope) {
-        showToast(t("toast_account_not_your_country"));
-        break;
-      }
-      var currentWatchlist = getFilatureWatchlist();
-      if (currentWatchlist.some(function(p) { return normalizeWalletPhone(p) === normalizeWalletPhone(resolvedWatchPhone); })) {
-        showToast(t("toast_number_already_watched"));
-        break;
-      }
-      currentWatchlist.push(resolvedWatchPhone);
-      saveFilatureWatchlist(currentWatchlist);
-      showToast(t("toast_number_added_monitoring"));
-      render();
-      break;
-    }
-    case "open-account-filature": {
-      var ofWatchlist = getFilatureWatchlist();
-      if (!ofWatchlist.some(function(p) { return normalizeWalletPhone(p) === normalizeWalletPhone(value); })) {
-        ofWatchlist.push(value);
-        saveFilatureWatchlist(ofWatchlist);
-      }
-      state.adminFilatureOpenPhone = normalizeWalletPhone(value);
-      state.adminTab = "filature";
-      state.adminAccountDetailId = null;
-      render();
-      break;
-    }
-    case "remove-filature-watch": {
-      var updatedWatchlist = getFilatureWatchlist().filter(function(p) { return normalizeWalletPhone(p) !== normalizeWalletPhone(value); });
-      saveFilatureWatchlist(updatedWatchlist);
-      showToast(t("toast_monitoring_stopped"));
-      render();
-      break;
-    }
-    case "toggle-admin-filature-log": {
-      var normValue = normalizeWalletPhone(value);
-      if (state.adminFilatureOpenPhone === normValue) {
-        state.adminFilatureOpenPhone = null;
-        render();
-        break;
-      }
-      state.adminFilatureOpenPhone = normValue;
-      render();
-      fetchAdminFilatureLog(normValue);
-      break;
-    }
-    case "toggle-admin-wallet": {
-      if (state.adminWalletOpenId === value) {
-        state.adminWalletOpenId = null;
-        render();
-        break;
-      }
-      state.adminWalletOpenId = value;
-      state.adminWalletDetail = null;
-      render();
-      callWalletOperation({ operation: "admin_get_wallet_detail", targetAccountId: value }).then(function(res) {
-        if (res.success) state.adminWalletDetail = { accountId: value, wallet: res.wallet };
-        else showToast("❌ Détail indisponible (accès Admin non reconnu ?).");
-        render();
-      });
-      break;
-    }
-    case "admin-wallet-credit":
-    case "admin-wallet-debit": {
-      var adjInput = document.getElementById('admin-wallet-adjust-' + value);
-      var adjAmount = adjInput ? parseFloat(adjInput.value) : NaN;
-      if (isNaN(adjAmount) || adjAmount <= 0) { showToast(t("toast_enter_valid_amount")); break; }
-      var signedAmount = action === "admin-wallet-credit" ? adjAmount : -adjAmount;
-      callWalletOperation({ operation: "admin_adjust", targetAccountId: value, amount: signedAmount, reason: "Ajustement Admin" }).then(function(res) {
-        if (!res.success) { showToast(res.error === "insufficient_balance" ? t("toast_insufficient_for_withdrawal") : "❌ Ajustement refusé."); return; }
-        showToast(action === "admin-wallet-credit" ? (t("dt_amount_added") + money(adjAmount) + t("dt_added_period")) : (t("dt_amount_added") + money(adjAmount) + t("dt_removed_period")));
-        // Rafraîchit le détail affiché et, si c'est SON PROPRE compte
-        // (rare mais possible), son propre solde aussi.
-        callWalletOperation({ operation: "admin_get_wallet_detail", targetAccountId: value }).then(function(detailRes) {
-          if (detailRes.success) state.adminWalletDetail = { accountId: value, wallet: detailRes.wallet };
-          var updatedRow = (state.adminWalletSearchResults || []).find(function(rw) { return rw.accountId === value; });
-          if (updatedRow) updatedRow.balance = detailRes.wallet ? detailRes.wallet.balance : updatedRow.balance;
-          render();
-        });
-      });
-      break;
-    }
-    case "admin-wallet-delete-txn": {
-      var txnIdToDelete = btn.dataset.txn;
-      callWalletOperation({ operation: "admin_delete_wallet_txn", targetAccountId: value, txnId: txnIdToDelete }).then(function(res) {
-        if (!res.success) { showToast("❌ Suppression refusée."); return; }
-        showToast(t("toast_transaction_deleted"));
-        callWalletOperation({ operation: "admin_get_wallet_detail", targetAccountId: value }).then(function(detailRes) {
-          if (detailRes.success) state.adminWalletDetail = { accountId: value, wallet: detailRes.wallet };
-          render();
-        });
-      });
-      break;
-    }
-    case "admin-edit-address": {
-      var addrAccId = value, addrId = btn.dataset.addr;
-      var currentAddr = (state.adminRevealedAddresses && state.adminRevealedAddresses.accountId === addrAccId) ? state.adminRevealedAddresses.addresses.find(function(a) { return a.id === addrId; }) : null;
-      if (!currentAddr) break;
-      var newRepere = prompt("Nouveau repère :", currentAddr.repere || "");
-      if (newRepere === null) break;
-      callAdminAccessOperation({ operation: "save_address", targetAccountId: addrAccId, address: { id: currentAddr.id, label: currentAddr.label, commune: currentAddr.commune, quartier: currentAddr.quartier, repere: newRepere, lat: currentAddr.lat, lng: currentAddr.lng } }).then(function(res) {
-        if (res.success) { state.adminRevealedAddresses = { accountId: addrAccId, addresses: res.addresses }; showToast("Adresse modifiée."); }
-        else showToast("❌ Modification refusée.");
-        render();
-      });
-      break;
-    }
-    case "admin-delete-address": {
-      var delAddrAccId = value, delAddrId = btn.dataset.addr;
-      if (!confirm("Supprimer cette adresse ?")) break;
-      callAdminAccessOperation({ operation: "delete_address", targetAccountId: delAddrAccId, addressId: delAddrId }).then(function(res) {
-        if (res.success) { state.adminRevealedAddresses = { accountId: delAddrAccId, addresses: res.addresses }; showToast("Adresse supprimée."); }
-        else showToast("❌ Suppression refusée.");
-        render();
-      });
-      break;
-    }
-    case "admin-edit-message": {
-      var msgConvId = value, msgId = btn.dataset.msg;
-      var currentMsgs = (state.adminRevealedMessages && state.adminRevealedMessages.conversationId === msgConvId) ? state.adminRevealedMessages.messages : [];
-      var currentMsg = currentMsgs.find(function(m) { return m.id === msgId; });
-      if (!currentMsg) break;
-      var newText = prompt("Modifier ce message :", currentMsg.message || "");
-      if (newText === null) break;
-      callAdminAccessOperation({ operation: "edit_message", conversationId: msgConvId, messageId: msgId, newText: newText }).then(function(res) {
-        if (res.success) { state.adminRevealedMessages = { conversationId: msgConvId, messages: res.messages }; showToast("Message modifié."); }
-        else showToast("❌ Modification refusée.");
-        render();
-      });
-      break;
-    }
-    case "admin-delete-message": {
-      var delMsgConvId = value, delMsgId = btn.dataset.msg;
-      if (!confirm("Supprimer ce message ?")) break;
-      callAdminAccessOperation({ operation: "delete_message", conversationId: delMsgConvId, messageId: delMsgId }).then(function(res) {
-        if (res.success) { state.adminRevealedMessages = { conversationId: delMsgConvId, messages: res.messages }; showToast("Message supprimé."); }
-        else showToast("❌ Suppression refusée.");
-        render();
-      });
-      break;
-    }
-    case "toggle-debug-tools": {
-      state.debugToolsEnabled = !state.debugToolsEnabled;
-      save();
-      render();
-      break;
-    }
-    case "debug-search-order": {
-      if (!state.debugOrderQuery) break;
-      callAdminAccessOperation({ operation: "debug_get_order", orderQuery: state.debugOrderQuery }).then(function(res) {
-        state.debugQueryResult = res.success ? res : { count: 0, results: [{ erreur: res.error || "échec" }] };
-        render();
-      });
-      break;
-    }
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     case "dismiss-address-required-popup": {
       state.showAddressRequiredPopup = false;
       render();
@@ -24903,95 +22576,14 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "toggle-admin-collapsible-list": {
-      state.adminSectionExpanded[value] = !state.adminSectionExpanded[value];
-      if (state.adminSectionExpanded[value] && !state.adminSectionShown[value]) state.adminSectionShown[value] = 20;
-      render();
-      break;
-    }
-    case "load-more-admin-section": {
-      state.adminSectionShown[value] = (state.adminSectionShown[value] || 20) + 20;
-      render();
-      break;
-    }
-    case "debug-search-order-local": {
-      if (!state.debugOrderQuery) break;
-      // Vérifie DIRECTEMENT dans les données déjà présentes sur ce
-      // téléphone (state.orders) — sans appeler le serveur, sans jeton.
-      // Sert à savoir si une commande manquante à l'écran est vraiment
-      // absente localement (souci de synchronisation) ou bien présente
-      // mais filtrée à l'affichage (souci de rendu) — reproduit ici
-      // exactement le même test que renderSellerOrders().
-      var q = String(state.debugOrderQuery).trim().toUpperCase();
-      var matches = (state.orders || []).filter(function(o) { return o.id.toUpperCase().indexOf(q) !== -1; });
-      var myId = state.profile ? state.profile.id : null;
-      var results = matches.slice(0, 5).map(function(o) {
-        var sellerIdsOk = Array.isArray(o.sellerIds) && myId && o.sellerIds.indexOf(myId) !== -1;
-        var itemsFallbackOk = Array.isArray(o.items) && myId && o.items.some(function(it) { return it.sellerId === myId; });
-        return {
-          orderId: o.id,
-          trouve_localement: true,
-          sellerIds: o.sellerIds || null,
-          mon_compte_actuel: myId,
-          correspond_via_sellerIds: sellerIdsOk,
-          correspond_via_items_repli: itemsFallbackOk,
-          devrait_apparaitre_chez_moi: sellerIdsOk || itemsFallbackOk,
-          nombre_items: Array.isArray(o.items) ? o.items.length : "items absent (" + typeof o.items + ")",
-          status: o.status,
-          vendorStatuses: o.vendorStatuses || null,
-          createdAt: o.createdAt ? new Date(o.createdAt).toISOString() : null
-        };
-      });
-      state.debugQueryResult = { count: matches.length, results: matches.length ? results : [{ trouve_localement: false, note: "Cette commande n'est PAS dans les " + (state.orders || []).length + " commandes actuellement en mémoire sur ce téléphone — problème de synchronisation, pas d'affichage." }] };
-      render();
-      break;
-    }
-    case "debug-search-account": {
-      if (!state.debugAccountQuery) break;
-      callAdminAccessOperation({ operation: "debug_get_account", accountQuery: state.debugAccountQuery }).then(function(res) {
-        state.debugQueryResult = res.success ? res : { count: 0, results: [{ erreur: res.error || "échec" }] };
-        render();
-      });
-      break;
-    }
-    case "debug-copy-result": {
-      copyTextToClipboard(JSON.stringify(state.debugQueryResult ? state.debugQueryResult.results : {}, null, 2));
-      showToast("Copié !");
-      break;
-    }
-    case "toggle-debug-logging": {
-      state.debugLoggingEnabled = !state.debugLoggingEnabled;
-      save();
-      showToast(state.debugLoggingEnabled ? "Capture des erreurs activée." : "Capture des erreurs désactivée.");
-      render();
-      break;
-    }
-    case "admin-translate-products": runProductTranslationBatch(); break;
-    case "moderation-approve":
-    case "moderation-reject": {
-      var modProd = null;
-      for (var mdi = 0; mdi < state.products.length; mdi++) { if (state.products[mdi].id === value) { modProd = state.products[mdi]; break; } }
-      if (!modProd) break;
-      if (action === "moderation-approve") {
-        modProd.moderationStatus = "approved";
-        modProd.moderationReason = null;
-        // Remise à zéro des signalements : il faudra de NOUVEAUX
-        // signalements pour le remasquer, pas les anciens déjà examinés.
-        modProd.reportedBy = [];
-        modProd.reportReasons = [];
-        modProd.reportCount = 0;
-        addNotification("whatsapp", "✅ Votre article \"" + modProd.name + "\" a été validé et est de nouveau visible sur Sounsouni.", modProd.sellerId);
-        showToast("✅ Article approuvé — de nouveau visible.");
-      } else {
-        modProd.moderationStatus = "rejected";
-        addNotification("whatsapp", "❌ Votre article \"" + modProd.name + "\" a été retiré car il ne respecte pas les règles de Sounsouni (produits interdits par la loi malienne, contrefaçon, annonce trompeuse...). Contactez l'administration pour plus d'informations.", modProd.sellerId);
-        showToast("Article refusé — masqué au public.");
-      }
-      save();
-      saveDoc("products", modProd);
-      render();
-      break;
-    }
+    
+    
+    
+    
+    
+    
+    
+    
     case "open-report-product": {
       if (!state.profile) { showToast("Connectez-vous pour signaler un article."); break; }
       state.reportProductId = value;
@@ -25029,19 +22621,8 @@ root.addEventListener("click", function(e) {
       });
       break;
     }
-    case "copy-debug-log": {
-      copyTextToClipboard(buildDebugLogText()).then(function(ok) {
-        showToast(ok ? "✅ Copié — colle-le dans la conversation." : "❌ Impossible de copier, réessaie.");
-      });
-      break;
-    }
-    case "clear-debug-log": {
-      state.debugLog = [];
-      save();
-      showToast("Journal vidé.");
-      render();
-      break;
-    }
+    
+    
     case "force-full-resync": {
       // Retire juste la marque "dernière synchro" — au prochain
       // chargement, l'app ne pourra plus faire de synchro partielle
@@ -25078,26 +22659,8 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "admin-approve-diaspora":
-    case "admin-reject-diaspora": {
-      var approveIt = action === "admin-approve-diaspora";
-      callWalletOperation({ operation: "admin_settle_diaspora_request", requestId: value, approve: approveIt }).then(function(res) {
-        if (!res.success) { showToast("❌ Action refusée."); return; }
-        state.adminDiasporaRequests = (state.adminDiasporaRequests || []).filter(function(r) { return r.id !== value; });
-        showToast(approveIt ? "✅ Demande approuvée et créditée." : "Demande rejetée.");
-        render();
-      });
-      break;
-    }
-    case "admin-delete-cagnotte": {
-      if (!confirm("Supprimer définitivement cette cagnotte ? Les cotisations déjà versées ne sont pas remboursées automatiquement.")) break;
-      state.cagnottes = state.cagnottes.filter(function(c) { return c.id !== value; });
-      save();
-      deleteRemoteDoc("cagnottes", value);
-      showToast(t("toast_pot_deleted"));
-      render();
-      break;
-    }
+    
+    
     case "open-profile": state.showProfileScreen = true; render(); break;
     case "close-mascot-hint": state.showMascotHint = false; render(); break;
     case "open-profile-from-hint": state.showMascotHint = false; state.showProfileScreen = true; render(); break;
@@ -25141,13 +22704,7 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "admin-payout-catch-up": {
-      var nb = unsettledDeliveredOrders().length;
-      if (!nb) break;
-      if (!confirm("Effectuer les versements de " + nb + " commande(s) livrée(s) ? (vendeurs et parrains — jamais deux fois)")) break;
-      runPayoutCatchUp();
-      break;
-    }
+    
     case "toggle-diagnostics-visible": {
       var newDiag = !diagnosticsEnabled();
       var diagDoc = { id: "diagnostics_config", config: { enabled: newDiag, updatedAt: Date.now() } };
@@ -25608,12 +23165,12 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "open-admin-order": state.adminOrderDetailId = value; state.showAdminOrdersList = true; render(); break;
-    case "close-admin-order": state.adminOrderDetailId = null; render(); break;
+    
+    
     case "toggle-show-all-shops": state.showAllShops = !state.showAllShops; render(); break;
     case "toggle-show-all-orders": state.showAllOrders = !state.showAllOrders; render(); break;
     case "toggle-show-all-executed": state.showAllExecuted = !state.showAllExecuted; render(); break;
-    case "toggle-show-all-seller-orders": state.showAllSellerOrders = !state.showAllSellerOrders; render(); break;
+    
     case "add-cart": {
       if (state.profile) flyToCart(btn);
       requirePasswordSetup("addCart", { productId: value, qty: state.selectedQty, color: state.selectedColor, size: state.selectedSize });
@@ -25732,10 +23289,7 @@ root.addEventListener("click", function(e) {
       }
       render();
       break;
-    case "select-relais-shop":
-      state.checkoutForm.relaisShopId = value;
-      render();
-      break;
+    
     case "apply-gps-paste": {
       var gpsInput = document.getElementById(btn.dataset.inputId);
       var raw = gpsInput ? gpsInput.value.trim() : "";
@@ -25917,35 +23471,7 @@ root.addEventListener("click", function(e) {
       break;
     }
     case "cancel-payment": cancelPayment(); break;
-    case "set-seller-tab": {
-      // On quitte "Publier un article" avec des changements non enregistrés
-      // → on demande confirmation avant de vraiment changer d'onglet.
-      if (state.sellerTab === "publish" && value !== "publish" && state.productDraftSnapshot != null && JSON.stringify(state.productDraft) !== state.productDraftSnapshot) {
-        state.pendingSellerTabChange = value;
-        state.showLeavePublishConfirm = true;
-        render();
-        break;
-      }
-      if (value === "publish" && state.profile && !state.profile.seenPublierGuide) {
-        state.profile.seenPublierGuide = true;
-        for (var spbi = 0; spbi < state.accounts.length; spbi++) {
-          if (state.accounts[spbi].id === state.profile.id) { state.accounts[spbi].seenPublierGuide = true; break; }
-        }
-        save();
-        state.activeTour = { tourKey: "publier", index: 0, single: false };
-      }
-      state.sellerTab = value;
-      if (value === "publish") state.productDraftSnapshot = JSON.stringify(state.productDraft);
-      if (value === "orders" && state.profile.hasNewSellerOrderAlert) {
-        state.profile.hasNewSellerOrderAlert = false;
-        for (var ssai = 0; ssai < state.accounts.length; ssai++) {
-          if (state.accounts[ssai].id === state.profile.id) { state.accounts[ssai].hasNewSellerOrderAlert = false; saveDoc("accounts", state.accounts[ssai]); break; }
-        }
-        save();
-      }
-      render();
-      break;
-    }
+    
     case "confirm-leave-publish": {
       var target = state.pendingSellerTabChange;
       state.showLeavePublishConfirm = false;
@@ -25969,10 +23495,10 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "set-admin-tab": state.adminTab = value; state.adminAccountDetailId = null; state.adminDetailMode = "full"; state.adminSubTab = null; render(); break;
-    case "set-admin-subtab": state.adminSubTab = value; render(); break;
-    case "set-admin-accounts-mode": state.adminAccountsMode = value; render(); break;
-    case "reset-admin-activity-date": state.adminActivityFrom = null; state.adminActivityTo = null; render(); break;
+    
+    
+    
+    
     case "send-test-push": {
       showToast(t("toast_test_notif"));
       fetch(supabaseConfig.url + "/functions/v1/send-push", {
@@ -26068,85 +23594,23 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "open-admin-international-country": state.adminInternationalCountry = value; render(); break;
-    case "close-admin-international-country": state.adminInternationalCountry = null; render(); break;
-    case "open-admin-add-international-city": {
-      var newCountry = prompt("Pour quel pays ? (nom exact déjà utilisé ailleurs dans l'app, ex: Côte d'Ivoire)");
-      if (!newCountry) break;
-      state.adminInternationalCountry = newCountry.trim();
-      render();
-      break;
-    }
-    case "open-admin-account-detail": {
-      state.adminAccountDetailId = value;
-      state.adminDetailMode = "full";
-      state.adminGlobalSearch = "";
-      // Ne force plus l'onglet "Comptes" — l'onglet d'origine (ex: Points
-      // de vente) reste actif, pour que "Retour à la liste" y ramène
-      // vraiment, au lieu de toujours atterrir sur Comptes.
-      if (!state.adminTab) state.adminTab = "accounts";
-      for (var oadi = 0; oadi < state.adminConversations.length; oadi++) {
-        if (state.adminConversations[oadi].accountId === value && state.adminConversations[oadi].unreadForAdmin > 0) {
-          state.adminConversations[oadi].unreadForAdmin = 0;
-          saveDoc("adminConversations", state.adminConversations[oadi]);
-          break;
-        }
-      }
-      save();
-      render();
-      break;
-    }
-    case "open-admin-relais-detail": {
-      state.adminAccountDetailId = value;
-      state.adminDetailMode = "relais";
-      state.adminActivityFrom = null;
-      state.adminActivityTo = null;
-      render();
-      break;
-    }
-    case "open-admin-livreur-detail": {
-      state.adminAccountDetailId = value;
-      state.adminDetailMode = "livreur";
-      state.adminActivityFrom = null;
-      state.adminActivityTo = null;
-      render();
-      break;
-    }
-    case "send-admin-broadcast": sendAdminBroadcast(state.adminBroadcastDraft); break;
-    case "send-admin-reply": {
-      var replyInput = document.getElementById('admin-reply-input');
-      if (replyInput && replyInput.value.trim()) {
-        var targetAccount = null;
-        for (var tai = 0; tai < state.accounts.length; tai++) { if (state.accounts[tai].id === value) { targetAccount = state.accounts[tai]; break; } }
-        if (targetAccount) {
-          var targetConv = getOrCreateAdminConversation(targetAccount.id, targetAccount.name);
-          sendAdminConvMessage(targetConv.id, replyInput.value.trim(), true);
-          replyInput.value = '';
-        }
-      }
-      break;
-    }
-    case "approve-relais-application": approveRelaisApplication(value); break;
-    case "approve-livreur-application": approveLivreurApplication(value); break;
-    case "reject-livreur-application": rejectLivreurApplication(value); break;
-    case "open-admin-products-list": state.showAdminProductsList = true; render(); break;
-    case "close-admin-products-list": state.showAdminProductsList = false; render(); break;
-    case "open-admin-orders-list": {
-      state.adminOrdersListFilter = value || "all";
-      state.showAdminOrdersList = true;
-      state.adminOrderDetailId = null;
-      render();
-      break;
-    }
-    case "close-admin-orders-list": state.showAdminOrdersList = false; state.adminOrderDetailId = null; render(); break;
-    case "open-admin-order-detail": {
-      state.adminOrderDetailId = value;
-      if (btn.dataset.openList) state.showAdminOrdersList = true;
-      state.adminGlobalSearch = "";
-      render();
-      break;
-    }
-    case "admin-order-back-to-list": state.adminOrderDetailId = null; render(); break;
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     case "open-account-from-order": {
       state.showAdminOrdersList = false;
       state.adminOrderDetailId = null;
@@ -26157,49 +23621,10 @@ root.addEventListener("click", function(e) {
     }
     case "refresh-visit-stats": loadVisitStats(true); break;
     case "toggle-air-table-editor": state.showAirTableEditor = !state.showAirTableEditor; render(); break;
-    case "admin-shop-unavailable": {
-      var asuOrder = btn.dataset.order;
-      var asuReason = prompt("Pourquoi cette boutique ne peut pas fournir ? (le client verra ce motif)", "Boutique injoignable / article indisponible");
-      if (asuReason === null) break;
-      if (!asuReason.trim()) { showToast(t("toast_explain_why_not_deliverable")); break; }
-      if (!confirm("Retirer les articles de cette boutique de la commande ? Le client sera prévenu, les autres boutiques continuent.")) break;
-      sellerRefuseItems(asuOrder, asuReason, value);
-      break;
-    }
-    case "admin-force-order-status": {
-      var statusSelect = document.getElementById('admin-order-status-select');
-      var newStatus = statusSelect ? statusSelect.value : null;
-      var orderToChange = null;
-      for (var oci = 0; oci < state.orders.length; oci++) { if (state.orders[oci].id === value) { orderToChange = state.orders[oci]; break; } }
-      if (orderToChange && newStatus) {
-        logOrderStatusChange(orderToChange, newStatus, "Modifié manuellement par l'administration");
-        save();
-        secureOrderSaveDoc(orderToChange, true);
-        showToast(t("toast_status_updated"));
-        render();
-      }
-      break;
-    }
-    case "admin-delete-review": {
-      if (!confirm("Supprimer définitivement cet avis ?")) break;
-      state.reviews = state.reviews.filter(function(r) { return r.id !== value; });
-      save();
-      deleteRemoteDoc("reviews", value);
-      showToast(t("toast_review_deleted"));
-      render();
-      break;
-    }
-    case "admin-delete-order": {
-      if (!confirm("Supprimer définitivement cette commande ? Cette action est irréversible.")) break;
-      state.orders = state.orders.filter(function(o) { return o.id !== value; });
-      save();
-      var delOrderId = value;
-      secureSocialWrite({ operation: "admin_delete_order", orderId: delOrderId }, function() { deleteRemoteDoc("orders", delOrderId); }, true);
-      state.adminOrderDetailId = null;
-      showToast(t("toast_order_deleted"));
-      render();
-      break;
-    }
+    
+    
+    
+    
     case "open-account-from-conv": {
       state.adminLinkedFromConv = btn.dataset.convId;
       state.adminAccountDetailId = value;
@@ -26261,18 +23686,7 @@ root.addEventListener("click", function(e) {
       });
       break;
     }
-    case "reject-relais-edit": {
-      var editReqR = null;
-      for (var erj = 0; erj < state.relaisEditRequests.length; erj++) { if (state.relaisEditRequests[erj].id === value) { editReqR = state.relaisEditRequests[erj]; break; } }
-      if (!editReqR) break;
-      editReqR.status = "rejected";
-      save();
-      saveDoc("relaisEditRequests", editReqR);
-      addNotification("whatsapp", "❌ Votre demande de modification d'informations n'a pas été approuvée. Contactez l'administration pour plus de détails.", editReqR.accountId);
-      showToast(t("toast_request_refused"));
-      render();
-      break;
-    }
+    
     case "toggle-quartier-surcharge": {
       var tqsCfg = getQuartierSurchargeConfig();
       tqsCfg.enabled = !tqsCfg.enabled;
@@ -26359,71 +23773,14 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "admin-add-commune": {
-      var nameInput = document.getElementById('new-commune-name');
-      var newCommuneName = nameInput ? nameInput.value.trim() : "";
-      if (!newCommuneName) { showToast(t("toast_give_commune_name")); break; }
-      var dataAC = getQuartiersData();
-      if (dataAC[newCommuneName]) { showToast(t("toast_commune_exists")); break; }
-      dataAC[newCommuneName] = [];
-      saveQuartiersData(dataAC);
-      showToast(t("toast_commune_added"));
-      break;
-    }
-    case "admin-remove-commune": {
-      if (!confirm("Supprimer la commune \"" + value + "\" et tous ses quartiers ?")) break;
-      var dataRC = getQuartiersData();
-      delete dataRC[value];
-      saveQuartiersData(dataRC);
-      showToast(t("toast_commune_deleted"));
-      break;
-    }
+    
+    
     case "undo-quartier-change": undoQuartierChange(); break;
     case "undo-quartier-proche-change": undoQuartierProcheChange(); break;
-    case "admin-add-quartier-proche": {
-      var qInputP = document.getElementById('new-quartier-proche-' + value);
-      var newQNameP = qInputP ? qInputP.value.trim() : "";
-      if (!newQNameP) { showToast(t("toast_give_neighborhood_name")); break; }
-      var dataAQP = getQuartiersProchesData();
-      if (!dataAQP[value]) dataAQP[value] = [];
-      if (dataAQP[value].indexOf(newQNameP) !== -1) { showToast(t("toast_neighborhood_exists")); break; }
-      dataAQP[value].push(newQNameP);
-      saveQuartiersProchesData(dataAQP);
-      showToast(t("toast_neighborhood_added"));
-      break;
-    }
-    case "admin-remove-quartier-proche": {
-      var communeRQP = btn.dataset.commune;
-      var dataRQP = getQuartiersProchesData();
-      if (dataRQP[communeRQP]) {
-        dataRQP[communeRQP] = dataRQP[communeRQP].filter(function(q) { return q !== value; });
-        saveQuartiersProchesData(dataRQP);
-        showToast(t("toast_neighborhood_deleted"));
-      }
-      break;
-    }
-    case "admin-add-quartier": {
-      var qInput = document.getElementById('new-quartier-' + value);
-      var newQName = qInput ? qInput.value.trim() : "";
-      if (!newQName) { showToast(t("toast_give_neighborhood_name")); break; }
-      var dataAQ = getQuartiersData();
-      if (!dataAQ[value]) dataAQ[value] = [];
-      if (dataAQ[value].indexOf(newQName) !== -1) { showToast(t("toast_neighborhood_exists")); break; }
-      dataAQ[value].push(newQName);
-      saveQuartiersData(dataAQ);
-      showToast(t("toast_neighborhood_added"));
-      break;
-    }
-    case "admin-remove-quartier": {
-      var communeRQ = btn.dataset.commune;
-      var dataRQ = getQuartiersData();
-      if (dataRQ[communeRQ]) {
-        dataRQ[communeRQ] = dataRQ[communeRQ].filter(function(q) { return q !== value; });
-        saveQuartiersData(dataRQ);
-        showToast(t("toast_neighborhood_deleted"));
-      }
-      break;
-    }
+    
+    
+    
+    
     case "approve-autre-quartier": {
       var qApp = null;
       for (var qai = 0; qai < state.autreQuartierApplications.length; qai++) { if (state.autreQuartierApplications[qai].id === value) { qApp = state.autreQuartierApplications[qai]; break; } }
@@ -26455,95 +23812,17 @@ root.addEventListener("click", function(e) {
       }
       break;
     }
-    case "admin-delete-product": deleteProduct(value); break;
-    case "admin-edit-product": {
-      var prodToEdit = null;
-      for (var pei = 0; pei < state.products.length; pei++) { if (state.products[pei].id === value) { prodToEdit = state.products[pei]; break; } }
-      if (prodToEdit) {
-        state.adminProductEditDraft = { id: prodToEdit.id, name: prodToEdit.name, price: prodToEdit.price, stock: prodToEdit.stock, description: prodToEdit.description || "",
-          images: (prodToEdit.images || []).slice(),
-          imagePositions: (prodToEdit.images || []).map(function(img, ii) { return getImagePosition(prodToEdit.imagePositions, ii); }),
-          originalImages: (prodToEdit.images || []).slice(), uploadedImages: [] };
-        state.showAdminProductEdit = true;
-        render();
-      }
-      break;
-    }
-    case "close-admin-product-edit": {
-      // Photos envoyées pendant cette modification mais jamais enregistrées : on les efface.
-      var apd = state.adminProductEditDraft;
-      if (apd && apd.uploadedImages && apd.uploadedImages.length) deleteStorageFilesWithThumbs(apd.uploadedImages);
-      state.showAdminProductEdit = false; state.adminProductEditDraft = null; render(); break;
-    }
-    case "admin-remove-product-image": {
-      var apd2 = state.adminProductEditDraft, ri2 = Number(value);
-      if (apd2 && apd2.images && ri2 >= 0 && ri2 < apd2.images.length) { apd2.images.splice(ri2, 1); apd2.imagePositions.splice(ri2, 1); render(); }
-      break;
-    }
-    case "admin-main-product-image": {
-      var apd3 = state.adminProductEditDraft, mi3 = Number(value);
-      if (apd3 && apd3.images && mi3 > 0 && mi3 < apd3.images.length) {
-        apd3.images.unshift(apd3.images.splice(mi3, 1)[0]);
-        apd3.imagePositions.unshift(apd3.imagePositions.splice(mi3, 1)[0]);
-        render();
-      }
-      break;
-    }
-    case "open-admin-conversation-view": state.adminViewingConversationId = value; render(); break;
-    case "close-admin-conversation-view": state.adminViewingConversationId = null; render(); break;
-    case "save-admin-product-edit": {
-      var draftToSave = state.adminProductEditDraft;
-      if (!draftToSave || !draftToSave.name || !draftToSave.name.trim()) { showToast(t("toast_name_required")); break; }
-      var prodToUpdate = null;
-      for (var pui = 0; pui < state.products.length; pui++) { if (state.products[pui].id === draftToSave.id) { prodToUpdate = state.products[pui]; break; } }
-      if (prodToUpdate) {
-        prodToUpdate.name = draftToSave.name.trim();
-        prodToUpdate.price = parseFloat(draftToSave.price) || 0;
-        prodToUpdate.stock = parseInt(draftToSave.stock, 10) || 0;
-        prodToUpdate.description = draftToSave.description || "";
-        if (Array.isArray(draftToSave.images)) {
-          var removedImgs = (draftToSave.originalImages || []).filter(function(u) { return draftToSave.images.indexOf(u) === -1; });
-          prodToUpdate.images = draftToSave.images.slice();
-          prodToUpdate.imagePositions = draftToSave.imagePositions.slice();
-          if (removedImgs.length) deleteStorageFilesWithThumbs(removedImgs);
-        }
-        save();
-        saveDoc("products", prodToUpdate);
-        showToast(t("toast_product_updated"));
-      }
-      state.showAdminProductEdit = false;
-      state.adminProductEditDraft = null;
-      render();
-      break;
-    }
-    case "reject-relais-application": rejectRelaisApplication(value); break;
-    case "view-relais-docs-secure": {
-      fetchVerificationDocument("relais_app_" + value).then(function(res) {
-        if (res.success) {
-          var imgs = [];
-          if (res.selfiePhoto) imgs.push(res.selfiePhoto);
-          if (res.verificationDocs) imgs = imgs.concat(res.verificationDocs);
-          if (imgs.length === 0) { showToast("Aucune photo trouvée pour cette candidature."); return; }
-          state.lightboxImages = imgs;
-          state.lightboxIndex = 0;
-          state.lightboxOpen = true;
-          render();
-        }
-        // Si "needs_prompt" : la fenêtre de mot de passe s'est déjà
-        // ouverte toute seule (voir fetchVerificationDocument) — rien
-        // d'autre à faire ici.
-      });
-      break;
-    }
-    case "admin-cancel-boost": {
-      if (!confirm("Retirer ce boost actif ?")) break;
-      state.boosts = state.boosts.filter(function(b) { return b.id !== value; });
-      save();
-      deleteRemoteDoc("boosts", value);
-      showToast(t("toast_boost_removed"));
-      render();
-      break;
-    }
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     case "toggle-account-banned": {
       var banAcc = null;
       for (var tbi = 0; tbi < state.accounts.length; tbi++) { if (state.accounts[tbi].id === value) { banAcc = state.accounts[tbi]; break; } }
@@ -26557,30 +23836,12 @@ root.addEventListener("click", function(e) {
       }
       break;
     }
-    case "clear-relais-date-filter": state.relaisDateFilterFrom = ""; state.relaisDateFilterTo = ""; render(); break;
-    case "clear-admin-global-search": state.adminGlobalSearch = ""; state.adminSearchTypeFilter = "all"; render(); break;
-    case "submit-admin-global-search": render(); break;
-    case "set-admin-search-filter": state.adminSearchTypeFilter = value; render(); break;
-    case "add-national-admin": {
-      var countryList = COUNTRY_CODES.filter(function(c) { return c.country !== "Mali" && c.country !== "Autre"; }).map(function(c) { return c.country; });
-      var chosenCountry = prompt("Pour quel pays ? (" + countryList.join(", ") + ")");
-      if (!chosenCountry) break;
-      var matchedCountry = countryList.find(function(c) { return c.toLowerCase() === chosenCountry.trim().toLowerCase(); });
-      if (!matchedCountry) { showToast(t("toast_country_not_recognized")); break; }
-      if (state.nationalAdmins.some(function(a) { return a.country === matchedCountry; })) { showToast(t("toast_national_admin_exists")); break; }
-      addNationalAdmin(matchedCountry, function(password, na) {
-        if (!password) { showToast("❌ Le compte a été créé, mais le mot de passe n'a pas pu être enregistré — réessayez de le définir depuis sa fiche."); render(); return; }
-        alert("Admin national créé pour " + matchedCountry + " !\n\nIdentifiant : " + na.ownerUsername + "\nMot de passe : " + password + "\n\nNotez-le maintenant : il ne sera plus jamais affiché ensuite.");
-        render();
-      });
-      break;
-    }
-    case "remove-national-admin": {
-      if (!confirm("Supprimer cet admin national et ses employés ?")) break;
-      removeNationalAdmin(value);
-      render();
-      break;
-    }
+    
+    
+    
+    
+    
+    
     case "add-group2-global": {
       var g2PhoneEl = document.getElementById('g2-global-phone');
       var g2PhoneVal = g2PhoneEl ? g2PhoneEl.value.trim() : "";
@@ -26609,56 +23870,9 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "add-sourcing-agent-whitelist": {
-      var saPhoneEl = document.getElementById('sourcing-agent-phone');
-      var saPhoneVal = saPhoneEl ? saPhoneEl.value.trim() : "";
-      if (saPhoneVal.replace(/\D/g, "").length < 8) { showToast(t("toast_enter_valid_number")); break; }
-      var saResolvedPhone = saPhoneVal;
-      var saMatchedAcc = findAccountByPhone(saPhoneVal);
-      if (saMatchedAcc) saResolvedPhone = saMatchedAcc.phone;
-      if (!state.sourcingAgentWhitelist) state.sourcingAgentWhitelist = [];
-      if (state.sourcingAgentWhitelist.some(function(w) { return normalizeWalletPhone(w.phone) === normalizeWalletPhone(saResolvedPhone); })) {
-        showToast(t("toast_number_already_authorized"));
-        break;
-      }
-      var saCountryEl = document.getElementById('sourcing-agent-country');
-      var saEntry = { id: uid(), phone: saResolvedPhone, name: saMatchedAcc ? saMatchedAcc.name : "", country: (saCountryEl && saCountryEl.value) || INTL_DEFAULT_COUNTRY };
-      state.sourcingAgentWhitelist.push(saEntry);
-      ensureIntlCountryActive(saEntry.country);
-      save();
-      saveDoc("sourcingAgentWhitelist", saEntry);
-      showToast(t("toast_number_authorized_sourcing"));
-      render();
-      break;
-    }
-    case "set-sourcing-agent-country": {
-      var scEl = document.getElementById("sa-country-" + value);
-      var scW = (state.sourcingAgentWhitelist || []).find(function(w) { return w.id === value; });
-      if (!scEl || !scW) break;
-      scW.country = scEl.value;
-      ensureIntlCountryActive(scW.country);
-      save(); saveDoc("sourcingAgentWhitelist", scW);
-      showToast("✅ Pays du Pôle : " + scW.country);
-      render();
-      break;
-    }
-    case "remove-sourcing-agent-whitelist": {
-      state.sourcingAgentWhitelist = (state.sourcingAgentWhitelist || []).filter(function(w) { return w.id !== value; });
-      save();
-      deleteRemoteDoc("sourcingAgentWhitelist", value);
-      // Retire aussi le statut permanent du compte correspondant, s'il en
-      // a déjà un — sinon il resterait listé comme agent partout ailleurs
-      // malgré son retrait de la liste blanche.
-      for (var rwAcc = 0; rwAcc < state.accounts.length; rwAcc++) {
-        if (state.accounts[rwAcc].isSourcingAgent && !isPhoneOnSourcingAgentWhitelist(state.accounts[rwAcc].phone)) {
-          state.accounts[rwAcc].isSourcingAgent = false;
-          saveDoc("accounts", state.accounts[rwAcc]);
-        }
-      }
-      showToast(t("toast_access_removed"));
-      render();
-      break;
-    }
+    
+    
+    
     case "add-group2-national": {
       var naForAdd = state.nationalAdmins.find(function(a) { return a.id === value; });
       if (!naForAdd) break;
@@ -26698,16 +23912,7 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "toggle-national-admin-filature": {
-      var naFilature = state.nationalAdmins.find(function(a) { return a.id === value; });
-      if (naFilature) {
-        naFilature.filatureEnabled = !naFilature.filatureEnabled;
-        updateNationalAdmin(naFilature);
-        showToast(naFilature.filatureEnabled ? "✅ Filature activée pour cet admin, dans son pays." : "Filature désactivée pour cet admin.");
-      }
-      render();
-      break;
-    }
+    
     case "add-international-city": {
       var newCityNameEl = document.getElementById("new-intl-city-name");
       var newCityCountryEl = document.getElementById("new-intl-city-country");
@@ -26854,14 +24059,9 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "open-external-parcel-admin-detail": state.adminParcelDetailId = value; render(); break;
-    case "set-admin-parcel-detail": {
-      state.adminParcelDetailId = value;
-      state.adminGlobalSearch = "";
-      render();
-      break;
-    }
-    case "close-admin-parcel-detail": state.adminParcelDetailId = null; render(); break;
+    
+    
+    
     case "submit-partner-gate": {
       var candidateP = state.dashboardPartners.find(function(p) {
         return p.enabled && p.username && p.username === state.partnerGateUser && p.hasPassword;
@@ -26891,26 +24091,7 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "lock-admin": {
-      state.adminUnlocked = false;
-      state.adminIsOwner = false;
-      state.adminCountryScope = null;
-      state.adminGateChosenGroup = null;
-      // Le rôle "à restaurer" a été mémorisé AVANT d'entrer en Admin — s'il
-      // a changé depuis (ex : on vient d'approuver sa propre demande de
-      // Point de Retrait pendant qu'on était dans l'Admin), il ne faut pas
-      // écraser ce changement tout frais avec l'ancienne valeur mémorisée.
-      // On part donc du rôle réellement actif sur le compte maintenant, et
-      // on ne se rabat sur la valeur mémorisée que si rien n'a changé.
-      refreshProfileFromAccounts();
-      var roleToRestore = (state.profile && state.profile.role && state.profile.role !== "admin")
-        ? state.profile.role
-        : (state.adminPreviousRole || "acheteur");
-      state.adminPreviousRole = null;
-      applyRoleSwitch(roleToRestore);
-      showToast(t("toast_admin_access_locked"));
-      break;
-    }
+    
     case "open-scanner": {
       state.showScannerModal = true;
       state.scannerTargetInputId = btn.dataset.target;
@@ -26929,15 +24110,7 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "open-admin-search-scanner": {
-      state.showScannerModal = true;
-      state.scannerTargetInputId = null;
-      state.scannerAutoConfirmAction = null;
-      state.scannerAutoConfirmValue = null;
-      state.scannerSearchMode = "admin";
-      render();
-      break;
-    }
+    
     case "close-scanner": {
       state.showScannerModal = false;
       state.scannerSearchMode = false;
@@ -26977,7 +24150,7 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "set-admin-intl-country": state.adminIntlCountry = value; state.showAirTableEditor = false; render(); break;
+    
     case "toggle-add-intl-country": state.showAddIntlCountry = !state.showAddIntlCountry; render(); break;
     case "add-intl-country": {
       var addCcEl = document.getElementById("add-intl-country-select");
@@ -26999,42 +24172,10 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "leave-agent-view-to-buyer": {
-      // Utilisé par les 3 tableaux de bord opérationnels (Agent Sourcing,
-      // Livreur, Point de vente) — bascule d'abord vers Acheteur, PUIS
-      // ouvre le menu par-dessus le marché, pour que fermer le menu sans
-      // rien choisir ne retombe jamais sur la page qu'on vient de quitter.
-      switchRole("acheteur");
-      state.showRoleMenu = true;
-      render();
-      break;
-    }
-    case "toggle-admin-section": {
-      if (!state.collapsedAdminSections) state.collapsedAdminSections = {};
-      state.collapsedAdminSections[value] = !state.collapsedAdminSections[value];
-      render();
-      break;
-    }
-    case "toggle-seller-category": {
-      if (!state.collapsedSellerCategories) state.collapsedSellerCategories = {};
-      // Replié par défaut (valeur absente = true) — un simple inverse ici
-      // ouvrirait/fermerait normalement à chaque tap.
-      var wasCollapsed = state.collapsedSellerCategories[value] !== false;
-      state.collapsedSellerCategories[value] = wasCollapsed ? false : true;
-      render();
-      break;
-    }
-    case "admin-delete-account": {
-      var accToDelete = null;
-      for (var adi = 0; adi < state.accounts.length; adi++) { if (state.accounts[adi].id === value) { accToDelete = state.accounts[adi]; break; } }
-      if (accToDelete && confirm("Supprimer définitivement le compte \"" + accToDelete.name + "\" (et ses produits, portefeuille, gains) ? Cette action est irréversible.")) {
-        deleteAccountCompletely(value);
-        state.adminAccountDetailId = null;
-        showToast(t("toast_account_deleted"));
-        render();
-      }
-      break;
-    }
+    
+    
+    
+    
     case "toggle-account-verified": {
       var accToVerify = null;
       for (var avi = 0; avi < state.accounts.length; avi++) { if (state.accounts[avi].id === value) { accToVerify = state.accounts[avi]; break; } }
@@ -27048,52 +24189,11 @@ root.addEventListener("click", function(e) {
       }
       break;
     }
-    case "admin-merge-into-account": {
-      var mergePrimary = null;
-      for (var mpi = 0; mpi < state.accounts.length; mpi++) { if (state.accounts[mpi].id === value) { mergePrimary = state.accounts[mpi]; break; } }
-      if (mergePrimary) {
-        var dupCountPreview = state.accounts.filter(function(a2) { return a2.phone === mergePrimary.phone && a2.id !== value; }).length;
-        if (confirm("Fusionner " + dupCountPreview + " compte(s) en double dans \"" + (mergePrimary.shopName || mergePrimary.name) + "\" ? Les autres comptes de ce numéro seront supprimés après transfert de leurs produits, commandes, conversations et avis. Cette action est irréversible.")) {
-          var mergeResult = mergeAccountsByPhone(value);
-          state.adminAccountDetailId = value;
-          showToast("✅ " + mergeResult.merged + " compte(s) fusionné(s) dans \"" + (mergePrimary.shopName || mergePrimary.name) + "\".");
-          render();
-        }
-      }
-      break;
-    }
-    case "close-admin-account-detail": state.adminAccountDetailId = null; state.adminDetailMode = "full"; state.adminLinkedFromConv = null; render(); break;
-    case "toggle-admin-detail-section": {
-      state.adminDetailExpanded[value] = !state.adminDetailExpanded[value];
-      render();
-      break;
-    }
-    case "settle-relais-commission": {
-      var shopId = value;
-      var count = 0;
-      for (var oi = 0; oi < state.orders.length; oi++) {
-        var ord = state.orders[oi];
-        if (ord.deliveryMode === "relais" && ord.relaisShopId === shopId && ord.status === "Livrée" && !ord.commissionSettled) {
-          ord.commissionSettled = true;
-          ord.commissionSettledAt = Date.now();
-          secureOrderSaveDoc(ord);
-          count++;
-        }
-      }
-      save();
-      showToast("✅ Reversement marqué comme effectué pour " + count + " commande(s).");
-      render();
-      break;
-    }
-    case "save-relais-commission": {
-      var rateInput = document.getElementById('relais-commission-input');
-      if (rateInput) {
-        var pct = parseFloat(rateInput.value);
-        if (!isNaN(pct) && pct >= 0) saveRelaisCommissionRate(pct / 100);
-        else showToast(t("toast_invalid_percentage"));
-      }
-      break;
-    }
+    
+    
+    
+    
+    
     case "save-delivery-fees": {
       var cfg = getDeliveryFeesConfig();
       var cities = Object.keys(cfg);
@@ -27194,25 +24294,12 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "toggle-admin-commission-detail": state.adminCommissionDetailOpen = !state.adminCommissionDetailOpen; render(); break;
-    case "toggle-admin-affiliate-accounts": state.adminAffiliateAccountsOpen = !state.adminAffiliateAccountsOpen; render(); break;
+    
+    
     case "set-orders-tab": state.ordersTab = value; render(); break;
-    case "toggle-pending-livreur-order": state.expandedPendingLivreurOrder = (state.expandedPendingLivreurOrder === value ? null : value); render(); break;
-    case "toggle-livreur-pending-history": state.showLivreurPendingHistory = !state.showLivreurPendingHistory; render(); break;
-    case "restore-livreur-pending-order": {
-      var restoreOrder = null;
-      for (var roi = 0; roi < state.orders.length; roi++) {
-        if (state.orders[roi].id === value) { restoreOrder = state.orders[roi]; break; }
-      }
-      if (restoreOrder) {
-        restoreOrder.livreurHistoryRestoredAt = Date.now();
-        save();
-        secureOrderSaveDoc(restoreOrder);
-        showToast(t("toast_order_restored_active"));
-      }
-      render();
-      break;
-    }
+    
+    
+    
     case "trigger-file-input": {
       var fileInput = document.getElementById(value);
       if (fileInput) fileInput.click();
@@ -27245,7 +24332,7 @@ root.addEventListener("click", function(e) {
       break;
     }
     case "set-order-status": setOrderStatus(btn.dataset.order, value); break;
-    case "seller-confirm-ready": sellerConfirmReady(btn.dataset.order); break;
+    
     case "set-booking-status": {
       var bookingId = btn.dataset.order;
       var booking = null;
@@ -27288,43 +24375,17 @@ root.addEventListener("click", function(e) {
       break;
     }
     case "toggle-pole-delivered": state.showPoleDelivered = !state.showPoleDelivered; render(); break;
-    case "open-sourcing-space": state.showRoleMenu = false; if (isCurrentProfileSourcingAgent()) applyRoleSwitch("agent_sourcing"); render(); window.scrollTo(0, 0); break;
-    case "open-transitaire-space": state.showRoleMenu = false; state.view = "transitaire"; render(); window.scrollTo(0, 0); break;
-    case "transit-open-form": state.showTransitForm = true; state.transitDraft = emptyTransitDraft(); render(); break;
-    case "transit-close-form": state.showTransitForm = false; state.transitDraft = null; render(); break;
-    case "transit-set-zone": if (state.transitDraft) state.transitDraft.zoneId = value; render(); break;
-    case "transit-set-payer": if (state.transitDraft) state.transitDraft.deliveryPaidBy = value; render(); break;
-    case "transit-toggle-finished": state.showTransitFinished = !state.showTransitFinished; render(); break;
-    case "transit-submit-parcel": {
-      var trNew = announceTransitaireParcel(state.transitDraft || {});
-      if (trNew) { state.showTransitForm = false; state.transitDraft = null; showToast("✅ Colis " + trNew.trackingNumber + " annoncé à Sounsouni."); render(); }
-      break;
-    }
-    case "transit-cancel-parcel": {
-      var trC = findExternalParcel(value);
-      if (!trC || trC.status !== "Annoncé") break;
-      if (!confirm("Annuler le colis " + trC.trackingNumber + " ?")) break;
-      trC.status = "Annulé"; trC.statusHistory = (trC.statusHistory || []).concat([{ status: "Annulé", at: Date.now(), note: null }]);
-      saveExternalParcel(trC); render();
-      break;
-    }
-    case "transit-parcel-arrived": {
-      var trA = findExternalParcel(value);
-      if (trA && trA.customsBy === "destinataire" && trA.customsXof == null && !confirm("Aucun montant de douane saisi pour ce colis. Continuer quand même (douane = 0) ?")) break;
-      markTransitParcelArrived(trA);
-      showToast("✅ Colis arrivé — visible par les livreurs.");
-      render();
-      break;
-    }
-    case "transit-lot-arrived": {
-      var lotPs = (state.externalParcels || []).filter(function(p) { return p.transitaireId && p.status === "Annoncé" && ((p.transitairePhone || '') + '|' + (p.lotNumber || '')) === value; });
-      var missingCustoms = lotPs.filter(function(p) { return p.customsBy === "destinataire" && p.customsXof == null; }).length;
-      if (!confirm("Marquer " + lotPs.length + " colis comme arrivés à Bamako ?" + (missingCustoms ? "\n" + missingCustoms + " colis sans montant de douane (compté 0)." : ""))) break;
-      lotPs.forEach(markTransitParcelArrived);
-      showToast("✅ " + lotPs.length + " colis arrivés — visibles par les livreurs.");
-      render();
-      break;
-    }
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     case "parcel-call-reached":
     case "parcel-call-unreachable": {
       var pc = findExternalParcel(value);
@@ -27351,88 +24412,15 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "toggle-transitaire-open": state.openTransitaireId = state.openTransitaireId === value ? null : value; render(); break;
-    case "add-transitaire": {
-      var ntPhoneEl = document.getElementById("new-transitaire-phone"), ntCountryEl = document.getElementById("new-transitaire-country");
-      var ntPhone = ntPhoneEl ? ntPhoneEl.value.trim() : "";
-      if (ntPhone.replace(/\D/g, "").length < 8) { showToast(t("toast_enter_valid_number")); break; }
-      var ntAcc = findAccountByPhone(ntPhone);
-      if (ntAcc) ntPhone = ntAcc.phone;
-      var ntList = transitaireList().slice();
-      if (ntList.some(function(x) { return normalizeWalletPhone(x.phone) === normalizeWalletPhone(ntPhone); })) { showToast(t("toast_number_already_authorized")); break; }
-      ntList.push({ id: uid(), phone: ntPhone, name: ntAcc ? ntAcc.name : "", country: (ntCountryEl && ntCountryEl.value) || INTL_DEFAULT_COUNTRY, deliveryPayer: "choix", freightMode: "transitaire", commissionPct: 0, customsBy: "transitaire", active: true, createdAt: Date.now() });
-      saveTransitaireList(ntList);
-      ensureIntlCountryActive(ntList[ntList.length - 1].country);
-      showToast("✅ Transitaire ajouté.");
-      render();
-      break;
-    }
-    case "remove-transitaire": {
-      var rtList = transitaireList().map(function(x) { return x.id === value ? Object.assign({}, x, { active: x.active === false }) : x; });
-      saveTransitaireList(rtList); render();
-      break;
-    }
-    case "save-transitaire-settings": {
-      var gv = function(id) { var el = document.getElementById(id + value); return el ? el.value : null; };
-      var comm = parseFloat(gv("tr-comm-"));
-      if (isNaN(comm) || comm < 0 || comm > 100) { showToast("❌ Commission entre 0 et 100 %."); break; }
-      var stList = transitaireList().map(function(x) {
-        if (x.id !== value) return x;
-        return Object.assign({}, x, { name: (gv("tr-name-") || "").trim(), deliveryPayer: gv("tr-payer-") || "choix", freightMode: gv("tr-freight-") === "app" ? "app" : "transitaire", commissionPct: comm, customsBy: gv("tr-customs-") === "destinataire" ? "destinataire" : "transitaire", country: gv("tr-country-") || x.country });
-      });
-      saveTransitaireList(stList);
-      showToast("✅ Réglages du transitaire enregistrés (valables pour ses prochains colis).");
-      render();
-      break;
-    }
-    case "transitaire-mark-settled": {
-      var stE = transitaireList().find(function(x) { return x.id === value; });
-      if (!stE) break;
-      var stBal = transitaireBalance(stE);
-      if (!confirm("Confirmer le règlement de " + stBal.parcels.length + " colis ?\n" + (stBal.net >= 0 ? "Sounsouni a versé " : "Le transitaire a versé ") + money(Math.abs(stBal.net)) + ".")) break;
-      var stAt = Date.now();
-      stBal.parcels.forEach(function(p) { p.settled = true; p.settledAt = stAt; saveDoc("externalParcels", p); });
-      save();
-      showToast("✅ Compte réglé.");
-      render();
-      break;
-    }
-    case "transit-add-zone": {
-      var azCfg = getTransitaireConfig();
-      azCfg.zones = azCfg.zones.concat([{ id: "z" + uid().slice(-6), name: "Nouvelle zone", kind: "relais", price: 1500, kgIncluded: 5, perKg: 300 }]);
-      saveSettingsDoc(azCfg); render();
-      break;
-    }
-    case "transit-remove-zone": {
-      var rzCfg = getTransitaireConfig();
-      if (rzCfg.zones.length <= 1) break;
-      rzCfg.zones = rzCfg.zones.filter(function(z, i) { return i !== Number(value); });
-      saveSettingsDoc(rzCfg); render();
-      break;
-    }
-    case "save-transitaire-defaults": {
-      var sdCfg = getTransitaireConfig();
-      var numOf = function(id) { var el = document.getElementById(id); var v = el ? parseFloat(el.value) : NaN; return isNaN(v) || v < 0 ? null : v; };
-      var bad = false;
-      sdCfg.zones = sdCfg.zones.map(function(z, i) {
-        var nm = document.getElementById("trz-name-" + i), kd = document.getElementById("trz-kind-" + i);
-        var pr = numOf("trz-price-" + i), kg = numOf("trz-kg-" + i), pk = numOf("trz-perkg-" + i);
-        if (pr == null || kg == null || pk == null) bad = true;
-        return { id: z.id, name: (nm && nm.value.trim()) || z.name, kind: kd && kd.value === "domicile" ? "domicile" : "relais", price: pr || 0, kgIncluded: kg || 0, perKg: pk || 0 };
-      });
-      var cd = numOf("tr-call-days"), cm = numOf("tr-call-max"), cr = numOf("tr-call-retry");
-      if (bad || !(cd >= 1) || !(cm >= 1) || !(cr >= 1)) { showToast("❌ Tous les champs doivent être des nombres valides."); break; }
-      sdCfg.unclaimedCallDays = cd; sdCfg.maxCallAttempts = Math.round(cm); sdCfg.callRetryHours = cr;
-      saveSettingsDoc(sdCfg);
-      showToast("✅ Tarifs et règles enregistrés.");
-      render();
-      break;
-    }
-    case "confirm-transit-home-delivery": {
-      var hdIn = document.getElementById('parcel-retrait-input-' + value);
-      if (hdIn) confirmExternalParcelRetrieval(value, hdIn.value.trim());
-      break;
-    }
+    
+    
+    
+    
+    
+    
+    
+    
+    
     case "open-external-parcels": {
       state.view = "externalParcels";
       state.showExternalParcelForm = false;
@@ -27483,65 +24471,11 @@ root.addEventListener("click", function(e) {
       if (parcelRetraitInput) confirmExternalParcelRetrieval(value, parcelRetraitInput.value);
       break;
     }
-    case "open-admin-parcel-form": {
-      state.adminExternalParcelForm = true;
-      if (!state.adminExternalParcelEditId) state.externalParcelDraft = { trackingNumber: "", platform: "Alibaba", recipientName: "", recipientPhone: "", description: "", relaisShopId: "" };
-      render();
-      break;
-    }
-    case "cancel-admin-parcel-form": {
-      state.adminExternalParcelForm = false;
-      state.adminExternalParcelEditId = null;
-      state.externalParcelDraft = null;
-      render();
-      break;
-    }
-    case "submit-admin-external-parcel": {
-      if (state.adminExternalParcelEditId) {
-        var relaisForEdit = state.accounts.find(function(a) { return a.id === state.externalParcelDraft.relaisShopId; });
-        var changes = {
-          trackingNumber: state.externalParcelDraft.trackingNumber,
-          platform: state.externalParcelDraft.platform,
-          recipientName: state.externalParcelDraft.recipientName,
-          recipientPhone: state.externalParcelDraft.recipientPhone.replace(/\D/g, ""),
-          description: state.externalParcelDraft.description,
-          relaisShopId: relaisForEdit ? relaisForEdit.id : state.externalParcelDraft.relaisShopId,
-          relaisShopName: relaisForEdit ? (relaisForEdit.shopName || relaisForEdit.name) : undefined
-        };
-        if (state.adminIsOwner) {
-          var editParcel = state.externalParcels.find(function(p) { return p.id === state.adminExternalParcelEditId; });
-          if (editParcel) { Object.assign(editParcel, changes); save(); saveDoc("externalParcels", editParcel); showToast(t("toast_parcel_modified")); }
-        } else {
-          requestExternalParcelChange(state.adminExternalParcelEditId, "edit", changes);
-        }
-        state.adminExternalParcelEditId = null;
-        state.adminExternalParcelRequestMode = false;
-      } else {
-        registerExternalParcel(state.externalParcelDraft || {});
-      }
-      state.adminExternalParcelForm = false;
-      state.externalParcelDraft = null;
-      render();
-      break;
-    }
-    case "admin-edit-external-parcel": {
-      var toEdit = state.externalParcels.find(function(p) { return p.id === value; });
-      if (!toEdit) break;
-      state.adminExternalParcelEditId = value;
-      state.adminExternalParcelForm = true;
-      state.externalParcelDraft = { trackingNumber: toEdit.trackingNumber, platform: toEdit.platform, recipientName: toEdit.recipientName, recipientPhone: toEdit.recipientPhone, description: toEdit.description, relaisShopId: toEdit.relaisShopId };
-      render();
-      break;
-    }
-    case "admin-delete-external-parcel": {
-      if (!confirm("Supprimer définitivement ce colis externe ?")) break;
-      state.externalParcels = state.externalParcels.filter(function(p) { return p.id !== value; });
-      save();
-      deleteRemoteDoc("externalParcels", value);
-      showToast(t("toast_parcel_deleted"));
-      render();
-      break;
-    }
+    
+    
+    
+    
+    
     case "request-edit-external-parcel": {
       var toReqEdit = state.externalParcels.find(function(p) { return p.id === value; });
       if (!toReqEdit) break;
@@ -27750,7 +24684,7 @@ root.addEventListener("click", function(e) {
     case "lightbox-next": state.lightboxIndex = (state.lightboxIndex + 1) % state.lightboxImages.length; render(); break;
     case "toggle-seasonal": toggleSeasonalEffects(); break;
     case "toggle-market-fx": toggleMarketFx(); break;
-    case "toggle-claude-access": toggleClaudeAccess(); break;
+    
     case "toggle-market-config": {
       var mCfg = getMarketConfig();
       mCfg[value] = !mCfg[value];
@@ -27950,23 +24884,7 @@ root.addEventListener("click", function(e) {
     }
     case "stop-voice-recording": stopVoiceRecording(true); break;
     case "cancel-voice-recording": stopVoiceRecording(false); break;
-    case "chat-seller": {
-      var pChat = null;
-      for (var pc = 0; pc < state.products.length; pc++) {
-        if (state.products[pc].id === value) { pChat = state.products[pc]; break; }
-      }
-      if (pChat) {
-        var convId = createConversation(pChat.id, pChat.sellerId);
-        state.currentConversationId = convId;
-        state.chatOpen = true;
-        render();
-        setTimeout(function() {
-          var container = document.getElementById('chatMessages');
-          if (container) container.scrollTop = container.scrollHeight;
-        }, 100);
-      }
-      break;
-    }
+    
     case "chat-with-buyer": {
       var orderChat = null;
       for (var oc = 0; oc < state.orders.length; oc++) {
@@ -28112,73 +25030,14 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "open-boost-modal": {
-      state.boostTarget = { type: btn.dataset.targetType, id: value };
-      state.showBoostModal = true;
-      render();
-      break;
-    }
-    case "close-boost-modal": {
-      state.showBoostModal = false;
-      state.boostTarget = null;
-      render();
-      break;
-    }
-    case "confirm-boost": {
-      if (state.boostTarget) {
-        activateBoost(state.boostTarget.type, state.boostTarget.id, parseInt(value, 10));
-      }
-      break;
-    }
-    case "set-boost-mode": {
-      var boostCfg = getBoostConfig();
-      boostCfg.mode = value;
-      saveBoostConfig(boostCfg);
-      break;
-    }
-    case "confirm-boost-payment": {
-      var bp = null;
-      for (var bpi = 0; bpi < state.boosts.length; bpi++) {
-        if (state.boosts[bpi].id === value) { bp = state.boosts[bpi]; break; }
-      }
-      if (bp) {
-        bp.status = "actif";
-        bp.activatedAt = Date.now();
-        bp.expiresAt = Date.now() + bp.days * 86400000;
-        save();
-        saveDoc("boosts", bp);
-        showToast(t("toast_boost_confirmed"));
-        render();
-      }
-      break;
-    }
-    case "reject-boost-payment": {
-      var br = null;
-      for (var bri = 0; bri < state.boosts.length; bri++) {
-        if (state.boosts[bri].id === value) { br = state.boosts[bri]; break; }
-      }
-      if (br) {
-        br.status = "refuse";
-        save();
-        saveDoc("boosts", br);
-        showToast(t("toast_boost_refused"));
-        render();
-      }
-      break;
-    }
-    case "add-boost-tier": {
-      var addCfg = getBoostConfig();
-      addCfg[value].push({ days: 1, price: 500 });
-      saveBoostConfig(addCfg);
-      break;
-    }
-    case "remove-boost-tier": {
-      var groupKey = btn.dataset.targetType;
-      var rmCfg = getBoostConfig();
-      rmCfg[groupKey].splice(parseInt(value, 10), 1);
-      saveBoostConfig(rmCfg);
-      break;
-    }
+    
+    
+    
+    
+    
+    
+    
+    
     case "save-algorithm-config": {
       var discInput = document.getElementById('algo-discovery-ratio');
       var broadInput = document.getElementById('algo-boost-broad-ratio');
@@ -28195,23 +25054,7 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "save-boost-tiers": {
-      var saveCfg = getBoostConfig();
-      ['itemTiers', 'shopTiers'].forEach(function(groupKey) {
-        for (var gi = 0; gi < saveCfg[groupKey].length; gi++) {
-          var daysInput = document.getElementById('boost-days-' + groupKey + '-' + gi);
-          var priceInput = document.getElementById('boost-price-' + groupKey + '-' + gi);
-          var daysVal = daysInput ? parseInt(daysInput.value, 10) : saveCfg[groupKey][gi].days;
-          var priceVal = priceInput ? parseInt(priceInput.value, 10) : saveCfg[groupKey][gi].price;
-          saveCfg[groupKey][gi] = {
-            days: isNaN(daysVal) ? saveCfg[groupKey][gi].days : daysVal,
-            price: isNaN(priceVal) ? saveCfg[groupKey][gi].price : priceVal
-          };
-        }
-      });
-      saveBoostConfig(saveCfg);
-      break;
-    }
+    
     case "dismiss-location-picker-hint": {
       state.locationPickerHintDismissed = true;
       render();
@@ -28316,22 +25159,12 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "refuse-relais-product": refuseRelaisProduct(value); break;
+    
     case "open-refuse-pickup": state.showLivreurRefuseModal = true; state.livreurRefuseOrderId = btn.dataset.order; state.livreurRefuseSellerId = value; state.livreurRefuseShopName = btn.dataset.shop; render(); break;
-    case "close-livreur-refuse": state.showLivreurRefuseModal = false; state.livreurRefuseOrderId = null; state.livreurRefuseSellerId = null; state.livreurRefuseShopName = null; render(); break;
-    case "confirm-livreur-refuse": {
-      var reasonInput = document.getElementById('livreur-refuse-reason');
-      var reasonVal = reasonInput ? reasonInput.value.trim() : "";
-      if (!reasonVal) { showToast(t("toast_explain_refusal_reason")); break; }
-      livreurRefuseVendorItems(btn.dataset.order, value, reasonVal);
-      state.showLivreurRefuseModal = false;
-      state.livreurRefuseOrderId = null;
-      state.livreurRefuseSellerId = null;
-      state.livreurRefuseShopName = null;
-      break;
-    }
+    
+    
     case "confirm-product-return": confirmProductReturn(value); break;
-    case "relais-not-collected": relaisNotCollected(value); break;
+    
     case "open-contract-view": state.showContractView = value; render(); break;
     case "close-contract-view": state.showContractView = null; render(); break;
     case "accept-contract": {
@@ -28344,28 +25177,11 @@ root.addEventListener("click", function(e) {
       render();
       break;
     }
-    case "set-payout-operator": {
-      if (!state.profile) break;
-      state.profile.payoutOperator = value;
-      if (!state.profile.payoutNumber) state.profile.payoutNumber = state.profile.phone || "";
-      persistProfileToAccounts();
-      showToast("✅ " + t("payout_saved"));
-      render();
-      break;
-    }
-    case "save-payout-number": {
-      var pin = document.getElementById("payout-number-input");
-      var num = pin ? String(pin.value || "").replace(/[^0-9+]/g, "") : "";
-      if (num.replace(/\D/g, "").length < 8) { showToast("❌ " + t("payout_number_invalid")); break; }
-      state.profile.payoutNumber = num;
-      persistProfileToAccounts();
-      showToast("✅ " + t("payout_saved"));
-      render();
-      break;
-    }
-    case "admin-load-payouts": loadAdminPayoutList(); break;
-    case "admin-save-payout-fees": saveAdminPayoutFees(); break;
-    case "admin-mark-payout": markAdminPayout(Number(value)); break;
+    
+    
+    
+    
+    
     case "confirm-return-pickup": confirmReturnPickup(value); break;
     case "set-dispute-status": setDisputeStatus(btn.dataset.order, value); break;
     case "open-non-livrable-modal": {
@@ -30015,39 +26831,7 @@ function loadVisitStats(force) {
     renderOrDefer();
   });
 }
-function renderVisitStatsCard() {
-  loadVisitStats(false);
-  var rows = state.visitStats || [];
-  var today = new Date().toISOString().slice(0, 10);
-  function sum(days) {
-    var since = new Date(Date.now() - (days - 1) * 864e5).toISOString().slice(0, 10);
-    var r = { v: 0, g: 0, m: 0, src: {} };
-    rows.forEach(function(d) { if (!d || d.id < since) return; r.v += d.visitors || 0; r.g += d.guests || 0; r.m += d.members || 0; Object.keys(d.sources || {}).forEach(function(k) { r.src[k] = (r.src[k] || 0) + d.sources[k]; }); });
-    var t0 = Date.now() - days * 864e5;
-    r.acc = (state.accounts || []).filter(function(a) { var c = typeof a.createdAt === "number" ? a.createdAt : Date.parse(a.createdAt || ""); return c && c >= t0; }).length;
-    return r;
-  }
-  var d1 = sum(1), d7 = sum(7), d30 = sum(30);
-  var labels = { google: "Google", facebook: "Facebook / Instagram", whatsapp: "WhatsApp", tiktok: "TikTok", lien_article: "Lien d'article partagé", parrainage: "Lien de parrainage", autre_site: "Autre site", direct: "Direct / application" };
-  var html = '<div class="glass-card" style="padding:14px;margin-bottom:14px;">';
-  html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><div style="font-weight:800;font-size:13.5px;"><i class="fa-solid fa-users"></i> Visiteurs du site</div><button class="link-btn" style="font-size:11.5px;" data-action="refresh-visit-stats"><i class="fa-solid fa-rotate"></i></button></div>';
-  html += '<div style="font-size:10.5px;color:var(--text-dim);margin:2px 0 10px;">1 visiteur = 1 téléphone ou ordinateur par jour (anonyme).</div>';
-  html += '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;text-align:center;">';
-  [["Aujourd'hui", d1], ["7 jours", d7], ["30 jours", d30]].forEach(function(c) {
-    html += '<div style="background:var(--bg-body);border-radius:10px;padding:8px 4px;min-width:0;"><div style="font-size:10.5px;color:var(--text-dim);">' + c[0] + '</div><div style="font-weight:800;font-size:17px;">' + c[1].v + '</div><div style="font-size:10px;color:var(--text-dim);line-height:1.3;">' + c[1].g + ' non connectés<br>' + c[1].acc + ' inscriptions</div></div>';
-  });
-  html += '</div>';
-  if (d30.g > 0) html += '<div style="font-size:11.5px;margin-top:8px;">Sur 30 jours : <strong>' + Math.round(100 * d30.acc / Math.max(1, d30.g)) + ' %</strong> des visiteurs non connectés ont créé un compte.</div>';
-  var srcKeys = Object.keys(d30.src).sort(function(a, b) { return d30.src[b] - d30.src[a]; });
-  if (srcKeys.length) {
-    html += '<div style="font-size:11px;font-weight:700;color:var(--text-dim);margin-top:10px;">D\'où viennent-ils ? (30 jours)</div>';
-    srcKeys.forEach(function(k) { var pc = Math.round(100 * d30.src[k] / Math.max(1, d30.v)); html += '<div style="display:flex;justify-content:space-between;gap:8px;font-size:11.5px;padding:2px 0;"><span>' + (labels[k] || k) + '</span><span style="font-weight:700;">' + d30.src[k] + ' (' + pc + ' %)</span></div>'; });
-  } else if (!rows.length) {
-    html += '<div style="font-size:11.5px;color:var(--text-dim);margin-top:8px;">Pas encore de visite comptée — les chiffres apparaissent dès les premières visites après la mise à jour.</div>';
-  }
-  html += '</div>';
-  return html;
-}
+function renderVisitStatsCard() { return window.__lzPro && __lzPro.renderVisitStatsCard ? __lzPro.renderVisitStatsCard.apply(this, arguments) : snsLazyPro(); }
 
 function maybeRunGlobalStaleProductCheck() {
   // Le travail est fait par le serveur (secure-write) : lui seul a le droit
