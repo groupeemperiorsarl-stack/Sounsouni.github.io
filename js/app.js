@@ -16251,23 +16251,29 @@ function getContextualRecommendations(limit, category, sectorKey) {
 function renderRecommendationsCircles(items) {
   var recoCfg = getSectionStyleConfig("reco_section_config", { title: t("market_section_recommended_default"), textColor: "var(--accent)", shapeColor: "#7bcb3a" });
   var recoTitleStyle = 'font-family:' + SECTION_FONT_FAMILIES[recoCfg.fontFamily] + ';font-weight:' + (recoCfg.bold ? '700' : '400') + ';color:' + recoCfg.textColor + ';font-size:' + recoCfg.fontSize + 'px;';
-  var list = items.slice(0, 9);
+  var list = items.slice(0, 4);
   var n = Math.min(list.length, 4);
+  // Chaque case fait défiler PLUSIEURS ARTICLES différents (pas les photos d'un seul) :
+  // la case i montre l'article i, puis d'autres articles recommandés, à tour de rôle.
+  var used = {}; list.forEach(function (p) { used[p.id] = 1; });
+  var extra = getContextualRecommendations(40, state.category, state.sectorFilter).filter(function (p) { return !used[p.id] && p.images && p.images.length; });
+  if (extra.length < n * 3) extra = extra.concat(state.products.filter(function (p) { return !used[p.id] && p.images && p.images.length && !isProductHiddenFromPublic(p) && extra.indexOf(p) === -1; }).slice(0, 40));
   var html = '<div class="brand-fx-' + recoCfg.effect + '" style="margin-bottom:18px;">';
   html += '<div class="rb-head" style="' + recoTitleStyle + '"><span class="rb-star"><i class="fa-solid fa-star"></i></span> ' + esc(sectionTitleFor(recoCfg, "market_section_recommended_default")) + '</div>';
   html += '<div class="reco-circles-grid reco-bento rb-n' + n + '">';
   for (var i = 0; i < list.length; i++) {
     var p = list[i];
-    var kind = i >= 4 ? 'rb-small' : (i === 0 ? 'rb-big' : (i === 3 ? 'rb-wide' : 'rb-small'));
+    var kind = i === 0 ? 'rb-big' : (i === 3 ? 'rb-wide' : 'rb-small');
     if (n === 2 && i === 1) kind = 'rb-big';
+    var queue = [p];
+    for (var q = i; q < extra.length && queue.length < 6; q += Math.max(1, n)) queue.push(extra[q]);
     var img = '<span class="rb-emoji">' + (p.emoji || '🛍️') + '</span>';
     if (p.images && p.images.length) {
-      // Diaporama : la 1re photo tout de suite, les suivantes chargées seulement quand la section est à l'écran.
-      img = '<div class="rb-slides" data-n="' + Math.min(p.images.length, 5) + '">';
-      for (var si = 0; si < Math.min(p.images.length, 5); si++) {
-        var sAttr = snsThumbSrc(p.images[si]);
-        img += '<img class="rb-slide' + (si === 0 ? ' on' : '') + '" ' + (si === 0 ? 'loading="lazy" ' + sAttr : sAttr.replace(/^src=/, 'data-src=')) + ' alt="" style="object-position:' + imagePositionCss(p.imagePositions, si) + ';" />';
-      }
+      img = '<div class="rb-slides" data-n="' + queue.length + '">';
+      queue.forEach(function (qp, si) {
+        var sAttr = snsThumbSrc(qp.images && qp.images[0] ? qp.images[0] : "");
+        img += '<img class="rb-slide' + (si === 0 ? ' on' : '') + '" data-pid="' + esc(qp.id) + '" data-name="' + esc(productDisplayName(qp)) + '" data-price="' + esc(money(qp.price, qp.country, state.profile ? state.profile.country : null)) + '" data-shop="' + esc(qp.shopName || '') + '" ' + (si === 0 ? 'loading="lazy" ' + sAttr : sAttr.replace(/^src=/, 'data-src=')) + ' alt="" style="object-position:' + imagePositionCss(qp.imagePositions, 0) + ';" />';
+      });
       img += '<span class="rb-shine"></span></div>';
     }
     var price = money(p.price, p.country, state.profile ? state.profile.country : null);
@@ -16275,7 +16281,7 @@ function renderRecommendationsCircles(items) {
     if (kind === 'rb-wide') {
       html += '<div class="rb-thumb">' + img + '</div>';
       html += '<div class="rb-info"><div class="rb-name">' + esc(productDisplayName(p)) + '</div>';
-      if (p.shopName) html += '<div class="rb-shop"><i class="fa-solid fa-store"></i> ' + esc(p.shopName) + '</div>';
+      html += '<div class="rb-shop"><i class="fa-solid fa-store"></i> <span class="rb-shop-name">' + esc(p.shopName || '') + '</span></div>';
       html += '<div class="rb-price-inline">' + price + '</div></div>';
       html += '<div class="rb-go"><i class="fa-solid fa-arrow-right"></i></div>';
     } else {
@@ -20824,6 +20830,14 @@ root.addEventListener("touchstart", function(e) {
     var im = imgs[idx]; if (im.dataset.src && !im.getAttribute("src")) { im.src = im.dataset.src; im.removeAttribute("data-src"); }
     imgs.forEach(function (x, k) { x.classList.toggle("on", k === idx); });
     box.dataset.i = idx;
+    // La case montre maintenant cet article : nom, prix, boutique, et le toucher l'ouvre.
+    var item = box.closest(".rb-item");
+    if (item && im.dataset.pid) {
+      item.setAttribute("data-value", im.dataset.pid);
+      var nm = item.querySelector(".rb-name"); if (nm) nm.textContent = im.dataset.name || "";
+      var pr = item.querySelector(".rb-price, .rb-price-inline"); if (pr) pr.textContent = im.dataset.price || "";
+      var sh = item.querySelector(".rb-shop-name"); if (sh) sh.textContent = im.dataset.shop || "";
+    }
     box.classList.remove("flash"); void box.offsetWidth; box.classList.add("flash");
   }
   setInterval(function () {
