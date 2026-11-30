@@ -281,11 +281,12 @@ async function trBundle(name: string, keys: string[], desc: string): Promise<{ n
 // Entrepôt de réception en Chine (agent Sounsouni) : réglage « import_hubs ».
 async function cnHub() { const h = await getDoc("settings", "import_hubs"); return h && h.cn && h.cn.address ? h.cn : null; }
 const CJ_DEF = { cnRatePerKg: 10000, cnMinD: 18, cnMaxD: 25 };
-// Poids facturé : poids réel ; pour les articles volumineux (≥ 250 g réels), le poids volume (L×l×H/6000) s'il est plus grand.
-// Les très petits articles gardent le poids réel : CJ y indique la taille de son carton, pas celle de l'article.
-function cjKg(v: any, d: any) { const real = (Number(v.variantWeight) || Number(d.packingWeight) || 300) / 1000; const vol = (Number(v.variantLength) || 0) * (Number(v.variantWidth) || 0) * (Number(v.variantHeight) || 0) / 1e3 / 6000; return Math.max(real >= 0.25 ? Math.max(real, vol) : real, 0.05); }
+// Poids facturé : poids réel ; pour les articles de 250 g ou plus, le poids volume (L×l×H/6000) s'il est plus grand,
+// mais plafonné à 1,5 × le poids réel : les dimensions CJ sont souvent celles d'un carton large, et les articles souples
+// (sacs, vêtements, peluches) se tassent en groupage.
+function cjKg(v: any, d: any) { const real = (Number(v.variantWeight) || Number(d.packingWeight) || 300) / 1000; const vol = (Number(v.variantLength) || 0) * (Number(v.variantWidth) || 0) * (Number(v.variantHeight) || 0) / 1e3 / 6000; return Math.max(real >= 0.25 ? Math.min(Math.max(real, vol), real * 1.5) : real, 0.05); }
 // Tarif au kg TOUT COMPRIS (usine → agent → Bamako) : la livraison CJ vers l'agent n'est plus ajoutée.
-function cjPrice(usd: number, _domUsd: number, kg: number, c: any, exp = false) { const raw = (usd * c.usdToXof + kg * (exp ? c.cnExpRatePerKg : c.cnRatePerKg)) * (1 + c.margin) + (c.fixedFee || 0); return Math.ceil(raw / 100) * 100; }
+function cjPrice(usd: number, _domUsd: number, kg: number, c: any, exp = false, margin?: number) { const raw = (usd * c.usdToXof + kg * (exp ? c.cnExpRatePerKg : c.cnRatePerKg)) * (1 + (margin ?? c.margin)) + (c.fixedFee || 0); return Math.ceil(raw / 100) * 100; }
 async function cjDomestic(vid: string) {
   const r = await cj("logistic/freightCalculate", { startCountryCode: "CN", endCountryCode: "CN", products: [{ quantity: 1, vid }] });
   const o = ((r && r.data) || []).filter((x: any) => x.logisticPrice != null).sort((a: any, b: any) => a.logisticPrice - b.logisticPrice)[0];
@@ -320,7 +321,11 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
   }
   // Prix dégressif : la livraison CJ → agent est payée une fois par commande, donc partagée entre les pièces.
   const kg0 = cjKg(cheap, d), u0 = Number(cheap.variantSellPrice); const tiers: any[] = [];
-  for (const q of [3, 5, 10]) { const pq = cjPrice(u0, dom.usd / q, kg0, c); if (pq < (tiers.length ? tiers[tiers.length - 1].price : minP) - 50) tiers.push({ minQty: q, price: pq }); }
+  // Prix dégressif : la marge baisse avec la quantité (réglable : tierCuts = points de marge retirés à 3, 5 et 10 pièces).
+  const cuts = c.tierCuts || [0.03, 0.05, 0.08];
+  [3, 5, 10].forEach((q, i) => { const pq = cjPrice(u0, 0, kg0, c, false, Math.max(0.05, c.margin - cuts[i])); if (pq < (tiers.length ? tiers[tiers.length - 1].price : minP)) tiers.push({ minQty: q, price: pq }); });
+  // Fret trop lourd pour l'aérien : article non retenu.
+  if (kg0 * c.cnRatePerKg > (c.cjMaxFreightF || 35000)) return null;
   const nameFr = String(tr.name).replace(/\s+/g, " ").trim();
   const name = nameFr.length > 90 ? nameFr.slice(0, 87).replace(/\s+\S*$/, "") + "…" : nameFr;
   const descFr = tr.desc;
