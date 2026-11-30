@@ -5118,3 +5118,7 @@ body.dark-mode .cat-pill { color: #f3ead2; background: linear-gradient(180deg, #
 @keyframes snsVGlow{0%,100%{opacity:.15;transform:scale(.96)}50%{opacity:.45;transform:scale(1.04)}}
 .sns-sp-v.sns-v-wide{background:radial-gradient(ellipse at 50% 45%,#4a3328 0%,#1d1622 55%,#0e0c14 100%)}
 .sns-sp-v.sns-v-wide .sns-v-box{box-shadow:0 0 120px 40px rgba(0,0,0,.55)}
+
+/* Réponse immédiate au toucher : pas d'attente du double-tap, retour visuel instantané */
+button, a, [data-action], .chip, .btn { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+button:active, .btn:active, .chip:active, [data-action]:active { filter: brightness(.9); }
