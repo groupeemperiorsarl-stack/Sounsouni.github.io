@@ -326,6 +326,8 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
   [3, 5, 10].forEach((q, i) => { const pq = cjPrice(u0, 0, kg0, c, false, Math.max(0.05, c.margin - cuts[i])); if (pq < (tiers.length ? tiers[tiers.length - 1].price : minP)) tiers.push({ minQty: q, price: pq }); });
   // Fret trop lourd pour l'aérien : article non retenu.
   if (kg0 * c.cnRatePerKg > (c.cjMaxFreightF || 35000)) return null;
+  // Règles du catalogue : pas d'article trop cher pour le marché, ni d'article dont le transport coûte plus de 4 fois l'article.
+  { const cost = u0 * c.usdToXof, fr = kg0 * c.cnRatePerKg; if (minP > (c.cjMaxPriceF || 60000) || (minP > 15000 && fr > 4 * cost)) return null; }
   const nameFr = String(tr.name).replace(/\s+/g, " ").trim();
   const name = nameFr.length > 90 ? nameFr.slice(0, 87).replace(/\s+\S*$/, "") + "…" : nameFr;
   const descFr = tr.desc;
@@ -436,7 +438,7 @@ async function refreshProducts(limit: number, prefix?: string) {
   const { data } = await db().from("app_data").select("id,data,updated_at").eq("collection", "products").or(prefix ? "id.like." + prefix + "*" : "id.like.ae_*,id.like.cj_*").or("data->>moderationReason.is.null,data->>moderationReason.neq.Traduction à refaire").order("updated_at", { ascending: true }).limit(limit);
   let upd = 0, removed = 0;
   for (const r of data || []) {
-    const src = r.data && r.data.source; const prov = PROVIDERS[src]; if (!prov || !prov.refresh) continue; if (r.data.moderationReason === "Traduction à refaire") continue;
+    const src = r.data && r.data.source; const prov = PROVIDERS[src]; if (!prov || !prov.refresh) continue; if (r.data.moderationStatus === "hidden" && r.data.moderationReason !== "Plus disponible chez le fournisseur") continue;
     try {
       const out = await prov.refresh(r.data, c);
       if (out && out.gone) { await putDoc("products", r.id, { ...r.data, stock: 0, moderationStatus: "hidden", moderationReason: "Plus disponible chez le fournisseur", updatedAt: Date.now() }); removed++; }
