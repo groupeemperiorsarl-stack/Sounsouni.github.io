@@ -415,7 +415,7 @@ async function syncTracking() {
 // 3) Mise à jour des articles importés (par lots, les plus anciens d'abord).
 async function refreshProducts(limit: number, prefix?: string) {
   const c = await pricingCfg();
-  const { data } = await db().from("app_data").select("id,data,updated_at").eq("collection", "products").or(prefix ? "id.like." + prefix + "*" : "id.like.ae_*,id.like.cj_*").order("updated_at", { ascending: true }).limit(limit);
+  const { data } = await db().from("app_data").select("id,data,updated_at").eq("collection", "products").or(prefix ? "id.like." + prefix + "*" : "id.like.ae_*,id.like.cj_*").or("data->>moderationReason.is.null,data->>moderationReason.neq.Traduction à refaire").order("updated_at", { ascending: true }).limit(limit);
   let upd = 0, removed = 0;
   for (const r of data || []) {
     const src = r.data && r.data.source; const prov = PROVIDERS[src]; if (!prov || !prov.refresh) continue; if (r.data.moderationReason === "Traduction à refaire") continue;
