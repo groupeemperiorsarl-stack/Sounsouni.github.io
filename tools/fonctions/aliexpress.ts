@@ -243,15 +243,29 @@ const PROVIDERS: Record<string, any> = {
 
 
 // Traduction gratuite (anglais → français) pour les fiches CJ.
-async function trFr(txt: string) {
-  const t = String(txt || "").slice(0, 1800); if (!t.trim()) return t;
-  try { const r = await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=fr&dt=t&q=" + encodeURIComponent(t)); if (r.ok) { const j = await r.json(); const o = (j[0] || []).map((x: any) => x[0]).join(""); if (o) return o; } else console.log("tr google", r.status); } catch (e) { console.log("tr google err", String(e)); }
-  // Secours : MyMemory (gratuit), par morceaux de 450 caractères.
-  try {
-    const parts = t.match(/[\s\S]{1,450}(\n|$)|[\s\S]{1,450}/g) || [t]; const out: string[] = [];
-    for (const p of parts) { const j = await (await fetch("https://api.mymemory.translated.net/get?langpair=en|fr&de=direction@sounsouni.pro&q=" + encodeURIComponent(p))).json(); out.push((j && j.responseData && j.responseData.translatedText) || p); }
-    return out.join("");
-  } catch { return t; }
+async function trGoogle(t: string) {
+  const r = await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=fr&dt=t&q=" + encodeURIComponent(t.slice(0, 1800)));
+  if (!r.ok) throw new Error("google " + r.status); const j = await r.json(); const o = (j[0] || []).map((x: any) => x[0]).join(""); if (!o) throw new Error("google vide"); return o;
+}
+async function trFr(txt: string) { const t = String(txt || ""); if (!t.trim()) return t; return await trGoogle(t); }
+// Traduit nom + variantes + description en un seul appel. Gemini (clé gratuite GEMINI_API_KEY) en priorité, Google en secours.
+// En cas d'échec : erreur (jamais de texte de remplacement bizarre dans une fiche).
+async function trBundle(name: string, keys: string[], desc: string): Promise<{ name: string; keys: string[]; desc: string }> {
+  const gk = Deno.env.get("GEMINI_API_KEY");
+  if (gk) {
+    for (const model of ["gemini-2.5-flash-lite", "gemini-2.0-flash"]) {
+      try {
+        const prompt = "Traduis en français simple pour une boutique en ligne au Mali. Réponds UNIQUEMENT en JSON {\"name\":string,\"keys\":string[],\"desc\":string}. keys : même nombre et même ordre que l'entrée (couleurs/tailles, garder les tailles comme XL, 42…). name : court et vendeur (max 80 caractères), sans marque. desc : garder les lignes et les mesures.\n" + JSON.stringify({ name, keys, desc: desc.slice(0, 1500) });
+        const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + gk, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.2 } }) });
+        if (!r.ok) { console.log("gemini", model, r.status); continue; }
+        const j = await r.json(); const o = JSON.parse(j.candidates[0].content.parts[0].text);
+        if (o && o.name && Array.isArray(o.keys) && o.keys.length === keys.length) return { name: String(o.name), keys: o.keys.map(String), desc: String(o.desc || "") };
+      } catch (e) { console.log("gemini err", String(e)); }
+    }
+  }
+  const nm = await trGoogle(name); const ks = keys.length ? (await trGoogle(keys.join("\n"))).split("\n") : [];
+  const ds = desc ? await trGoogle(desc) : "";
+  return { name: nm, keys: keys.map((k, i) => (ks[i] || k).trim()), desc: ds };
 }
 // Entrepôt de réception en Chine (agent Sounsouni) : réglage « import_hubs ».
 async function cnHub() { const h = await getDoc("settings", "import_hubs"); return h && h.cn && h.cn.address ? h.cn : null; }
@@ -265,7 +279,7 @@ async function cjDomestic(vid: string) {
   const o = ((r && r.data) || []).filter((x: any) => x.logisticPrice != null).sort((a: any, b: any) => a.logisticPrice - b.logisticPrice)[0];
   return o ? { usd: Number(o.logisticPrice), name: String(o.logisticName), maxD: Number(String(o.logisticAging || "3").split("-").pop()) || 3 } : null;
 }
-async function cjBuild(pid: string, cat: string, c: any) {
+async function cjBuild(pid: string, cat: string, c: any, old?: any) {
   const r = await cj("product/query", undefined, { pid }); const d = r && r.data; if (!d || !Array.isArray(d.variants) || !d.variants.length) return null;
   const vs = d.variants.filter((v: any) => Number(v.variantSellPrice) > 0); if (!vs.length) return null;
   const cheap = vs.slice().sort((a: any, b: any) => a.variantSellPrice - b.variantSellPrice)[0];
@@ -275,7 +289,14 @@ async function cjBuild(pid: string, cat: string, c: any) {
   const keys = String(d.productKeyEn || "").split("-"); const colors: string[] = [], sizes: string[] = [], colorPrices: Record<string, number> = {}, skus: any[] = [];
   const trMap: Record<string, string> = {};
   const uniq = [...new Set(vs.flatMap((v: any) => String(v.variantKey || "").split("-")).filter(Boolean))].slice(0, 60) as string[];
-  if (uniq.length) { const t = await trFr(uniq.join("\n")); const tl = t.split("\n"); uniq.forEach((u, i) => trMap[u] = (tl[i] || u).trim()); }
+  const plain = String(d.description || "").replace(/<img[^>]*>/gi, "").replace(/<\/(li|p|div|br)>|<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\n\s*\n+/g, "\n").trim().slice(0, 1200);
+  let tr: { name: string; keys: string[]; desc: string };
+  if (old) { // mise à jour : on garde les textes déjà traduits (aucun appel de traduction)
+    const byVid: Record<string, any> = {}; (old.skus || []).forEach((k: any) => byVid[k.vid] = k);
+    vs.forEach((v: any) => { const parts = String(v.variantKey || "").split("-"); const o = byVid[v.vid]; if (o) { if (parts[0]) trMap[parts[0]] = o.c || parts[0]; if (parts[1]) trMap[parts[1]] = o.s || parts[1]; } });
+    tr = { name: old.name, keys: uniq.map((u) => trMap[u] || u), desc: "" };
+  } else tr = await trBundle(String(d.productNameEn || ""), uniq, plain);
+  uniq.forEach((u, i) => trMap[u] = (tr.keys[i] || u).trim());
   let minP = Infinity, minE = Infinity;
   for (const v of vs) {
     const parts = String(v.variantKey || "").split("-"); const c1 = trMap[parts[0]] || parts[0] || "", s1 = parts[1] ? (trMap[parts[1]] || parts[1]) : "";
@@ -287,10 +308,9 @@ async function cjBuild(pid: string, cat: string, c: any) {
   // Prix dégressif : la livraison CJ → agent est payée une fois par commande, donc partagée entre les pièces.
   const kg0 = cjKg(cheap, d), u0 = Number(cheap.variantSellPrice); const tiers: any[] = [];
   for (const q of [3, 5, 10]) { const pq = cjPrice(u0, dom.usd / q, kg0, c); if (pq < (tiers.length ? tiers[tiers.length - 1].price : minP) - 50) tiers.push({ minQty: q, price: pq }); }
-  const nameFr = (await trFr(String(d.productNameEn || ""))).replace(/\s+/g, " ").trim();
+  const nameFr = String(tr.name).replace(/\s+/g, " ").trim();
   const name = nameFr.length > 90 ? nameFr.slice(0, 87).replace(/\s+\S*$/, "") + "…" : nameFr;
-  const plain = String(d.description || "").replace(/<img[^>]*>/gi, "").replace(/<\/(li|p|div|br)>|<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\n\s*\n+/g, "\n").trim().slice(0, 1200);
-  const descFr = plain ? await trFr(plain) : "";
+  const descFr = tr.desc;
   const delayTxt = minD + " à " + maxD + " jours";
   if (BAN.test(String(d.productNameEn) + " " + nameFr)) return null;
   const imgs = (Array.isArray(d.productImageSet) ? d.productImageSet : [d.bigImage]).filter(Boolean).slice(0, 8);
@@ -298,7 +318,7 @@ async function cjBuild(pid: string, cat: string, c: any) {
   return {
     id: "cj_" + pid, name, price: minP, stock: 999, images: imgs, colors: colors.length > 1 ? colors.slice(0, 30) : [], sizes: sizes.length > 1 ? sizes.slice(0, 30) : [],
     colorPrices: colors.length > 1 ? colorPrices : undefined, category: cat, country: "Mali",
-    description: name + "\n\n" + (descFr ? "📋 CARACTÉRISTIQUES\n" + descFr + "\n\n" : "") + (colors.length > 1 ? "🎨 Choix : " + colors.slice(0, 15).join(", ") + "\n" : "") + (sizes.length > 1 ? "📏 Taille : " + sizes.slice(0, 15).join(", ") + "\n\n" : "\n") + "✈️ IMPORTÉ DE CHINE PAR SOUNSOUNI\nPrix tout compris jusqu'à Bamako (achat et transport). Délai : " + delayTxt + ". Livraison à domicile ou en Point de Retrait.\n\n📍 Sounsouni — Bamako, Mali",
+    description: old ? old.description : name + "\n\n" + (descFr ? "📋 CARACTÉRISTIQUES\n" + descFr + "\n\n" : "") + (colors.length > 1 ? "🎨 Choix : " + colors.slice(0, 15).join(", ") + "\n" : "") + (sizes.length > 1 ? "📏 Taille : " + sizes.slice(0, 15).join(", ") + "\n\n" : "\n") + "✈️ IMPORTÉ DE CHINE PAR SOUNSOUNI\nPrix tout compris jusqu'à Bamako (achat et transport). Délai : " + delayTxt + ". Livraison à domicile ou en Point de Retrait.\n\n📍 Sounsouni — Bamako, Mali",
     sellerId: "sounsouni-officiel", shopName: "Sounsouni Officiel", sellerName: "Sounsouni Officiel", sellerType: "entreprise", sellerSector: "boutique", sellerPhone: "+22393010123",
     moderationStatus: "approved", moderationReason: null, reportedBy: [], reportReasons: [], reportCount: 0, isQuantifiable: true,
     tieredPricing: tiers.length ? tiers : undefined,
@@ -320,7 +340,7 @@ async function cjImport(plan: any[], c: any) {
         if (BAN.test(it.nameEn || "")) continue;
         if (await getDoc("products", "cj_" + it.id)) continue;
         try { const p = await cjBuild(it.id, pl.cat, c); if (!p) continue; await saveProduct(p); out.push({ id: p.id, name: p.name, price: p.price, cat: pl.cat }); got++; }
-        catch (e) { errors.push(String(e)); }
+        catch (e) { errors.push(String(e)); if (/google|gemini/i.test(String(e))) return { imported: out.length, items: out, errors, blocked: true }; }
         await sleep(400);
       }
     }
@@ -346,7 +366,7 @@ PROVIDERS.cj = {
     const r = await cj("shopping/order/getOrderDetail", undefined, { orderId: so.id }); const d = r && r.data; if (!d) return null;
     return { status: String(d.orderStatus || ""), logistics: String(d.orderStatus || ""), trackingNo: String(d.trackNumber || ""), carrier: String(d.logisticName || ""), lastEvent: /DELIVERED/i.test(d.orderStatus) ? "Reçu par notre agent en Chine — en groupage vers Bamako" : "" };
   },
-  async refresh(prod: any, c: any) { const np = await cjBuild(prod.cj.pid, prod.category, c); return np ? { product: { ...np, createdAt: prod.createdAt || np.createdAt } } : { gone: true }; },
+  async refresh(prod: any, c: any) { const full = await prodWithMeta(prod.id); const np = await cjBuild(prod.cj.pid, prod.category, c, { name: prod.name, description: prod.description, skus: (full && full.cj && full.cj.skus) || [] }); return np ? { product: { ...np, createdAt: prod.createdAt || np.createdAt } } : { gone: true }; },
 };
 // 1) Commandes payées contenant des articles importés → passées chez le fournisseur.
 async function placePending() {
@@ -398,7 +418,7 @@ async function refreshProducts(limit: number, prefix?: string) {
   const { data } = await db().from("app_data").select("id,data,updated_at").eq("collection", "products").or(prefix ? "id.like." + prefix + "*" : "id.like.ae_*,id.like.cj_*").order("updated_at", { ascending: true }).limit(limit);
   let upd = 0, removed = 0;
   for (const r of data || []) {
-    const src = r.data && r.data.source; const prov = PROVIDERS[src]; if (!prov || !prov.refresh) continue;
+    const src = r.data && r.data.source; const prov = PROVIDERS[src]; if (!prov || !prov.refresh) continue; if (r.data.moderationReason === "Traduction à refaire") continue;
     try {
       const out = await prov.refresh(r.data, c);
       if (out && out.gone) { await putDoc("products", r.id, { ...r.data, stock: 0, moderationStatus: "hidden", moderationReason: "Plus disponible chez le fournisseur", updatedAt: Date.now() }); removed++; }
@@ -465,14 +485,15 @@ Deno.serve(async (req) => {
       if (!it) return json({ success: true, idle: true });
       const r = it.source === "cj" ? await cjImport([{ kw: it.kw, cat: it.cat, n: Math.min(12, it.n - it.got) }], await pricingCfg()) : await importBatch([{ kw: it.kw, cat: it.cat, n: Math.min(8, it.n - it.got) }]);
       const k = (r as any).imported || 0; const q2 = (await getDoc("settings", "import_queue")) || q; const it2 = q2.items.find((x: any) => !x.done && x.kw === it.kw && x.cat === it.cat) || it;
-      it2.got += k; if (k === 0 || it2.got >= it2.n) it2.done = true; await putDoc("settings", "import_queue", q2);
+      it2.got += k; if ((k === 0 && !(r as any).blocked) || it2.got >= it2.n) it2.done = true; await putDoc("settings", "import_queue", q2);
       return json({ success: true, kw: it.kw, imported: k, got: it2.got });
     }
     if (b.op === "refresh_now") return json({ success: true, ...(await refreshProducts(Math.min(Number(b.limit) || 20, 30), b.prefix)) });
     if (b.op === "hub_get") return json({ success: true, hub: (await getDoc("settings", "import_hubs")) || {} });
     if (b.op === "hub_set" && b.cn) { const h = (await getDoc("settings", "import_hubs")) || { id: "import_hubs" }; h.cn = { name: String(b.cn.name || ""), phone: String(b.cn.phone || ""), province: String(b.cn.province || ""), city: String(b.cn.city || ""), address: String(b.cn.address || ""), zip: String(b.cn.zip || "") }; await putDoc("settings", "import_hubs", h); return json({ success: true, hub: h }); }
     if (b.op === "import" && Array.isArray(b.plan)) return json({ success: true, ...(await importBatch(b.plan.slice(0, 20))) });
-    if (b.op === "tr_test" && opsOk) return json({ out: await trFr(String(b.q || "Phone Stand Holder\nRose Gold")) });
+    if (b.op === "tr_test" && opsOk) { try { return json({ out: await trBundle("Wireless earbuds with charging case", ["Black", "Rose Gold"], "Material: ABS") }); } catch (e) { return json({ error: String(e) }); } }
+    if (b.op === "retranslate" && opsOk) { const { data } = await db().from("app_data").select("id,data").eq("collection", "products").like("id", "cj\\_%").eq("data->>moderationReason", "Traduction à refaire").limit(Math.min(Number(b.limit) || 10, 25)); let ok = 0; const c = await pricingCfg(); for (const r of data || []) { try { const np = await cjBuild(r.data.cj.pid, r.data.category, c); if (np) { await saveProduct({ ...np, createdAt: r.data.createdAt || np.createdAt }); ok++; } } catch (e) { return json({ success: false, ok, error: String(e) }); } await sleep(400); } return json({ success: true, ok, left: (data || []).length - ok }); }
     if (b.op === "cj_raw" && opsOk) return json(await cj(b.path, b.body, b.query));
     if (b.op === "raw" && opsOk) { const at = await accessToken(); return json(await call(null, { ...b.params, access_token: at || "" })); }
     if (!KEY() || !SECRET()) return json({ success: false, error: "missing_keys" });
