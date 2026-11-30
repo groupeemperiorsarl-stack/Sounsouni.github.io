@@ -290,6 +290,25 @@ async function refreshProducts(limit: number) {
   }
   return { updated: upd, hidden: removed };
 }
+
+// ---------------- CJdropshipping (fournisseur n°2) ----------------
+const CJ = "https://developers.cjdropshipping.com/api2.0/v1/";
+async function cjToken(force = false) {
+  const { data } = await db().from("api_secrets").select("api_key").eq("partner_id", "cj_token").maybeSingle();
+  let t: any = null; try { t = data ? JSON.parse(data.api_key) : null; } catch { t = null; }
+  if (!force && t && t.accessToken && Date.now() < t.exp) return t.accessToken;
+  const r = await (await fetch(CJ + "authentication/getAccessToken", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey: Deno.env.get("CJ_API_KEY") || "" }) })).json();
+  if (!r || !r.data || !r.data.accessToken) throw new Error("CJ : " + ((r && r.message) || "clé refusée"));
+  const n = { accessToken: r.data.accessToken, exp: Date.now() + 12 * 86400000 };
+  await db().from("api_secrets").upsert({ partner_id: "cj_token", api_key: JSON.stringify(n), updated_at: new Date().toISOString() });
+  return n.accessToken;
+}
+async function cj(path: string, body?: any, query?: Record<string, any>) {
+  const tok = await cjToken();
+  const url = CJ + path + (query ? "?" + new URLSearchParams(Object.entries(query).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)])).toString() : "");
+  const r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json", "CJ-Access-Token": tok }, body: JSON.stringify(body) } : { headers: { "CJ-Access-Token": tok } });
+  return await r.json();
+}
 function productId(v: string) { const m = String(v || "").match(/(\d{8,})/); return m ? m[1] : ""; }
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -321,6 +340,7 @@ Deno.serve(async (req) => {
     if (b.op === "pricing_get") return json({ success: true, pricing: await pricingCfg() });
     if (b.op === "pricing_set" && b.pricing) { const cur = await pricingCfg(); const n: any = {}; for (const k of ["usdToXof", "margin", "shipPct", "fixedFee", "maxShipF", "maxDays", "extraDays"]) if (b.pricing[k] != null && isFinite(Number(b.pricing[k]))) n[k] = Number(b.pricing[k]); await putDoc("settings", "aliexpress_pricing", { ...cur, ...n, id: "aliexpress_pricing" }); return json({ success: true, pricing: await pricingCfg() }); }
     if (b.op === "import" && Array.isArray(b.plan)) return json({ success: true, ...(await importBatch(b.plan.slice(0, 20))) });
+    if (b.op === "cj_raw" && opsOk) return json(await cj(b.path, b.body, b.query));
     if (b.op === "raw" && opsOk) { const at = await accessToken(); return json(await call(null, { ...b.params, access_token: at || "" })); }
     if (!KEY() || !SECRET()) return json({ success: false, error: "missing_keys" });
     if (b.op === "auth_url") return json({ success: true, url: GW + "/oauth/authorize?response_type=code&force_auth=true&redirect_uri=" + encodeURIComponent(CALLBACK) + "&client_id=" + KEY() });
