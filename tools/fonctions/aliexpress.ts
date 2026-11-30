@@ -49,7 +49,8 @@ async function accessToken() {
   if (t.refresh_token && Date.now() < t.refresh_expires_at) { const r = await call("/auth/token/refresh", { refresh_token: t.refresh_token }); if (await saveTokenFrom(r)) return r.access_token; }
   return null;
 }
-const page = (title: string, msg: string, ok: boolean) => new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><body style="font-family:system-ui,sans-serif;background:#f4f7f2;margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:20px"><div style="background:#fff;border-radius:20px;padding:28px;max-width:420px;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.08)"><div style="font-size:48px">${ok ? "✅" : "⚠️"}</div><h1 style="font-size:20px;color:#1b5e20">${title}</h1><p style="color:#444;line-height:1.5">${msg}</p><a href="https://sounsouni.pro/" style="display:inline-block;margin-top:10px;background:#1b5e20;color:#fff;text-decoration:none;padding:12px 20px;border-radius:12px;font-weight:700">Retour à Sounsouni</a></div></body>`, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+// Supabase n'affiche pas les pages HTML : on renvoie vers une page du site Sounsouni.
+const page = (_t: string, msg: string, ok: boolean) => new Response(null, { status: 302, headers: { Location: "https://sounsouni.pro/aliexpress.html?ok=" + (ok ? "1" : "0") + "&msg=" + encodeURIComponent(msg) } });
 function productId(v: string) { const m = String(v || "").match(/(\d{8,})/); return m ? m[1] : ""; }
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -61,7 +62,9 @@ Deno.serve(async (req) => {
       const code = u.searchParams.get("code");
       if (!code) return page("Sounsouni × AliExpress", "Adresse de retour de l'autorisation AliExpress.", true);
       const r = await call("/auth/token/create", { code });
+      console.log("token/create", JSON.stringify({ code: r && r.code, msg: r && (r.message || r.error_msg), keys: r ? Object.keys(r) : [], rid: r && r.request_id }));
       if (await saveTokenFrom(r)) return page("Compte AliExpress relié", "Sounsouni peut maintenant importer les produits et passer les commandes AliExpress. Vous pouvez fermer cette page.", true);
+      if (await getTok()) return page("Compte AliExpress relié", "Le compte AliExpress est déjà relié à Sounsouni.", true);
       return page("Échec de la liaison", "AliExpress a répondu : " + String((r && (r.message || r.error_msg || r.code)) || "erreur inconnue") + ". Réessayez depuis l'Admin.", false);
     }
     const s = await verifySession(req);
