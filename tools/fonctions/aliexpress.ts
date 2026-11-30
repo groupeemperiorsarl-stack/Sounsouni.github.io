@@ -292,7 +292,8 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
   const uniq = [...new Set(vs.flatMap((v: any) => String(v.variantKey || "").split("-")).filter(Boolean))].slice(0, 60) as string[];
   const plain = String(d.description || "").replace(/<img[^>]*>/gi, "").replace(/<\/(li|p|div|br)>|<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\n\s*\n+/g, "\n").trim().slice(0, 1200);
   let tr: { name: string; keys: string[]; desc: string };
-  if (old) { // mise à jour : on garde les textes déjà traduits (aucun appel de traduction)
+  if (old && old.keyMap) { tr = { name: old.name, keys: uniq.map((u) => old.keyMap[u] || u), desc: old.descFr || "" }; }
+  else if (old) { // mise à jour : on garde les textes déjà traduits (aucun appel de traduction)
     const byVid: Record<string, any> = {}; (old.skus || []).forEach((k: any) => byVid[k.vid] = k);
     vs.forEach((v: any) => { const parts = String(v.variantKey || "").split("-"); const o = byVid[v.vid]; if (o) { if (parts[0]) trMap[parts[0]] = o.c || parts[0]; if (parts[1]) trMap[parts[1]] = o.s || parts[1]; } });
     tr = { name: old.name, keys: uniq.map((u) => trMap[u] || u), desc: "" };
@@ -319,7 +320,7 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
   return {
     id: "cj_" + pid, name, price: minP, stock: 999, images: imgs, colors: colors.length > 1 ? colors.slice(0, 30) : [], sizes: sizes.length > 1 ? sizes.slice(0, 30) : [],
     colorPrices: colors.length > 1 ? colorPrices : undefined, category: cat, country: "Mali",
-    description: old ? old.description : name + "\n\n" + (descFr ? "📋 CARACTÉRISTIQUES\n" + descFr + "\n\n" : "") + (colors.length > 1 ? "🎨 Choix : " + colors.slice(0, 15).join(", ") + "\n" : "") + (sizes.length > 1 ? "📏 Taille : " + sizes.slice(0, 15).join(", ") + "\n\n" : "\n") + "✈️ IMPORTÉ DE CHINE PAR SOUNSOUNI\nPrix tout compris jusqu'à Bamako (achat et transport). Délai : " + delayTxt + ". Livraison à domicile ou en Point de Retrait.\n\n📍 Sounsouni — Bamako, Mali",
+    description: old && !old.keyMap ? old.description : name + "\n\n" + (descFr ? "📋 CARACTÉRISTIQUES\n" + descFr + "\n\n" : "") + (colors.length > 1 ? "🎨 Choix : " + colors.slice(0, 15).join(", ") + "\n" : "") + (sizes.length > 1 ? "📏 Taille : " + sizes.slice(0, 15).join(", ") + "\n\n" : "\n") + "✈️ IMPORTÉ DE CHINE PAR SOUNSOUNI\nPrix tout compris jusqu'à Bamako (achat et transport). Délai : " + delayTxt + ". Livraison à domicile ou en Point de Retrait.\n\n📍 Sounsouni — Bamako, Mali",
     sellerId: "sounsouni-officiel", shopName: "Sounsouni Officiel", sellerName: "Sounsouni Officiel", sellerType: "entreprise", sellerSector: "boutique", sellerPhone: "+22393010123",
     moderationStatus: "approved", moderationReason: null, reportedBy: [], reportReasons: [], reportCount: 0, isQuantifiable: true,
     tieredPricing: tiers.length ? tiers : undefined,
@@ -490,6 +491,7 @@ Deno.serve(async (req) => {
       return json({ success: true, kw: it.kw, imported: k, got: it2.got });
     }
     if (b.op === "refresh_now") return json({ success: true, ...(await refreshProducts(Math.min(Number(b.limit) || 20, 30), b.prefix)) });
+    if (b.op === "set_texts" && opsOk && Array.isArray(b.items)) { let ok = 0; const errs: any[] = []; const c = await pricingCfg(); for (const it of b.items) { try { const cur = await getDoc("products", it.id); if (!cur) continue; const np = await cjBuild(it.id.slice(3), cur.category, c, { name: it.name, keyMap: it.keyMap || {}, descFr: it.descFr || "" }); if (np) { await saveProduct({ ...np, createdAt: cur.createdAt || np.createdAt }); ok++; } else errs.push(it.id + " indisponible"); } catch (e) { errs.push(it.id + " " + String(e)); } await sleep(400); } return json({ success: true, ok, errs }); }
     if (b.op === "hub_get") return json({ success: true, hub: (await getDoc("settings", "import_hubs")) || {} });
     if (b.op === "hub_set" && b.cn) { const h = (await getDoc("settings", "import_hubs")) || { id: "import_hubs" }; h.cn = { name: String(b.cn.name || ""), phone: String(b.cn.phone || ""), province: String(b.cn.province || ""), city: String(b.cn.city || ""), address: String(b.cn.address || ""), zip: String(b.cn.zip || "") }; await putDoc("settings", "import_hubs", h); return json({ success: true, hub: h }); }
     if (b.op === "import" && Array.isArray(b.plan)) return json({ success: true, ...(await importBatch(b.plan.slice(0, 20))) });
