@@ -5125,3 +5125,6 @@ button:active, .btn:active, .chip:active, [data-action]:active { filter: brightn
 
 /* Bandeau doré « pays d'origine » (articles importés : Chine, Inde…) */
 .origin-ribbon.gold { background: linear-gradient(135deg, #b8860b, #f5d061 45%, #c9971c); color: #3b2a00; font-weight: 800; text-shadow: 0 1px 0 rgba(255,255,255,.35); box-shadow: 0 2px 6px rgba(0,0,0,.25); }
+
+/* Cartes hors écran : le navigateur ne les dessine pas (défilement plus fluide) */
+.product-grid > .product-card { content-visibility: auto; contain-intrinsic-size: auto 300px; }

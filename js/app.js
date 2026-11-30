@@ -12892,6 +12892,11 @@ function setupMarketInfiniteScroll() {
   // fois, jamais une seule fois au démarrage.
   var observer = new IntersectionObserver(function(entries) {
     if (entries[0].isIntersecting && !window._marketLoadingMore) {
+      // Une seule fournée à la fois, espacées : sinon plusieurs rendus
+      // complets s'enchaînent d'un coup et le téléphone semble figé.
+      var since = Date.now() - (window._mktLastMore || 0);
+      if (since < 900) { clearTimeout(window._mktMoreTimer); window._mktMoreTimer = setTimeout(function () { var sn = document.getElementById("market-infinite-sentinel"); if (sn) { observer.unobserve(sn); observer.observe(sn); } }, 950 - since); return; }
+      window._mktLastMore = Date.now();
       window._marketLoadingMore = true;
       state.marketVisibleCount = (state.marketVisibleCount || MARKET_PAGE_SIZE) + MARKET_PAGE_SIZE;
       // On ne redemande une nouvelle fournée à Supabase que si ce qui est
@@ -12903,8 +12908,7 @@ function setupMarketInfiniteScroll() {
         loadMoreProductsIfNeeded();
       }
       window._skipScrollRestore = true;
-      render();
-      window._marketLoadingMore = false;
+      requestAnimationFrame(function () { render(); window._marketLoadingMore = false; });
     }
   }, { rootMargin: "600px" });
   observer.observe(sentinel);
