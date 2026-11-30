@@ -250,13 +250,24 @@ async function trGoogle(t: string) {
 async function trFr(txt: string) { const t = String(txt || ""); if (!t.trim()) return t; return await trGoogle(t); }
 // Traduit nom + variantes + description en un seul appel. Gemini (clé gratuite GEMINI_API_KEY) en priorité, Google en secours.
 // En cas d'échec : erreur (jamais de texte de remplacement bizarre dans une fiche).
+// Choisit les modèles « flash » disponibles (les noms changent avec le temps), du plus léger au plus fort.
+let _gm: string[] | null = null;
+async function geminiModels(gk: string) {
+  if (_gm) return _gm;
+  try { const j = await (await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100", { headers: { "x-goog-api-key": gk } })).json();
+    const all = (j.models || []).filter((m: any) => (m.supportedGenerationMethods || []).includes("generateContent")).map((m: any) => String(m.name).replace("models/", "")).filter((n: string) => /flash/.test(n) && !/image|tts|audio|live|thinking|exp|preview/.test(n));
+    all.sort((a: string, b: string) => (/lite/.test(b) ? 1 : 0) - (/lite/.test(a) ? 1 : 0) || b.localeCompare(a));
+    _gm = all.slice(0, 3);
+  } catch { _gm = []; }
+  return _gm!;
+}
 async function trBundle(name: string, keys: string[], desc: string): Promise<{ name: string; keys: string[]; desc: string }> {
   const gk = Deno.env.get("GEMINI_API_KEY");
   if (gk) {
-    for (const model of ["gemini-2.5-flash-lite", "gemini-2.0-flash"]) {
+    for (const model of await geminiModels(gk)) {
       try {
         const prompt = "Traduis en français simple pour une boutique en ligne au Mali. Réponds UNIQUEMENT en JSON {\"name\":string,\"keys\":string[],\"desc\":string}. keys : même nombre et même ordre que l'entrée (couleurs/tailles, garder les tailles comme XL, 42…). name : court et vendeur (max 80 caractères), sans marque. desc : garder les lignes et les mesures.\n" + JSON.stringify({ name, keys, desc: desc.slice(0, 1500) });
-        const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + gk, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.2 } }) });
+        const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": gk }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.2 } }) });
         if (!r.ok) { console.log("gemini", model, r.status); continue; }
         const j = await r.json(); const o = JSON.parse(j.candidates[0].content.parts[0].text);
         if (o && o.name && Array.isArray(o.keys) && o.keys.length === keys.length) return { name: String(o.name), keys: o.keys.map(String), desc: String(o.desc || "") };
@@ -495,6 +506,7 @@ Deno.serve(async (req) => {
     if (b.op === "hub_get") return json({ success: true, hub: (await getDoc("settings", "import_hubs")) || {} });
     if (b.op === "hub_set" && b.cn) { const h = (await getDoc("settings", "import_hubs")) || { id: "import_hubs" }; h.cn = { name: String(b.cn.name || ""), phone: String(b.cn.phone || ""), province: String(b.cn.province || ""), city: String(b.cn.city || ""), address: String(b.cn.address || ""), zip: String(b.cn.zip || "") }; await putDoc("settings", "import_hubs", h); return json({ success: true, hub: h }); }
     if (b.op === "import" && Array.isArray(b.plan)) return json({ success: true, ...(await importBatch(b.plan.slice(0, 20))) });
+    if (b.op === "gemini_models" && opsOk) { const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100", { headers: { "x-goog-api-key": Deno.env.get("GEMINI_API_KEY") || "" } }); const j = await r.json(); return json({ status: r.status, models: (j.models || []).filter((m: any) => (m.supportedGenerationMethods || []).includes("generateContent")).map((m: any) => m.name), err: j.error }); }
     if (b.op === "env_check" && opsOk) return json({ gemini: !!Deno.env.get("GEMINI_API_KEY"), len: (Deno.env.get("GEMINI_API_KEY") || "").length, names: Object.keys(Deno.env.toObject()).filter((k) => /GEMINI|GOOGLE|API_KEY/i.test(k)) });
     if (b.op === "tr_test" && opsOk) { try { return json({ out: await trBundle("Wireless earbuds with charging case", ["Black", "Rose Gold"], "Material: ABS") }); } catch (e) { return json({ error: String(e) }); } }
     if (b.op === "retranslate" && opsOk) { const { data } = await db().from("app_data").select("id,data").eq("collection", "products").like("id", "cj\\_%").eq("data->>moderationReason", "Traduction à refaire").limit(Math.min(Number(b.limit) || 10, 25)); let ok = 0; const c = await pricingCfg(); for (const r of data || []) { try { const np = await cjBuild(r.data.cj.pid, r.data.category, c); if (np) { await saveProduct({ ...np, createdAt: r.data.createdAt || np.createdAt }); ok++; } } catch (e) { return json({ success: false, ok, error: String(e) }); } await sleep(400); } return json({ success: true, ok, left: (data || []).length - ok }); }
