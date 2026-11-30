@@ -313,7 +313,7 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
   uniq.forEach((u, i) => trMap[u] = (tr.keys[i] || u).trim());
   let minP = Infinity, minE = Infinity;
   for (const v of vs) {
-    const parts = String(v.variantKey || "").split("-"); const c1 = trMap[parts[0]] || parts[0] || "", s1 = parts[1] ? (trMap[parts[1]] || parts[1]) : "";
+    const parts = String(v.variantKey || "").split("-"); const cap = (x: string) => { x = String(x || "").trim(); return x ? x[0].toUpperCase() + x.slice(1) : x; }; const c1 = cap(trMap[parts[0]] || parts[0] || ""), s1 = parts[1] ? cap(trMap[parts[1]] || parts[1]) : "";
     const px = cjPrice(Number(v.variantSellPrice), dom.usd, cjKg(v, d), c); minP = Math.min(minP, px); minE = Math.min(minE, cjPrice(Number(v.variantSellPrice), dom.usd, cjKg(v, d), c, true));
     if (c1 && !colors.includes(c1)) colors.push(c1); if (s1 && !sizes.includes(s1)) sizes.push(s1);
     if (c1) colorPrices[c1] = Math.min(colorPrices[c1] || Infinity, px);
