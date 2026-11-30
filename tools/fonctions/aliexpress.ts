@@ -441,6 +441,16 @@ Deno.serve(async (req) => {
     if (b.op === "pricing_get") return json({ success: true, pricing: await pricingCfg() });
     if (b.op === "pricing_set" && b.pricing) { const cur = await pricingCfg(); const n: any = {}; for (const k of ["cnRatePerKg", "cnMinD", "cnMaxD", "cnExpRatePerKg", "cnExpMinD", "cnExpMaxD", "usdToXof", "margin", "shipPct", "fixedFee", "maxShipF", "maxDays", "extraDays"]) if (b.pricing[k] != null && isFinite(Number(b.pricing[k]))) n[k] = Number(b.pricing[k]); await putDoc("settings", "aliexpress_pricing", { ...cur, ...n, id: "aliexpress_pricing" }); return json({ success: true, pricing: await pricingCfg() }); }
     if (b.op === "import" && b.source === "cj" && Array.isArray(b.plan)) return json({ success: true, ...(await cjImport(b.plan.slice(0, 20), await pricingCfg())) });
+    // File d'import : traitée par petits morceaux par la tâche automatique (toutes les 3 min).
+    if (b.op === "queue_add" && Array.isArray(b.items)) { const q = (await getDoc("settings", "import_queue")) || { id: "import_queue", items: [] }; for (const it of b.items) q.items.push({ source: it.source || "cj", kw: String(it.kw), cat: String(it.cat), n: Number(it.n) || 50, got: 0 }); await putDoc("settings", "import_queue", q); return json({ success: true, pending: q.items.filter((x: any) => !x.done).length }); }
+    if (b.op === "queue_step") {
+      const q = (await getDoc("settings", "import_queue")) || { items: [] }; const it = (q.items || []).find((x: any) => !x.done);
+      if (!it) return json({ success: true, idle: true });
+      const r = it.source === "cj" ? await cjImport([{ kw: it.kw, cat: it.cat, n: Math.min(12, it.n - it.got) }], await pricingCfg()) : await importBatch([{ kw: it.kw, cat: it.cat, n: Math.min(8, it.n - it.got) }]);
+      const k = (r as any).imported || 0; const q2 = (await getDoc("settings", "import_queue")) || q; const it2 = q2.items.find((x: any) => !x.done && x.kw === it.kw && x.cat === it.cat) || it;
+      it2.got += k; if (k === 0 || it2.got >= it2.n) it2.done = true; await putDoc("settings", "import_queue", q2);
+      return json({ success: true, kw: it.kw, imported: k, got: it2.got });
+    }
     if (b.op === "hub_get") return json({ success: true, hub: (await getDoc("settings", "import_hubs")) || {} });
     if (b.op === "hub_set" && b.cn) { const h = (await getDoc("settings", "import_hubs")) || { id: "import_hubs" }; h.cn = { name: String(b.cn.name || ""), phone: String(b.cn.phone || ""), province: String(b.cn.province || ""), city: String(b.cn.city || ""), address: String(b.cn.address || ""), zip: String(b.cn.zip || "") }; await putDoc("settings", "import_hubs", h); return json({ success: true, hub: h }); }
     if (b.op === "import" && Array.isArray(b.plan)) return json({ success: true, ...(await importBatch(b.plan.slice(0, 20))) });
