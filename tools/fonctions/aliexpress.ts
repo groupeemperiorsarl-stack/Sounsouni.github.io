@@ -494,12 +494,17 @@ Deno.serve(async (req) => {
     // File d'import : traitée par petits morceaux par la tâche automatique (toutes les 3 min).
     if (b.op === "queue_add" && Array.isArray(b.items)) { const q = (await getDoc("settings", "import_queue")) || { id: "import_queue", items: [] }; for (const it of b.items) q.items.push({ source: it.source || "cj", kw: String(it.kw), cat: String(it.cat), n: Number(it.n) || 50, got: 0 }); await putDoc("settings", "import_queue", q); return json({ success: true, pending: q.items.filter((x: any) => !x.done).length }); }
     if (b.op === "queue_step") {
-      const q = (await getDoc("settings", "import_queue")) || { items: [] }; const it = (q.items || []).find((x: any) => !x.done);
-      if (!it) return json({ success: true, idle: true });
-      const r = it.source === "cj" ? await cjImport([{ kw: it.kw, cat: it.cat, n: Math.min(12, it.n - it.got) }], await pricingCfg()) : await importBatch([{ kw: it.kw, cat: it.cat, n: Math.min(8, it.n - it.got) }]);
-      const k = (r as any).imported || 0; const q2 = (await getDoc("settings", "import_queue")) || q; const it2 = q2.items.find((x: any) => !x.done && x.kw === it.kw && x.cat === it.cat) || it;
-      it2.got += k; if ((k === 0 && !(r as any).blocked) || it2.got >= it2.n) it2.done = true; await putDoc("settings", "import_queue", q2);
-      return json({ success: true, kw: it.kw, imported: k, got: it2.got });
+      // Plusieurs petits mots-clés par passage (≈ 100 s max), pour aller plus vite.
+      const t0 = Date.now(); const done: any[] = []; const c0 = await pricingCfg();
+      while (Date.now() - t0 < 90000) {
+        const q = (await getDoc("settings", "import_queue")) || { items: [] }; const it = (q.items || []).find((x: any) => !x.done);
+        if (!it) break;
+        const r: any = it.source === "cj" ? await cjImport([{ kw: it.kw, cat: it.cat, n: Math.min(12, it.n - it.got) }], c0) : await importBatch([{ kw: it.kw, cat: it.cat, n: Math.min(8, it.n - it.got) }]);
+        const k = r.imported || 0; const q2 = (await getDoc("settings", "import_queue")) || q; const it2 = q2.items.find((x: any) => !x.done && x.kw === it.kw && x.cat === it.cat) || it;
+        it2.got += k; if ((k === 0 && !r.blocked) || it2.got >= it2.n) it2.done = true; await putDoc("settings", "import_queue", q2);
+        done.push({ kw: it.kw, k }); if (r.blocked) break;
+      }
+      return json({ success: true, done });
     }
     if (b.op === "refresh_now") return json({ success: true, ...(await refreshProducts(Math.min(Number(b.limit) || 20, 30), b.prefix)) });
     if (b.op === "set_texts" && opsOk && Array.isArray(b.items)) { let ok = 0; const errs: any[] = []; const c = await pricingCfg(); for (const it of b.items) { try { const cur = await getDoc("products", it.id); if (!cur) continue; const np = await cjBuild(it.id.slice(3), cur.category, c, { name: it.name, keyMap: it.keyMap || {}, descFr: it.descFr || "" }); if (np) { await saveProduct({ ...np, createdAt: cur.createdAt || np.createdAt }); ok++; } else errs.push(it.id + " indisponible"); } catch (e) { errs.push(it.id + " " + String(e)); } await sleep(400); } return json({ success: true, ok, errs }); }
