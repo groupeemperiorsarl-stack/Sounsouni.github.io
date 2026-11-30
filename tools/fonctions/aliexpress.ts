@@ -57,7 +57,7 @@ const page = (_t: string, msg: string, ok: boolean) => new Response(null, { stat
 // Réglages modifiables dans app_data/settings « aliexpress_pricing ».
 // Livraison : AliExpress livre directement à Bamako (prix et délai réels donnés par l'API).
 // Prix = (article + livraison AliExpress) × taux × (1 + marge) + % sur la livraison + frais fixes Sounsouni.
-const DEF_PRICING = { cnRatePerKg: 10000, cnMinD: 18, cnMaxD: 25, usdToXof: 615, margin: 0.20, shipPct: 0, fixedFee: 0, maxShipF: 15000, maxDays: 30, extraDays: 2, allowNoVideo: true };
+const DEF_PRICING = { cnRatePerKg: 10000, cnMinD: 18, cnMaxD: 24, cnExpRatePerKg: 12500, cnExpMinD: 8, cnExpMaxD: 12, usdToXof: 615, margin: 0.20, shipPct: 0, fixedFee: 0, maxShipF: 15000, maxDays: 30, extraDays: 2, allowNoVideo: true };
 async function pricingCfg() {
   const { data } = await db().from("app_data").select("data").eq("collection", "settings").eq("id", "aliexpress_pricing").maybeSingle();
   return { ...DEF_PRICING, ...((data && data.data) || {}) };
@@ -246,7 +246,7 @@ async function trFr(txt: string) {
 async function cnHub() { const h = await getDoc("settings", "import_hubs"); return h && h.cn && h.cn.address ? h.cn : null; }
 const CJ_DEF = { cnRatePerKg: 10000, cnMinD: 18, cnMaxD: 25 };
 function cjKg(v: any, d: any) { const real = (Number(v.variantWeight) || Number(d.packingWeight) || 300) / 1000; const vol = (Number(v.variantLength) || 0) * (Number(v.variantWidth) || 0) * (Number(v.variantHeight) || 0) / 1e3 / 6000; return Math.max(real, vol, 0.05); }
-function cjPrice(usd: number, domUsd: number, kg: number, c: any) { const raw = ((usd + domUsd) * c.usdToXof + kg * c.cnRatePerKg) * (1 + c.margin) + (c.fixedFee || 0); return Math.ceil(raw / 100) * 100; }
+function cjPrice(usd: number, domUsd: number, kg: number, c: any, exp = false) { const raw = ((usd + domUsd) * c.usdToXof + kg * (exp ? c.cnExpRatePerKg : c.cnRatePerKg)) * (1 + c.margin) + (c.fixedFee || 0); return Math.ceil(raw / 100) * 100; }
 async function cjDomestic(vid: string) {
   const r = await cj("logistic/freightCalculate", { startCountryCode: "CN", endCountryCode: "CN", products: [{ quantity: 1, vid }] });
   const o = ((r && r.data) || []).filter((x: any) => x.logisticPrice != null).sort((a: any, b: any) => a.logisticPrice - b.logisticPrice)[0];
@@ -257,16 +257,16 @@ async function cjBuild(pid: string, cat: string, c: any) {
   const vs = d.variants.filter((v: any) => Number(v.variantSellPrice) > 0); if (!vs.length) return null;
   const cheap = vs.slice().sort((a: any, b: any) => a.variantSellPrice - b.variantSellPrice)[0];
   const dom = await cjDomestic(cheap.vid); if (!dom) return null;
-  const maxD = dom.maxD + c.cnMaxD + c.extraDays, minD = 2 + c.cnMinD + c.extraDays;
+  const maxD = c.cnMaxD, minD = c.cnMinD;
   if (maxD > c.maxDays) return null;
   const keys = String(d.productKeyEn || "").split("-"); const colors: string[] = [], sizes: string[] = [], colorPrices: Record<string, number> = {}, skus: any[] = [];
   const trMap: Record<string, string> = {};
   const uniq = [...new Set(vs.flatMap((v: any) => String(v.variantKey || "").split("-")).filter(Boolean))].slice(0, 60) as string[];
   if (uniq.length) { const t = await trFr(uniq.join("\n")); const tl = t.split("\n"); uniq.forEach((u, i) => trMap[u] = (tl[i] || u).trim()); }
-  let minP = Infinity;
+  let minP = Infinity, minE = Infinity;
   for (const v of vs) {
     const parts = String(v.variantKey || "").split("-"); const c1 = trMap[parts[0]] || parts[0] || "", s1 = parts[1] ? (trMap[parts[1]] || parts[1]) : "";
-    const px = cjPrice(Number(v.variantSellPrice), dom.usd, cjKg(v, d), c); minP = Math.min(minP, px);
+    const px = cjPrice(Number(v.variantSellPrice), dom.usd, cjKg(v, d), c); minP = Math.min(minP, px); minE = Math.min(minE, cjPrice(Number(v.variantSellPrice), dom.usd, cjKg(v, d), c, true));
     if (c1 && !colors.includes(c1)) colors.push(c1); if (s1 && !sizes.includes(s1)) sizes.push(s1);
     if (c1) colorPrices[c1] = Math.min(colorPrices[c1] || Infinity, px);
     skus.push({ vid: v.vid, c: c1, s: s1, usd: Number(v.variantSellPrice) });
@@ -286,14 +286,14 @@ async function cjBuild(pid: string, cat: string, c: any) {
     sellerId: "sounsouni-officiel", shopName: "Sounsouni Officiel", sellerName: "Sounsouni Officiel", sellerType: "entreprise", sellerSector: "boutique", sellerPhone: "+22393010123",
     moderationStatus: "approved", moderationReason: null, reportedBy: [], reportReasons: [], reportCount: 0, isQuantifiable: true,
     createdAt: now, updatedAt: now, postedBy: "cj", originCountry: "Chine", deliveryMaxDays: maxD, importDelay: delayTxt,
-    source: "cj", cj: { pid, skus: skus.slice(0, 200), dom: dom.name, domUsd: dom.usd, syncedAt: now },
+    express: { price: minE, delay: c.cnExpMinD + " à " + c.cnExpMaxD + " jours" }, source: "cj", cj: { pid, skus: skus.slice(0, 200), dom: dom.name, domUsd: dom.usd, syncedAt: now },
   };
 }
 async function cjImport(plan: any[], c: any) {
   const out: any[] = [], errors: any[] = [];
   for (const pl of plan) {
     let got = 0, page = 1;
-    while (got < pl.n && page <= 4) {
+    while (got < pl.n && page <= 12) {
       const r = await cj("product/listV2", undefined, { keyWord: pl.kw, page, size: 20 }); page++;
       const list = (((r && r.data && r.data.content) || [])[0] || {}).productList || []; if (!list.length) break;
       for (const it of list) {
@@ -439,7 +439,7 @@ Deno.serve(async (req) => {
     if (b.op === "arrived" && b.orderId) { const rec = await getDoc("importOrders", String(b.orderId)); if (!rec) return json({ success: false, error: "not_found" }); rec.state = "arrived"; rec.msg = "Arrivée à Bamako"; rec.events = (rec.events || []).concat([{ at: Date.now(), state: "arrived" }]); await putDoc("importOrders", String(b.orderId), rec); return json({ success: true }); }
     if (b.op === "retry" && b.orderId) { const rec = await getDoc("importOrders", String(b.orderId)); if (rec) { rec.state = "to_place"; rec.tries = 0; await putDoc("importOrders", String(b.orderId), rec); } return json({ success: true, placed: await placePending() }); }
     if (b.op === "pricing_get") return json({ success: true, pricing: await pricingCfg() });
-    if (b.op === "pricing_set" && b.pricing) { const cur = await pricingCfg(); const n: any = {}; for (const k of ["cnRatePerKg", "cnMinD", "cnMaxD", "usdToXof", "margin", "shipPct", "fixedFee", "maxShipF", "maxDays", "extraDays"]) if (b.pricing[k] != null && isFinite(Number(b.pricing[k]))) n[k] = Number(b.pricing[k]); await putDoc("settings", "aliexpress_pricing", { ...cur, ...n, id: "aliexpress_pricing" }); return json({ success: true, pricing: await pricingCfg() }); }
+    if (b.op === "pricing_set" && b.pricing) { const cur = await pricingCfg(); const n: any = {}; for (const k of ["cnRatePerKg", "cnMinD", "cnMaxD", "cnExpRatePerKg", "cnExpMinD", "cnExpMaxD", "usdToXof", "margin", "shipPct", "fixedFee", "maxShipF", "maxDays", "extraDays"]) if (b.pricing[k] != null && isFinite(Number(b.pricing[k]))) n[k] = Number(b.pricing[k]); await putDoc("settings", "aliexpress_pricing", { ...cur, ...n, id: "aliexpress_pricing" }); return json({ success: true, pricing: await pricingCfg() }); }
     if (b.op === "import" && b.source === "cj" && Array.isArray(b.plan)) return json({ success: true, ...(await cjImport(b.plan.slice(0, 20), await pricingCfg())) });
     if (b.op === "hub_get") return json({ success: true, hub: (await getDoc("settings", "import_hubs")) || {} });
     if (b.op === "hub_set" && b.cn) { const h = (await getDoc("settings", "import_hubs")) || { id: "import_hubs" }; h.cn = { name: String(b.cn.name || ""), phone: String(b.cn.phone || ""), province: String(b.cn.province || ""), city: String(b.cn.city || ""), address: String(b.cn.address || ""), zip: String(b.cn.zip || "") }; await putDoc("settings", "import_hubs", h); return json({ success: true, hub: h }); }
