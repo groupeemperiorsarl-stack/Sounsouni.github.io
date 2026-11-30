@@ -6611,6 +6611,7 @@ function createBooking(productId, note) {
 function blockedByMissingInternationalLogistics(product) {
   if (!state.profile || !state.profile.country || state.profile.country === "Mali") return false;
   if (product.sellerType === "international") return false;
+  if (snsIntlRoute(snsProductCountry(product), snsViewerCountry())) return false;
   return product.country !== state.profile.country;
 }
 
@@ -7121,7 +7122,7 @@ function placeOrder() {
   // liste de villes proposée empêche déjà normalement ce cas, mais on
   // revérifie ici avant de finaliser, au cas où.
   var deliveryCountry = countryForCity(form.city);
-  var mismatchedItem = items.find(function(it) { return it.country && it.country !== deliveryCountry; });
+  var mismatchedItem = items.find(function(it) { return it.country && it.country !== deliveryCountry && !snsIntlRoute(it.country, deliveryCountry); });
   if (mismatchedItem) {
     showToast(t("dt_delivery_impossible") + mismatchedItem.name + t("dt_sold_other_country"));
     return;
@@ -7178,7 +7179,9 @@ function placeOrder() {
     // Pays de la transaction — désormais celui de la VILLE DE LIVRAISON
     // choisie (voir countryForCity), comme demandé au point 6, plutôt que
     // celui du compte acheteur (utile pour la diaspora : un compte basé
-    // ailleurs mais qui livre au Mali reste bien classé "Mali").    country: deliveryCountry,
+    // ailleurs mais qui livre au Mali reste bien classé "Mali").
+    country: deliveryCountry,
+    intlShipping: (function () { var fr = items.filter(function (it) { return snsIsForeignItem(it, deliveryCountry); }); if (!fr.length) return null; var r0 = snsIntlRoute(snsProductCountry(fr[0]), deliveryCountry); return { from: snsProductCountry(fr[0]), to: deliveryCountry, fee: snsIntlShippingFee(fr, deliveryCountry), delay: r0 ? r0.delay || "" : "" }; })(),
     contactPhone: (form.contactPhone && form.contactPhone.trim()) ? form.contactPhone.trim() : state.profile.phone,
     items: [],
     subtotal: subtotal,
@@ -11012,7 +11015,13 @@ function computeDeliveryFeesFromItems(items, buyerLat, buyerLng, cityForFallback
 }
 
 function computeRealDeliveryFees(buyerLat, buyerLng, cityForFallback, communeForFallback, quartierForFallback, cityZoneForRelaisFallback) {
-  return computeDeliveryFeesFromItems(checkoutItems(), buyerLat, buyerLng, cityForFallback, communeForFallback, quartierForFallback, cityZoneForRelaisFallback);
+  var all = checkoutItems(), dest = countryForCity(cityForFallback);
+  var foreign = all.filter(function (it) { return snsIsForeignItem(it, dest) && snsIntlRoute(snsProductCountry(it), dest); });
+  if (!foreign.length) return computeDeliveryFeesFromItems(all, buyerLat, buyerLng, cityForFallback, communeForFallback, quartierForFallback, cityZoneForRelaisFallback);
+  var local = all.filter(function (it) { return foreign.indexOf(it) === -1; });
+  var r = local.length ? computeDeliveryFeesFromItems(local, buyerLat, buyerLng, cityForFallback, communeForFallback, quartierForFallback, cityZoneForRelaisFallback) : { expressFee: 0, relaisFee: 0, perVendor: [] };
+  var add = snsIntlShippingFee(foreign, dest);
+  return Object.assign({}, r, { expressFee: (Number(r.expressFee) || 0) + add, relaisFee: (Number(r.relaisFee) || 0) + add, intlFee: add });
 }
 
 function relaisShopsList() {
@@ -11781,6 +11790,7 @@ function filteredProducts(skipValueFilters) {
   for (var i = 0; i < state.products.length; i++) {
     var p = state.products[i];
     if (isProductHiddenFromPublic(p)) continue;
+    if (snsMarketSplit() && !state.shopFilterSellerId && !state.search.trim() && p.sellerType !== "international" && snsProductCountry(p) !== snsViewerCountry() && snsViewerHasProducts()) continue;
     var matchCat = state.category === "Tout" || p.category === state.category;
     var search = state.search.trim();
     var matchSearch = !search || p.name.toLowerCase().indexOf(search.toLowerCase()) !== -1 || p.shopName.toLowerCase().indexOf(search.toLowerCase()) !== -1 || (p.barcode || "") === search;
@@ -12895,7 +12905,7 @@ function setupMarketInfiniteScroll() {
   observer.observe(sentinel);
 }
 
-var SNS_PRO_ACTIONS = {"accept-relais-policy":1,"accept-vendor-consent-gate":1,"add-boost-tier":1,"add-filature-watch":1,"add-national-admin":1,"add-new-relais-address":1,"add-sourcing-agent-whitelist":1,"add-transitaire":1,"adm-doc-open":1,"adm-docs-reload":1,"admin-add-commune":1,"admin-add-quartier":1,"admin-add-quartier-proche":1,"admin-approve-diaspora":1,"admin-cancel-boost":1,"admin-delete-account":1,"admin-delete-address":1,"admin-delete-cagnotte":1,"admin-delete-external-parcel":1,"admin-delete-message":1,"admin-delete-order":1,"admin-delete-product":1,"admin-delete-review":1,"admin-edit-address":1,"admin-edit-external-parcel":1,"admin-edit-message":1,"admin-edit-product":1,"admin-force-order-status":1,"admin-load-payouts":1,"admin-main-product-image":1,"admin-make-agent-sourcing":1,"admin-mark-payout":1,"admin-merge-into-account":1,"admin-order-back-to-list":1,"admin-payout-catch-up":1,"admin-reject-diaspora":1,"admin-remove-agent-role":1,"admin-remove-commune":1,"admin-remove-product-image":1,"admin-remove-quartier":1,"admin-remove-quartier-proche":1,"admin-save-payout-fees":1,"admin-set-new-password":1,"admin-shop-unavailable":1,"admin-translate-products":1,"admin-wallet-credit":1,"admin-wallet-debit":1,"admin-wallet-delete-txn":1,"agent-advance-status":1,"agent-inspect-order":1,"agent-required-hint":1,"apply-livreur":1,"approve-livreur-application":1,"approve-relais-application":1,"back-admin-group-choice":1,"back-to-vendor-hub":1,"cancel-admin-parcel-form":1,"capture-relais-apply-gps":1,"change-relais-address":1,"chat-seller":1,"choose-admin-group":1,"clear-admin-global-search":1,"clear-debug-log":1,"clear-relais-date-filter":1,"close-admin-account-detail":1,"close-admin-conversation-view":1,"close-admin-gate":1,"close-admin-international-country":1,"close-admin-order":1,"close-admin-orders-list":1,"close-admin-parcel-detail":1,"close-admin-product-edit":1,"close-admin-products-list":1,"close-agent-order-detail":1,"close-become-relais":1,"close-boost-modal":1,"close-livreur-refuse":1,"close-order-relais-map":1,"close-relais-policy-view":1,"close-seller-policy-view":1,"close-vendor-hub":1,"confirm-boost":1,"confirm-boost-payment":1,"confirm-livreur-refuse":1,"confirm-transit-home-delivery":1,"copy-debug-log":1,"debug-copy-result":1,"debug-search-account":1,"debug-search-order":1,"debug-search-order-local":1,"decline-vendor-consent-gate":1,"download-relais-policy":1,"download-seller-policy":1,"edit-relais-info":1,"gx-accept":1,"gx-admin-add30":1,"gx-admin-mode":1,"gx-admin-offer":1,"gx-admin-pro":1,"gx-admin-reload":1,"gx-admin-save":1,"gx-create":1,"gx-open":1,"gx-refuse":1,"leave-agent-view-to-buyer":1,"load-more-admin-section":1,"lock-admin":1,"moderation-approve":1,"moderation-reject":1,"open-account-filature":1,"open-admin-account-detail":1,"open-admin-add-international-city":1,"open-admin-conversation-view":1,"open-admin-international-country":1,"open-admin-livreur-detail":1,"open-admin-order":1,"open-admin-order-detail":1,"open-admin-orders-list":1,"open-admin-parcel-form":1,"open-admin-products-list":1,"open-admin-relais-detail":1,"open-admin-search-scanner":1,"open-agent-order-detail":1,"open-become-relais":1,"open-boost-modal":1,"open-external-parcel-admin-detail":1,"open-reveal-relais-edit-location":1,"open-reveal-relais-location":1,"open-sourcing-space":1,"open-transitaire-space":1,"open-vendor-hub-section":1,"refuse-relais-product":1,"reject-boost-payment":1,"reject-livreur-application":1,"reject-relais-application":1,"reject-relais-edit":1,"relais-not-collected":1,"remove-boost-tier":1,"remove-filature-watch":1,"remove-national-admin":1,"remove-relais-apply-doc":1,"remove-relais-apply-selfie":1,"remove-sourcing-agent-whitelist":1,"remove-transitaire":1,"reset-admin-activity-date":1,"restore-livreur-pending-order":1,"save-admin-product-edit":1,"save-boost-tiers":1,"save-payout-number":1,"save-relais-address-no":1,"save-relais-address-yes":1,"save-relais-commission":1,"save-relais-info":1,"save-transitaire-defaults":1,"save-transitaire-settings":1,"select-relais-shop":1,"seller-confirm-ready":1,"send-admin-broadcast":1,"send-admin-reply":1,"set-admin-accounts-mode":1,"set-admin-intl-country":1,"set-admin-parcel-detail":1,"set-admin-search-filter":1,"set-admin-subtab":1,"set-admin-tab":1,"set-boost-mode":1,"set-onboard-vendor-type":1,"set-payout-operator":1,"set-seller-tab":1,"set-sourcing-agent-country":1,"settle-relais-commission":1,"show-order-relais-map":1,"submit-admin-account-search":1,"submit-admin-external-parcel":1,"submit-admin-gate":1,"submit-admin-global-search":1,"submit-admin-wallet-search":1,"submit-become-relais":1,"toggle-admin-affiliate-accounts":1,"toggle-admin-collapsible-list":1,"toggle-admin-commission-detail":1,"toggle-admin-detail-section":1,"toggle-admin-filature-log":1,"toggle-admin-pass-visible":1,"toggle-admin-section":1,"toggle-admin-wallet":1,"toggle-claude-access":1,"toggle-debug-logging":1,"toggle-debug-tools":1,"toggle-livreur-pending-history":1,"toggle-national-admin-filature":1,"toggle-pending-livreur-order":1,"toggle-seller-category":1,"toggle-show-all-seller-orders":1,"toggle-transitaire-open":1,"transit-add-zone":1,"transit-cancel-parcel":1,"transit-close-form":1,"transit-lot-arrived":1,"transit-open-form":1,"transit-parcel-arrived":1,"transit-remove-zone":1,"transit-set-payer":1,"transit-set-zone":1,"transit-submit-parcel":1,"transit-toggle-finished":1,"transitaire-mark-settled":1,"use-saved-address-relais":1,"view-relais-docs-secure":1,"view-relais-policy":1};
+var SNS_PRO_ACTIONS = {"adm-pays-scope":1,"adm-pays-add":1,"adm-pays-remove":1,"adm-pays-route-add":1,"adm-pays-route-del":1,"adm-pays-save":1,"accept-relais-policy":1,"accept-vendor-consent-gate":1,"add-boost-tier":1,"add-filature-watch":1,"add-national-admin":1,"add-new-relais-address":1,"add-sourcing-agent-whitelist":1,"add-transitaire":1,"adm-doc-open":1,"adm-docs-reload":1,"admin-add-commune":1,"admin-add-quartier":1,"admin-add-quartier-proche":1,"admin-approve-diaspora":1,"admin-cancel-boost":1,"admin-delete-account":1,"admin-delete-address":1,"admin-delete-cagnotte":1,"admin-delete-external-parcel":1,"admin-delete-message":1,"admin-delete-order":1,"admin-delete-product":1,"admin-delete-review":1,"admin-edit-address":1,"admin-edit-external-parcel":1,"admin-edit-message":1,"admin-edit-product":1,"admin-force-order-status":1,"admin-load-payouts":1,"admin-main-product-image":1,"admin-make-agent-sourcing":1,"admin-mark-payout":1,"admin-merge-into-account":1,"admin-order-back-to-list":1,"admin-payout-catch-up":1,"admin-reject-diaspora":1,"admin-remove-agent-role":1,"admin-remove-commune":1,"admin-remove-product-image":1,"admin-remove-quartier":1,"admin-remove-quartier-proche":1,"admin-save-payout-fees":1,"admin-set-new-password":1,"admin-shop-unavailable":1,"admin-translate-products":1,"admin-wallet-credit":1,"admin-wallet-debit":1,"admin-wallet-delete-txn":1,"agent-advance-status":1,"agent-inspect-order":1,"agent-required-hint":1,"apply-livreur":1,"approve-livreur-application":1,"approve-relais-application":1,"back-admin-group-choice":1,"back-to-vendor-hub":1,"cancel-admin-parcel-form":1,"capture-relais-apply-gps":1,"change-relais-address":1,"chat-seller":1,"choose-admin-group":1,"clear-admin-global-search":1,"clear-debug-log":1,"clear-relais-date-filter":1,"close-admin-account-detail":1,"close-admin-conversation-view":1,"close-admin-gate":1,"close-admin-international-country":1,"close-admin-order":1,"close-admin-orders-list":1,"close-admin-parcel-detail":1,"close-admin-product-edit":1,"close-admin-products-list":1,"close-agent-order-detail":1,"close-become-relais":1,"close-boost-modal":1,"close-livreur-refuse":1,"close-order-relais-map":1,"close-relais-policy-view":1,"close-seller-policy-view":1,"close-vendor-hub":1,"confirm-boost":1,"confirm-boost-payment":1,"confirm-livreur-refuse":1,"confirm-transit-home-delivery":1,"copy-debug-log":1,"debug-copy-result":1,"debug-search-account":1,"debug-search-order":1,"debug-search-order-local":1,"decline-vendor-consent-gate":1,"download-relais-policy":1,"download-seller-policy":1,"edit-relais-info":1,"gx-accept":1,"gx-admin-add30":1,"gx-admin-mode":1,"gx-admin-offer":1,"gx-admin-pro":1,"gx-admin-reload":1,"gx-admin-save":1,"gx-create":1,"gx-open":1,"gx-refuse":1,"leave-agent-view-to-buyer":1,"load-more-admin-section":1,"lock-admin":1,"moderation-approve":1,"moderation-reject":1,"open-account-filature":1,"open-admin-account-detail":1,"open-admin-add-international-city":1,"open-admin-conversation-view":1,"open-admin-international-country":1,"open-admin-livreur-detail":1,"open-admin-order":1,"open-admin-order-detail":1,"open-admin-orders-list":1,"open-admin-parcel-form":1,"open-admin-products-list":1,"open-admin-relais-detail":1,"open-admin-search-scanner":1,"open-agent-order-detail":1,"open-become-relais":1,"open-boost-modal":1,"open-external-parcel-admin-detail":1,"open-reveal-relais-edit-location":1,"open-reveal-relais-location":1,"open-sourcing-space":1,"open-transitaire-space":1,"open-vendor-hub-section":1,"refuse-relais-product":1,"reject-boost-payment":1,"reject-livreur-application":1,"reject-relais-application":1,"reject-relais-edit":1,"relais-not-collected":1,"remove-boost-tier":1,"remove-filature-watch":1,"remove-national-admin":1,"remove-relais-apply-doc":1,"remove-relais-apply-selfie":1,"remove-sourcing-agent-whitelist":1,"remove-transitaire":1,"reset-admin-activity-date":1,"restore-livreur-pending-order":1,"save-admin-product-edit":1,"save-boost-tiers":1,"save-payout-number":1,"save-relais-address-no":1,"save-relais-address-yes":1,"save-relais-commission":1,"save-relais-info":1,"save-transitaire-defaults":1,"save-transitaire-settings":1,"select-relais-shop":1,"seller-confirm-ready":1,"send-admin-broadcast":1,"send-admin-reply":1,"set-admin-accounts-mode":1,"set-admin-intl-country":1,"set-admin-parcel-detail":1,"set-admin-search-filter":1,"set-admin-subtab":1,"set-admin-tab":1,"set-boost-mode":1,"set-onboard-vendor-type":1,"set-payout-operator":1,"set-seller-tab":1,"set-sourcing-agent-country":1,"settle-relais-commission":1,"show-order-relais-map":1,"submit-admin-account-search":1,"submit-admin-external-parcel":1,"submit-admin-gate":1,"submit-admin-global-search":1,"submit-admin-wallet-search":1,"submit-become-relais":1,"toggle-admin-affiliate-accounts":1,"toggle-admin-collapsible-list":1,"toggle-admin-commission-detail":1,"toggle-admin-detail-section":1,"toggle-admin-filature-log":1,"toggle-admin-pass-visible":1,"toggle-admin-section":1,"toggle-admin-wallet":1,"toggle-claude-access":1,"toggle-debug-logging":1,"toggle-debug-tools":1,"toggle-livreur-pending-history":1,"toggle-national-admin-filature":1,"toggle-pending-livreur-order":1,"toggle-seller-category":1,"toggle-show-all-seller-orders":1,"toggle-transitaire-open":1,"transit-add-zone":1,"transit-cancel-parcel":1,"transit-close-form":1,"transit-lot-arrived":1,"transit-open-form":1,"transit-parcel-arrived":1,"transit-remove-zone":1,"transit-set-payer":1,"transit-set-zone":1,"transit-submit-parcel":1,"transit-toggle-finished":1,"transitaire-mark-settled":1,"use-saved-address-relais":1,"view-relais-docs-secure":1,"view-relais-policy":1};
 function snsRunProAction(e, btn, action, value, gdl, guestCartBefore, gNudgeShown, actionLabel) {
   if (window.__lzProReady) return __lzPro.handleAction(e, btn, action, value, gdl, guestCartBefore, gNudgeShown, actionLabel);
   window._snsProPending = function () { try { __lzPro.handleAction(e, btn, action, value, gdl, guestCartBefore, gNudgeShown, actionLabel); } catch (x) { console.error(x); } };
@@ -12915,6 +12925,52 @@ function snsLoadPlus() {
 }
 function snsLazyPlus() { snsLoadPlus(); return snsLazyPro.loaderHtml(); }
 setTimeout(function () { snsLoadPlus(); }, 4000);
+// ===== Marchés par pays (Mali, Sénégal, Burkina, Congo…) =====
+// Réglé par l'Admin (onglet « Pays ») : pays ouverts + routes de livraison
+// internationale (pays d'origine → pays d'arrivée, prix, délai).
+// Chaque visiteur voit d'abord le marché de SON pays ; les articles des autres
+// pays reliés par une route apparaissent à part, avec la livraison internationale.
+var SNS_TZ_COUNTRY = { "Africa/Bamako": "Mali", "Africa/Dakar": "Sénégal", "Africa/Ouagadougou": "Burkina Faso", "Africa/Abidjan": "Côte d'Ivoire", "Africa/Niamey": "Niger", "Africa/Conakry": "Guinée", "Africa/Brazzaville": "Congo-Brazzaville", "Africa/Lome": "Togo", "Africa/Porto-Novo": "Bénin", "Africa/Douala": "Cameroun", "Africa/Libreville": "Gabon", "Africa/Kinshasa": "Congo-Kinshasa", "Africa/Nouakchott": "Mauritanie" };
+function snsCountryMarkets() {
+  var st = state.settings || [];
+  for (var i = 0; i < st.length; i++) if (st[i].id === "country_markets") return { active: (st[i].active && st[i].active.length) ? st[i].active : ["Mali"], routes: st[i].routes || [] };
+  return { active: ["Mali"], routes: [] };
+}
+function snsMarketSplit() { return snsCountryMarkets().active.length > 1; }
+function snsRawViewerCountry() {
+  if (state.profile && state.profile.country) return state.profile.country;
+  try { var c = localStorage.getItem("sns_country"); if (c) return c; } catch (e) {}
+  try { var tz = Intl.DateTimeFormat().resolvedOptions().timeZone; if (SNS_TZ_COUNTRY[tz]) return SNS_TZ_COUNTRY[tz]; } catch (e) {}
+  return "Mali";
+}
+// Le marché affiché : le pays du visiteur s'il est ouvert, sinon le Mali.
+function snsViewerCountry() { var c = snsRawViewerCountry(), a = snsCountryMarkets().active; return a.indexOf(c) !== -1 ? c : "Mali"; }
+function snsProductCountry(p) { return (p && p.country) || "Mali"; }
+function snsIntlRoute(from, to) {
+  if (!from || !to || from === to) return null;
+  var r = snsCountryMarkets().routes;
+  for (var i = 0; i < r.length; i++) if (r[i].from === from && r[i].to === to && r[i].enabled !== false) return r[i];
+  return null;
+}
+function snsIsForeignItem(it, dest) { return !!it && it.sellerType !== "international" && snsProductCountry(it) !== dest; }
+// Prix de la livraison internationale d'un panier vers le pays d'arrivée :
+// par pays d'origine, prix de base de la route + prix par article.
+function snsIntlShippingFee(items, dest) {
+  var byFrom = {}, total = 0;
+  items.forEach(function (it) { if (!snsIsForeignItem(it, dest)) return; var f = snsProductCountry(it); byFrom[f] = (byFrom[f] || 0) + (Number(it.qty) || 1); });
+  Object.keys(byFrom).forEach(function (f) { var r = snsIntlRoute(f, dest); if (r) total += (Number(r.fee) || 0) + (Number(r.perItem) || 0) * byFrom[f]; });
+  return Math.round(total);
+}
+// Un pays qui vient d'ouvrir n'a pas encore de boutiques : on montre alors tout le marché.
+var _snsVhp = { n: -1, c: "", v: false };
+function snsViewerHasProducts() {
+  var vc = snsViewerCountry(), n = state.products.length;
+  if (_snsVhp.n === n && _snsVhp.c === vc) return _snsVhp.v;
+  var v = state.products.some(function (p) { return !isProductHiddenFromPublic(p) && p.sellerType !== "international" && snsProductCountry(p) === vc; });
+  _snsVhp = { n: n, c: vc, v: v }; return v;
+}
+function snsCountryFlag(c) { var r = COUNTRY_CODES.find(function (x) { return x.country === c; }); return r ? r.label.split(" ")[0] : "🌍"; }
+
 // ===== Chargement à la demande de la partie « pro » (js/app-pro.js) =====
 // Les écrans Admin, Vendeur, Livreur, Transitaire, Agent et Relais ne sont
 // téléchargés que lorsqu'on les ouvre : un client ne charge que le marché.
@@ -16910,12 +16966,41 @@ function seededShuffle(arr, seed) {
   return result;
 }
 
+// Bandeau sur la fiche d'un article vendu dans un autre pays que celui du client.
+function snsForeignBanner(p) {
+  if (!snsMarketSplit() || !p || p.sellerType === "international") return "";
+  var pc = snsProductCountry(p), vc = snsViewerCountry();
+  if (pc === vc) return "";
+  var r = snsIntlRoute(pc, vc);
+  var box = 'margin:12px 0 0;padding:10px 12px;border-radius:12px;font-size:12.5px;line-height:1.45;';
+  if (!r) return '<div style="' + box + 'background:rgba(220,53,69,.08);border:1px solid rgba(220,53,69,.25);">' + snsCountryFlag(pc) + ' ' + esc("Article vendu au " + pc + ". Pas encore livrable dans votre pays (" + vc + ").") + '</div>';
+  var fee = (Number(r.fee) || 0) + (Number(r.perItem) || 0);
+  return '<div style="' + box + 'background:rgba(27,94,32,.08);border:1px solid rgba(27,94,32,.25);"><b>' + snsCountryFlag(pc) + ' ' + esc("Vendu au " + pc) + '</b> · ' + esc("Livraison internationale vers " + vc + " par Sounsouni Logistique : ") + '<b>' + money(fee, pc, vc) + '</b>' + (r.delay ? esc(" · délai " + r.delay) : "") + '</div>';
+}
+function renderOtherCountriesStrip() {
+  if (!snsMarketSplit() || !snsViewerHasProducts() || state.search.trim() || state.shopFilterSellerId || state.sectorFilter) return "";
+  var vc = snsViewerCountry(), list = [];
+  for (var i = 0; i < state.products.length && list.length < 12; i++) {
+    var p = state.products[i];
+    if (isProductHiddenFromPublic(p) || p.sellerType === "international") continue;
+    var pc = snsProductCountry(p);
+    if (pc === vc || !snsIntlRoute(pc, vc)) continue;
+    if (state.category !== "Tout" && p.category !== state.category) continue;
+    list.push(p);
+  }
+  if (!list.length) return "";
+  var html = '<div style="margin:14px 0 6px;"><div style="font-weight:800;font-size:15px;margin:0 2px 8px;">🌍 ' + esc("Produits d'autres pays — livraison internationale") + '</div>';
+  html += '<div style="display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none;">';
+  list.forEach(function (p) { html += '<div style="flex:0 0 46%;max-width:180px;min-width:0;">' + productCard(p, true) + '</div>'; });
+  return html + '</div></div>';
+}
 function renderMarket() {
   if (state.search.trim()) searchProductsOnServer(state.search);
   var products = filteredProducts(true);
   var recommendations = getRecommendations(4);
   var mcfg = getMarketConfig();
   var html = renderMarketTopSection(false);
+  html += renderOtherCountriesStrip();
 
   // Repart de 20 articles dès que ce qu'on regarde change vraiment
   // (recherche, catégorie, boutique, secteur, tri, filtres de prix...) —
@@ -17381,6 +17466,9 @@ function renderCheckout() {
   var checkoutCartCountry = "Mali";
   var checkoutItemsPreview = checkoutItems();
   if (checkoutItemsPreview.length > 0 && checkoutItemsPreview[0].country) checkoutCartCountry = checkoutItemsPreview[0].country;
+  // Livraison internationale ouverte : on livre dans le pays du client.
+  var vcCheckout = snsViewerCountry();
+  if (vcCheckout !== checkoutCartCountry && checkoutItemsPreview.length && checkoutItemsPreview.every(function (it) { return snsProductCountry(it) === vcCheckout || snsIntlRoute(snsProductCountry(it), vcCheckout); })) checkoutCartCountry = vcCheckout;
   var availableCitiesForCart = checkoutCartCountry === "Mali"
     ? CITIES
     : getInternationalCities().filter(function(c) { return c.country === checkoutCartCountry; }).map(function(c) { return c.city; });
@@ -18233,6 +18321,7 @@ function renderAdminSearchResults() { return window.__lzPro && __lzPro.renderAdm
 // module, utilisée à la fois pour le titre affiché après un clic ET pour
 // la grille de tuiles de l'accueil (voir renderAdminTileGrid).
 var ADMIN_MODULES_META = {
+  pays:               { icon: "fa-flag",              name: "Pays & marchés",                              sub: "Pays ouverts, livraison internationale, vue par pays" },
   comptes:            { icon: "fa-users",            get name() { return t("admin_mod_accounts"); },     get sub() { return t("admin_mod_accounts_sub"); } },
   vendeurs:           { icon: "fa-store",             get name() { return t("admin_mod_sellers"); },      get sub() { return t("admin_mod_sellers_sub"); } },
   disputes:           { icon: "fa-flag",               get name() { return t("admin_mod_disputes"); },     get sub() { return t("admin_mod_disputes_sub"); } },
@@ -19124,6 +19213,7 @@ function renderProductModal() {
   html += '</div>';
   html += '<p style="color:var(--text-secondary);font-size:14px;line-height:1.5;margin-top:10px;">' + esc(productDisplayDescription(p)) + '</p>';
   html += renderProductSectorDetails(p);
+  html += snsForeignBanner(p);
   html += '<div style="display:flex;justify-content:space-between;align-items:center;margin:16px 0;">';
   html += '<span style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;">';
   html += '<span style="font-size:22px;font-weight:800;color:var(--accent);">' + money(tieredPrice, p.country, state.profile ? state.profile.country : null) + '</span>';

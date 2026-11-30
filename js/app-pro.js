@@ -2139,7 +2139,7 @@ __lzPro.renderAdmin = function renderAdmin() {
   }
 
   // ---- Modules valides pour ce rôle (Groupe 1 complet, Groupe 2 restreint) ----
-  var validTabsOwner = ["dashboard","comptes","vendeurs","disputes","relaisapplications","livreurapplications","quartiers","messagerie","tarifs","pub","apparence","partenaires","international","security","reviews","moderation","versements","gestion","documents","filature","test","claude"];
+  var validTabsOwner = ["dashboard","pays","comptes","vendeurs","disputes","relaisapplications","livreurapplications","quartiers","messagerie","tarifs","pub","apparence","partenaires","international","security","reviews","moderation","versements","gestion","documents","filature","test","claude"];
   var validTabsEmployee = ["dashboard","comptes","vendeurs","disputes","relaisapplications","livreurapplications","quartiers","messagerie","pub","reviews","moderation","versements","partenaires"];
   var validTabs = isOwner ? validTabsOwner : validTabsEmployee;
   if (validTabs.indexOf(state.adminTab) === -1) state.adminTab = "dashboard";
@@ -2178,6 +2178,7 @@ __lzPro.renderAdmin = function renderAdmin() {
   else if (state.adminTab === "apparence") html += renderAdminApparenceMerged();
   else if (state.adminTab === "partenaires") html += renderAdminPartenairesMerged();
   else if (state.adminTab === "international") html += renderAdminInternational();
+  else if (state.adminTab === "pays") html += __lzPro.renderAdminPays();
   else if (state.adminTab === "security") html += renderAdminSecurity();
   else if (state.adminTab === "reviews") html += renderAdminReviews();
   else if (state.adminTab === "filature" && currentAdminHasFilatureAccess()) html += renderAdminFilature();
@@ -3747,7 +3748,7 @@ __lzPro.renderAdminDashboard = function renderAdminDashboard(stats) {
 
   // ---- Grille des modules — cœur de la navigation du centre de contrôle ----
   var tileList = state.adminIsOwner
-    ? ["comptes","vendeurs","versements","gestion","documents","disputes","moderation","relaisapplications","livreurapplications","quartiers","messagerie","tarifs","pub","apparence","partenaires","international","security","reviews","claude","test"]
+    ? ["comptes","vendeurs","versements","pays","gestion","documents","disputes","moderation","relaisapplications","livreurapplications","quartiers","messagerie","tarifs","pub","apparence","partenaires","international","security","reviews","claude","test"]
     : ["comptes","vendeurs","versements","disputes","moderation","relaisapplications","livreurapplications","quartiers","messagerie","pub","reviews","partenaires"];
   html += '<div class="section-head" style="display:flex;align-items:baseline;justify-content:space-between;margin:20px 0 12px;"><h2 style="font-size:11px;text-transform:uppercase;letter-spacing:2px;color:var(--mc-dim);font-weight:700;margin:0;">' + t("ad_modules_title") + '</h2></div>';
   html += renderAdminTileGrid(tileList);
@@ -5174,6 +5175,7 @@ __lzPro.renderAdminOrderModal = function renderAdminOrderModal() {
   html += '<div class="modal-sheet">';
   html += '<button class="modal-close" data-action="close-admin-order"><i class="fa-solid fa-xmark"></i></button>';
   html += '<div class="section-title" style="margin-bottom:4px;">Commande #' + o.id.slice(-5).toUpperCase() + '</div>';
+  if (o.intlShipping) html += '<div style="margin:6px 0 10px;padding:8px 10px;border-radius:10px;background:rgba(27,94,32,.1);font-size:12.5px;font-weight:700;">🌍 Livraison internationale : ' + snsCountryFlag(o.intlShipping.from) + ' ' + esc(o.intlShipping.from) + ' → ' + snsCountryFlag(o.intlShipping.to) + ' ' + esc(o.intlShipping.to) + ' · ' + money(o.intlShipping.fee) + (o.intlShipping.delay ? ' · ' + esc(o.intlShipping.delay) : '') + '</div>';
   html += '<div style="font-size:11.5px;color:var(--text-dim);margin-bottom:16px;">' + new Date(o.createdAt).toLocaleString("fr-FR") + '</div>';
   
   // Stepper
@@ -7949,4 +7951,74 @@ __lzPro.renderVisitStatsCard = function renderVisitStatsCard() {
   html += '</div>';
   return html;
 };
+// ===== Admin : Pays & marchés =====
+var SNS_AFRICA_MARKETS = ["Mali", "Sénégal", "Burkina Faso", "Côte d'Ivoire", "Niger", "Guinée", "Togo", "Bénin", "Mauritanie", "Cameroun", "Gabon", "Congo-Brazzaville", "Congo-Kinshasa", "Gambie", "Nigeria", "Sierra Leone"];
+function admPaysCfg() { var c = snsCountryMarkets(); return { active: c.active.slice(), routes: c.routes.map(function (r) { return Object.assign({}, r); }) }; }
+function admPaysSave(cfg, msg) {
+  var doc = { id: "country_markets", active: cfg.active, routes: cfg.routes };
+  var i = (state.settings || []).findIndex(function (x) { return x.id === "country_markets"; });
+  if (i === -1) state.settings.push(doc); else state.settings[i] = doc;
+  save(); saveDoc("settings", doc); if (msg) showToast(msg); render();
+}
+__lzPro.renderAdminPays = function () {
+  var cfg = admPaysCfg(), owner = state.adminIsOwner && !(state.nationalAdmins || []).some(function (a) { return state.profile && a.accountId === state.profile.id; });
+  var card = 'background:var(--bg-card);border:1px solid var(--border-color);border-radius:var(--radius);padding:14px;margin-bottom:14px;box-shadow:var(--shadow);min-width:0;';
+  var html = '';
+  // 1. Vue par pays
+  html += '<div style="' + card + '"><div style="font-weight:800;font-size:14px;margin-bottom:6px;"><i class="fa-solid fa-eye"></i> Vue de l\'administration</div>';
+  html += '<div style="font-size:12px;color:var(--text-dim);margin-bottom:8px;">Choisissez un pays : les commandes, comptes, vendeurs, vérifications et litiges de l\'Admin n\'afficheront que ce pays.</div><div style="display:flex;flex-wrap:wrap;gap:6px;">';
+  if (owner) html += '<button class="chip ' + (!state.adminCountryScope ? 'active' : '') + '" data-action="adm-pays-scope" data-value="">🌍 Tous les pays</button>';
+  cfg.active.forEach(function (c) { html += '<button class="chip ' + (state.adminCountryScope === c ? 'active' : '') + '" data-action="adm-pays-scope" data-value="' + esc(c) + '"' + (owner ? '' : ' disabled') + '>' + snsCountryFlag(c) + ' ' + esc(c) + '</button>'; });
+  html += '</div></div>';
+  // 2. Chiffres par pays
+  var rows = cfg.active.concat(["Autres"]).map(function (c) {
+    var isC = function (x) { var xc = x && x.country || "Mali"; return c === "Autres" ? cfg.active.indexOf(xc) === -1 : xc === c; };
+    var acc = (state.accounts || []).filter(isC), sellers = acc.filter(function (a) { return a.shopName; }).length;
+    var prods = (state.products || []).filter(isC).length, ords = (state.orders || []).filter(isC);
+    var ca = ords.reduce(function (t, o) { return t + (Number(o.total) || 0); }, 0);
+    return [c, acc.length, sellers, prods, ords.length, ca];
+  });
+  html += '<div style="' + card + '"><div style="font-weight:800;font-size:14px;margin-bottom:8px;"><i class="fa-solid fa-chart-column"></i> Chiffres par pays</div><div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;"><tr style="color:var(--text-dim);text-align:left;"><th style="padding:4px;">Pays</th><th>Comptes</th><th>Boutiques</th><th>Articles</th><th>Commandes</th><th>Ventes</th></tr>';
+  rows.forEach(function (r) { html += '<tr style="border-top:1px solid var(--border-color);"><td style="padding:6px 4px;font-weight:700;">' + (r[0] === "Autres" ? "🌍" : snsCountryFlag(r[0])) + ' ' + esc(r[0]) + '</td><td>' + r[1] + '</td><td>' + r[2] + '</td><td>' + r[3] + '</td><td>' + r[4] + '</td><td>' + money(r[5]) + '</td></tr>'; });
+  html += '</table></div></div>';
+  // 3. Pays ouverts
+  html += '<div style="' + card + '"><div style="font-weight:800;font-size:14px;margin-bottom:6px;"><i class="fa-solid fa-flag"></i> Pays ouverts</div>';
+  html += '<div style="font-size:12px;color:var(--text-dim);margin-bottom:8px;">Un pays ouvert a son propre marché : ses clients voient d\'abord les boutiques de leur pays. Tant qu\'un seul pays est ouvert, rien ne change dans l\'application.</div>';
+  cfg.active.forEach(function (c) { html += '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border-color);"><span style="flex:1;min-width:0;font-weight:700;">' + snsCountryFlag(c) + ' ' + esc(c) + ' <span style="font-weight:400;color:var(--text-dim);font-size:11px;">· ' + esc(currencyForCountry(c)) + '</span></span>' + (c === "Mali" ? '<span style="font-size:11px;color:var(--text-dim);">pays d\'origine</span>' : '<button class="link-btn" style="color:var(--danger);" data-action="adm-pays-remove" data-value="' + esc(c) + '"><i class="fa-solid fa-xmark"></i></button>') + '</div>'; });
+  var opts = SNS_AFRICA_MARKETS.filter(function (c) { return cfg.active.indexOf(c) === -1; });
+  if (opts.length) html += '<div style="display:flex;gap:6px;margin-top:8px;min-width:0;"><select class="input" id="adm-pays-new" style="flex:1;min-width:0;">' + opts.map(function (c) { return '<option>' + esc(c) + '</option>'; }).join("") + '</select><button class="btn-primary" style="width:auto;padding:0 14px;" data-action="adm-pays-add"><i class="fa-solid fa-plus"></i> Ouvrir</button></div>';
+  html += '<div style="font-size:11.5px;color:var(--text-dim);margin-top:10px;line-height:1.45;">Villes, quartiers et prix de livraison sur place d\'un pays : module <b>International</b>. Paiement mobile du pays : réglage LigdiCash du pays. Responsable d\'un pays : Sécurité → administrateurs nationaux.</div></div>';
+  // 4. Routes internationales
+  html += '<div style="' + card + '"><div style="font-weight:800;font-size:14px;margin-bottom:6px;"><i class="fa-solid fa-route"></i> Livraison internationale</div>';
+  html += '<div style="font-size:12px;color:var(--text-dim);margin-bottom:8px;">Une route permet aux clients d\'un pays d\'acheter les articles d\'un autre pays. Prix payé par le client = prix de base + prix par article.</div>';
+  if (!cfg.routes.length) html += '<div style="font-size:12px;color:var(--text-dim);padding:6px 0;">Aucune route pour l\'instant.</div>';
+  cfg.routes.forEach(function (r, i) {
+    var sel = function (k) { return '<select class="input" data-pays-route="' + i + '" data-k="' + k + '" style="flex:1 1 120px;min-width:0;">' + cfg.active.map(function (c) { return '<option' + (r[k] === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join("") + '</select>'; };
+    var inp = function (k, ph, type) { return '<label style="flex:1 1 90px;min-width:0;font-size:10.5px;color:var(--text-dim);">' + ph + '<input class="input" data-pays-route="' + i + '" data-k="' + k + '" type="' + (type || "number") + '" value="' + esc(r[k] == null ? "" : String(r[k])) + '" style="margin-top:2px;"></label>'; };
+    html += '<div style="border-top:1px solid var(--border-color);padding:10px 0;"><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">' + sel("from") + '<i class="fa-solid fa-arrow-right"></i>' + sel("to") + '<button class="link-btn" style="color:var(--danger);" data-action="adm-pays-route-del" data-value="' + i + '"><i class="fa-solid fa-trash"></i></button></div>';
+    html += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">' + inp("fee", "Prix de base (F)") + inp("perItem", "Par article (F)") + inp("delay", "Délai (ex. 7-10 jours)", "text") + '</div>';
+    html += '<label style="display:flex;align-items:center;gap:6px;font-size:12px;margin-top:6px;"><input type="checkbox" data-pays-route="' + i + '" data-k="enabled"' + (r.enabled !== false ? ' checked' : '') + '> Route active</label></div>';
+  });
+  html += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"><button class="btn-secondary" style="flex:1 1 140px;" data-action="adm-pays-route-add"' + (cfg.active.length < 2 ? ' disabled' : '') + '><i class="fa-solid fa-plus"></i> Ajouter une route</button><button class="btn-primary" style="flex:1 1 140px;" data-action="adm-pays-save"><i class="fa-solid fa-save"></i> Enregistrer</button></div>';
+  if (cfg.active.length < 2) html += '<div style="font-size:11.5px;color:var(--text-dim);margin-top:6px;">Ouvrez d\'abord un deuxième pays.</div>';
+  html += '</div>';
+  return html;
+};
+function admPaysReadRoutes(cfg) {
+  document.querySelectorAll("[data-pays-route]").forEach(function (el) {
+    var r = cfg.routes[Number(el.getAttribute("data-pays-route"))], k = el.getAttribute("data-k"); if (!r) return;
+    if (k === "enabled") r.enabled = el.checked; else if (k === "fee" || k === "perItem") r[k] = Math.max(0, Math.round(Number(el.value) || 0)); else r[k] = el.value.trim();
+  });
+  return cfg;
+}
+function admPaysAction(e, btn, action, value) {
+  var cfg = admPaysCfg();
+  if (action === "adm-pays-scope") { state.adminCountryScope = value || null; render(); return; }
+  if (action === "adm-pays-add") { var el = document.getElementById("adm-pays-new"); if (el && el.value && cfg.active.indexOf(el.value) === -1) { cfg.active.push(el.value); admPaysSave(admPaysReadRoutes(cfg), el.value + " ouvert"); } return; }
+  if (action === "adm-pays-remove") { if (value === "Mali") return; if (!confirm("Fermer le marché " + value + " ? Ses routes seront aussi supprimées.")) return; cfg = admPaysReadRoutes(cfg); cfg.active = cfg.active.filter(function (c) { return c !== value; }); cfg.routes = cfg.routes.filter(function (r) { return r.from !== value && r.to !== value; }); if (state.adminCountryScope === value) state.adminCountryScope = null; admPaysSave(cfg, value + " fermé"); return; }
+  if (action === "adm-pays-route-add") { cfg = admPaysReadRoutes(cfg); cfg.routes.push({ from: "Mali", to: cfg.active.find(function (c) { return c !== "Mali"; }) || "Mali", fee: 15000, perItem: 1000, delay: "7-10 jours", enabled: true }); admPaysSave(cfg, null); return; }
+  if (action === "adm-pays-route-del") { cfg = admPaysReadRoutes(cfg); cfg.routes.splice(Number(value), 1); admPaysSave(cfg, "Route supprimée"); return; }
+  if (action === "adm-pays-save") { cfg = admPaysReadRoutes(cfg); var bad = cfg.routes.find(function (r) { return r.from === r.to; }); if (bad) { showToast("Une route doit relier deux pays différents"); return; } var seenR = {}, dup = cfg.routes.find(function (r) { var k = r.from + ">" + r.to; if (seenR[k]) return true; seenR[k] = 1; return false; }); if (dup) { showToast("La route " + dup.from + " → " + dup.to + " existe deux fois"); return; } admPaysSave(cfg, "Réglages des pays enregistrés"); return; }
+}
+(function () { var base = __lzPro.handleAction; __lzPro.handleAction = function (e, btn, action, value) { if (String(action).indexOf("adm-pays-") === 0) return admPaysAction(e, btn, action, value); return base.apply(this, arguments); }; })();
 window.__lzProReady = true;
