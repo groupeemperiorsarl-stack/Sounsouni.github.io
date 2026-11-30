@@ -5143,3 +5143,11 @@ button:active, .btn:active, .chip:active, [data-action]:active { filter: brightn
 @keyframes rbShine { from { transform: translateX(-120%); } to { transform: translateX(120%); } }
 .reco-circles-grid:not(.in-view) .rb-slide.on { animation: none; }
 @media (prefers-reduced-motion: reduce) { .rb-slides .rb-slide.on, .rb-slides.flash .rb-shine { animation: none; } }
+
+/* Recommandé (hors Coup de cœur) : simple glissement + zoom, sans reflet */
+.rb-item:not(.rb-big) .rb-slides .rb-shine { display: none; }
+.rb-item:not(.rb-big) .rb-slides .rb-slide { opacity: 1; z-index: 1; transform: translateX(100%); transition: transform 0s .85s; }
+.rb-item:not(.rb-big) .rb-slides .rb-slide.on { z-index: 2; transform: translateX(0); transition: transform .8s cubic-bezier(.2,.7,.2,1); animation: rbZoomOut 6s ease-out both; }
+.rb-item:not(.rb-big) .rb-slides.flash .rb-slide.on { filter: none; }
+@keyframes rbZoomOut { from { scale: 1.08; } to { scale: 1; } }
+.rb-big .rb-slides .rb-slide.on { animation-duration: 5s; }

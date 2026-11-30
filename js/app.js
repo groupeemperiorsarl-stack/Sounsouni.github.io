@@ -20829,10 +20829,13 @@ root.addEventListener("touchstart", function(e) {
   setInterval(function () {
     var grid = document.querySelector(".reco-circles-grid.in-view"); if (!grid || document.hidden) return;
     var tick = Math.floor((Date.now() - t0) / 500);
+    var k = 0;
     grid.querySelectorAll(".rb-slides").forEach(function (box) {
+      var big = !!box.closest(".rb-big");
+      if (!big) k++;
       if (box.dataset.manual) return;
-      var big = !!box.closest(".rb-big"), every = big ? 5 : 10; // en demi-secondes
-      if (tick % every === 0) show(box, (Number(box.dataset.i) || 0) + 1);
+      // Coup de cœur : toutes les 5 s. Les autres : toutes les 6 s, chacune décalée (jamais toutes ensemble).
+      if (big ? tick % 10 === 0 : (tick + k * 4) % 12 === 0) show(box, (Number(box.dataset.i) || 0) + 1);
     });
   }, 500);
   // Défilement au doigt
@@ -20868,7 +20871,7 @@ function observeVisibilityAnimations() {
 (function() {
   setInterval(function() {
     document.querySelectorAll(".na-shuffle-grid").forEach(function(grid) {
-      if (!isMarketFxEnabled()) return; // effets du marché coupés en Admin
+      if (true) return; // remplacé par la rotation « 2 cases éloignées toutes les 5 s » ci-dessous
       if (!grid.classList.contains("in-view")) return; // hors écran : on ne fait rien du tout, même pas le tirage au sort
       // Environ 1 case sur 3 tente un changement à chaque tick (~900ms) —
       // ça donne, en moyenne, une case qui change toutes les 2-3 secondes,
@@ -20895,6 +20898,35 @@ function observeVisibilityAnimations() {
   }, 900);
 })();
 
+
+// « À la une » : toutes les 5 s, 2 cases changent d'article en même temps,
+// jamais collées l'une à l'autre (ni côte à côte, ni l'une sous l'autre).
+// Seulement quand la section est à l'écran.
+(function () {
+  var turn = 0;
+  function cols(grid) { var a = grid.querySelectorAll(".na-shuffle-slot"); if (a.length < 2) return 1; var top0 = a[0].offsetTop, n = 0; for (var i = 0; i < a.length && a[i].offsetTop === top0; i++) n++; return Math.max(1, n); }
+  function near(i, j, c) { var ri = Math.floor(i / c), rj = Math.floor(j / c), ci = i % c, cj = j % c; return Math.abs(ri - rj) <= 1 && Math.abs(ci - cj) <= 1; }
+  function swap(grid, slot, used) {
+    var pool = JSON.parse(grid.dataset.pool || "[]");
+    var vis = Array.prototype.map.call(grid.querySelectorAll(".na-shuffle-slot"), function (s) { return s.dataset.productId; }).concat(used);
+    var cand = pool.filter(function (id) { return vis.indexOf(id) === -1; });
+    if (!cand.length) return;
+    var p = findProductById(cand[Math.floor(Math.random() * cand.length)]); if (!p) return;
+    used.push(p.id);
+    slot.classList.add("na-fade-out");
+    setTimeout(function () { slot.innerHTML = productCard(p, true, true); slot.dataset.productId = p.id; slot.classList.remove("na-fade-out"); }, 500);
+  }
+  setInterval(function () {
+    if (document.hidden) return;
+    var grid = document.querySelector(".na-shuffle-grid.in-view"); if (!grid) return;
+    var slots = grid.querySelectorAll(".na-shuffle-slot"); if (slots.length < 3) return;
+    var c = cols(grid), n = slots.length, a = turn % n, b = -1;
+    for (var d = Math.floor(n / 2); d < n + Math.floor(n / 2); d++) { var j = (a + d) % n; if (j !== a && !near(a, j, c)) { b = j; break; } }
+    turn += 1;
+    var used = [];
+    swap(grid, slots[a], used); if (b >= 0) swap(grid, slots[b], used);
+  }, 5000);
+})();
 
 // Geste tactile "tirer vers le bas pour fermer" — s'applique automatiquement
 // à TOUTES les fenêtres de l'app (elles utilisent déjà toutes le même
