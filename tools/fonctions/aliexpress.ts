@@ -256,7 +256,8 @@ async function trFr(txt: string) {
 // Entrepôt de réception en Chine (agent Sounsouni) : réglage « import_hubs ».
 async function cnHub() { const h = await getDoc("settings", "import_hubs"); return h && h.cn && h.cn.address ? h.cn : null; }
 const CJ_DEF = { cnRatePerKg: 10000, cnMinD: 18, cnMaxD: 25 };
-function cjKg(v: any, d: any) { const real = (Number(v.variantWeight) || Number(d.packingWeight) || 300) / 1000; const vol = (Number(v.variantLength) || 0) * (Number(v.variantWidth) || 0) * (Number(v.variantHeight) || 0) / 1e3 / 6000; return Math.max(real, vol, 0.05); }
+// Poids réel seulement : les dimensions CJ sont celles de leur carton d'envoi, pas de l'article (l'agent reconditionne en groupage).
+function cjKg(v: any, d: any) { const real = (Number(v.variantWeight) || Number(d.packingWeight) || 300) / 1000; return Math.max(real, 0.05); }
 function cjPrice(usd: number, domUsd: number, kg: number, c: any, exp = false) { const raw = ((usd + domUsd) * c.usdToXof + kg * (exp ? c.cnExpRatePerKg : c.cnRatePerKg)) * (1 + c.margin) + (c.fixedFee || 0); return Math.ceil(raw / 100) * 100; }
 async function cjDomestic(vid: string) {
   const r = await cj("logistic/freightCalculate", { startCountryCode: "CN", endCountryCode: "CN", products: [{ quantity: 1, vid }] });
@@ -387,9 +388,9 @@ async function syncTracking() {
   return res;
 }
 // 3) Mise à jour des articles importés (par lots, les plus anciens d'abord).
-async function refreshProducts(limit: number) {
+async function refreshProducts(limit: number, prefix?: string) {
   const c = await pricingCfg();
-  const { data } = await db().from("app_data").select("id,data,updated_at").eq("collection", "products").or("id.like.ae_*,id.like.cj_*").order("updated_at", { ascending: true }).limit(limit);
+  const { data } = await db().from("app_data").select("id,data,updated_at").eq("collection", "products").or(prefix ? "id.like." + prefix + "*" : "id.like.ae_*,id.like.cj_*").order("updated_at", { ascending: true }).limit(limit);
   let upd = 0, removed = 0;
   for (const r of data || []) {
     const src = r.data && r.data.source; const prov = PROVIDERS[src]; if (!prov || !prov.refresh) continue;
@@ -462,6 +463,7 @@ Deno.serve(async (req) => {
       it2.got += k; if (k === 0 || it2.got >= it2.n) it2.done = true; await putDoc("settings", "import_queue", q2);
       return json({ success: true, kw: it.kw, imported: k, got: it2.got });
     }
+    if (b.op === "refresh_now") return json({ success: true, ...(await refreshProducts(Math.min(Number(b.limit) || 20, 30), b.prefix)) });
     if (b.op === "hub_get") return json({ success: true, hub: (await getDoc("settings", "import_hubs")) || {} });
     if (b.op === "hub_set" && b.cn) { const h = (await getDoc("settings", "import_hubs")) || { id: "import_hubs" }; h.cn = { name: String(b.cn.name || ""), phone: String(b.cn.phone || ""), province: String(b.cn.province || ""), city: String(b.cn.city || ""), address: String(b.cn.address || ""), zip: String(b.cn.zip || "") }; await putDoc("settings", "import_hubs", h); return json({ success: true, hub: h }); }
     if (b.op === "import" && Array.isArray(b.plan)) return json({ success: true, ...(await importBatch(b.plan.slice(0, 20))) });
