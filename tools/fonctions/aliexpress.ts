@@ -234,7 +234,13 @@ const PROVIDERS: Record<string, any> = {
 // Traduction gratuite (anglais → français) pour les fiches CJ.
 async function trFr(txt: string) {
   const t = String(txt || "").slice(0, 1800); if (!t.trim()) return t;
-  try { const r = await (await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=fr&dt=t&q=" + encodeURIComponent(t))).json(); return (r[0] || []).map((x: any) => x[0]).join("") || t; } catch { return t; }
+  try { const r = await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=fr&dt=t&q=" + encodeURIComponent(t)); if (r.ok) { const j = await r.json(); const o = (j[0] || []).map((x: any) => x[0]).join(""); if (o) return o; } else console.log("tr google", r.status); } catch (e) { console.log("tr google err", String(e)); }
+  // Secours : MyMemory (gratuit), par morceaux de 450 caractères.
+  try {
+    const parts = t.match(/[\s\S]{1,450}(\n|$)|[\s\S]{1,450}/g) || [t]; const out: string[] = [];
+    for (const p of parts) { const j = await (await fetch("https://api.mymemory.translated.net/get?langpair=en|fr&de=direction@sounsouni.pro&q=" + encodeURIComponent(p))).json(); out.push((j && j.responseData && j.responseData.translatedText) || p); }
+    return out.join("");
+  } catch { return t; }
 }
 // Entrepôt de réception en Chine (agent Sounsouni) : réglage « import_hubs ».
 async function cnHub() { const h = await getDoc("settings", "import_hubs"); return h && h.cn && h.cn.address ? h.cn : null; }
@@ -438,6 +444,7 @@ Deno.serve(async (req) => {
     if (b.op === "hub_get") return json({ success: true, hub: (await getDoc("settings", "import_hubs")) || {} });
     if (b.op === "hub_set" && b.cn) { const h = (await getDoc("settings", "import_hubs")) || { id: "import_hubs" }; h.cn = { name: String(b.cn.name || ""), phone: String(b.cn.phone || ""), province: String(b.cn.province || ""), city: String(b.cn.city || ""), address: String(b.cn.address || ""), zip: String(b.cn.zip || "") }; await putDoc("settings", "import_hubs", h); return json({ success: true, hub: h }); }
     if (b.op === "import" && Array.isArray(b.plan)) return json({ success: true, ...(await importBatch(b.plan.slice(0, 20))) });
+    if (b.op === "tr_test" && opsOk) return json({ out: await trFr(String(b.q || "Phone Stand Holder\nRose Gold")) });
     if (b.op === "cj_raw" && opsOk) return json(await cj(b.path, b.body, b.query));
     if (b.op === "raw" && opsOk) { const at = await accessToken(); return json(await call(null, { ...b.params, access_token: at || "" })); }
     if (!KEY() || !SECRET()) return json({ success: false, error: "missing_keys" });
