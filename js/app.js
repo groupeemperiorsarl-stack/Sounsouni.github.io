@@ -7258,6 +7258,10 @@ function placeOrder() {
     if (!seenSellerIdsInit[sidInit]) { seenSellerIdsInit[sidInit] = true; orderDraft.vendorStatuses[sidInit] = "Nouvelle"; }
   }
   
+  if (form.payment === "paiement_livraison" && snsCartHasImport()) {
+    showToast("Articles importés : le paiement se fait à la commande, pas à la livraison.");
+    return;
+  }
   if (form.payment === "paiement_livraison") {
     pushDebugLog("info", "Branche paiement_livraison atteinte", "items=" + orderDraft.items.length + " orderId=" + orderDraft.id);
     orderDraft.paymentStatus = "paid"; // rien à attendre pour un paiement à la livraison
@@ -12990,6 +12994,9 @@ function snsDeliveryMaxDays(p) {
   if (p.originCountry) { var m = String(p.importDelay || "").match(/(\d+)\D*$/); return m ? Number(m[1]) : 30; }
   return 3;
 }
+function snsCartHasImport() {
+  try { return checkoutItems().some(function (it) { var pr = findProductById(it.productId || it.id); return !!((pr && pr.originCountry) || it.originCountry); }); } catch (e) { return false; }
+}
 function snsCountryFlag(c) { var r = COUNTRY_CODES.find(function (x) { return x.country === c; }); return r ? r.label.split(" ")[0] : "🌍"; }
 
 // ===== Chargement à la demande de la partie « pro » (js/app-pro.js) =====
@@ -17746,7 +17753,14 @@ function renderCheckout() {
 
   html += '<label class="field-label">' + t("checkout_payment_mode") + '</label>';
   html += '<div style="display:flex;flex-direction:column;gap:8px;margin-top:4px">';
-  html += paymentOption("paiement_livraison", t("co_pod"), "fa-money-bill-wave");
+  // Articles importés (Chine…) : paiement d'abord, jamais à la livraison.
+  var importInCart = snsCartHasImport();
+  if (importInCart) {
+    if (state.checkoutForm.payment === "paiement_livraison") state.checkoutForm.payment = ligdicashEnabled(countryForCity(state.checkoutForm.city) || "Mali") ? "ligdicash" : "portefeuille";
+    html += '<div style="padding:10px 12px;border-radius:12px;font-size:12.5px;line-height:1.45;background:linear-gradient(135deg,#fff6d6,#ffe9a8);border:1px solid #e3b743;color:#4a3500;"><b>🇨🇳 Article importé :</b> le paiement se fait à la commande (Orange Money, Moov ou portefeuille). Sounsouni l\'achète ensuite pour vous et vous le livre dans le délai annoncé.</div>';
+  } else {
+    html += paymentOption("paiement_livraison", t("co_pod"), "fa-money-bill-wave");
+  }
   var checkoutGrandTotal = checkoutSubtotal() + fee;
   var buyerWalletBalance = state.profile ? getWallet(state.profile.phone).balance : 0;
   html += paymentOption("portefeuille", t("co_wallet_balance") + money(buyerWalletBalance) + ")", "fa-wallet", buyerWalletBalance >= checkoutGrandTotal, buyerWalletBalance < checkoutGrandTotal ? t("co_insufficient_balance") : null);
