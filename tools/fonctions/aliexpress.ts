@@ -57,7 +57,7 @@ const page = (_t: string, msg: string, ok: boolean) => new Response(null, { stat
 // Réglages modifiables dans app_data/settings « aliexpress_pricing ».
 // Livraison : AliExpress livre directement à Bamako (prix et délai réels donnés par l'API).
 // Prix = (article + livraison AliExpress) × taux × (1 + marge) + % sur la livraison + frais fixes Sounsouni.
-const DEF_PRICING = { usdToXof: 615, margin: 0.20, shipPct: 0, fixedFee: 0, maxShipF: 15000, maxDays: 30, extraDays: 2, allowNoVideo: true };
+const DEF_PRICING = { cnRatePerKg: 10000, cnMinD: 18, cnMaxD: 25, usdToXof: 615, margin: 0.20, shipPct: 0, fixedFee: 0, maxShipF: 15000, maxDays: 30, extraDays: 2, allowNoVideo: true };
 async function pricingCfg() {
   const { data } = await db().from("app_data").select("data").eq("collection", "settings").eq("id", "aliexpress_pricing").maybeSingle();
   return { ...DEF_PRICING, ...((data && data.data) || {}) };
@@ -178,7 +178,7 @@ const SOUNSOUNI_ADDR = { contact_person: "SOUNSOUNI", full_name: "SOUNSOUNI", ad
 const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 async function getDoc(col: string, id: string) { const { data } = await db().from("app_data").select("data").eq("collection", col).eq("id", id).maybeSingle(); return data ? data.data : null; }
 async function putDoc(col: string, id: string, d: any) { await db().from("app_data").upsert({ collection: col, id, data: d, updated_at: new Date().toISOString() }, { onConflict: "collection,id" }); }
-function sourceOf(productId: string) { return String(productId || "").startsWith("ae_") ? "aliexpress" : null; }
+function sourceOf(productId: string) { const p = String(productId || ""); return p.startsWith("ae_") ? "aliexpress" : p.startsWith("cj_") ? "cj" : null; }
 
 const PROVIDERS: Record<string, any> = {
   aliexpress: {
@@ -230,6 +230,101 @@ const PROVIDERS: Record<string, any> = {
   },
 };
 
+
+// Traduction gratuite (anglais → français) pour les fiches CJ.
+async function trFr(txt: string) {
+  const t = String(txt || "").slice(0, 1800); if (!t.trim()) return t;
+  try { const r = await (await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=fr&dt=t&q=" + encodeURIComponent(t))).json(); return (r[0] || []).map((x: any) => x[0]).join("") || t; } catch { return t; }
+}
+// Entrepôt de réception en Chine (agent Sounsouni) : réglage « import_hubs ».
+async function cnHub() { const h = await getDoc("settings", "import_hubs"); return h && h.cn && h.cn.address ? h.cn : null; }
+const CJ_DEF = { cnRatePerKg: 10000, cnMinD: 18, cnMaxD: 25 };
+function cjKg(v: any, d: any) { const real = (Number(v.variantWeight) || Number(d.packingWeight) || 300) / 1000; const vol = (Number(v.variantLength) || 0) * (Number(v.variantWidth) || 0) * (Number(v.variantHeight) || 0) / 1e3 / 6000; return Math.max(real, vol, 0.05); }
+function cjPrice(usd: number, domUsd: number, kg: number, c: any) { const raw = ((usd + domUsd) * c.usdToXof + kg * c.cnRatePerKg) * (1 + c.margin) + (c.fixedFee || 0); return Math.ceil(raw / 100) * 100; }
+async function cjDomestic(vid: string) {
+  const r = await cj("logistic/freightCalculate", { startCountryCode: "CN", endCountryCode: "CN", products: [{ quantity: 1, vid }] });
+  const o = ((r && r.data) || []).filter((x: any) => x.logisticPrice != null).sort((a: any, b: any) => a.logisticPrice - b.logisticPrice)[0];
+  return o ? { usd: Number(o.logisticPrice), name: String(o.logisticName), maxD: Number(String(o.logisticAging || "3").split("-").pop()) || 3 } : null;
+}
+async function cjBuild(pid: string, cat: string, c: any) {
+  const r = await cj("product/query", undefined, { pid }); const d = r && r.data; if (!d || !Array.isArray(d.variants) || !d.variants.length) return null;
+  const vs = d.variants.filter((v: any) => Number(v.variantSellPrice) > 0); if (!vs.length) return null;
+  const cheap = vs.slice().sort((a: any, b: any) => a.variantSellPrice - b.variantSellPrice)[0];
+  const dom = await cjDomestic(cheap.vid); if (!dom) return null;
+  const maxD = dom.maxD + c.cnMaxD + c.extraDays, minD = 2 + c.cnMinD + c.extraDays;
+  if (maxD > c.maxDays) return null;
+  const keys = String(d.productKeyEn || "").split("-"); const colors: string[] = [], sizes: string[] = [], colorPrices: Record<string, number> = {}, skus: any[] = [];
+  const trMap: Record<string, string> = {};
+  const uniq = [...new Set(vs.flatMap((v: any) => String(v.variantKey || "").split("-")).filter(Boolean))].slice(0, 60) as string[];
+  if (uniq.length) { const t = await trFr(uniq.join("\n")); const tl = t.split("\n"); uniq.forEach((u, i) => trMap[u] = (tl[i] || u).trim()); }
+  let minP = Infinity;
+  for (const v of vs) {
+    const parts = String(v.variantKey || "").split("-"); const c1 = trMap[parts[0]] || parts[0] || "", s1 = parts[1] ? (trMap[parts[1]] || parts[1]) : "";
+    const px = cjPrice(Number(v.variantSellPrice), dom.usd, cjKg(v, d), c); minP = Math.min(minP, px);
+    if (c1 && !colors.includes(c1)) colors.push(c1); if (s1 && !sizes.includes(s1)) sizes.push(s1);
+    if (c1) colorPrices[c1] = Math.min(colorPrices[c1] || Infinity, px);
+    skus.push({ vid: v.vid, c: c1, s: s1, usd: Number(v.variantSellPrice) });
+  }
+  const nameFr = (await trFr(String(d.productNameEn || ""))).replace(/\s+/g, " ").trim();
+  const name = nameFr.length > 90 ? nameFr.slice(0, 87).replace(/\s+\S*$/, "") + "…" : nameFr;
+  const plain = String(d.description || "").replace(/<img[^>]*>/gi, "").replace(/<\/(li|p|div|br)>|<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\n\s*\n+/g, "\n").trim().slice(0, 1200);
+  const descFr = plain ? await trFr(plain) : "";
+  const delayTxt = minD + " à " + maxD + " jours";
+  if (BAN.test(String(d.productNameEn) + " " + nameFr)) return null;
+  const imgs = (Array.isArray(d.productImageSet) ? d.productImageSet : [d.bigImage]).filter(Boolean).slice(0, 8);
+  const now = Date.now();
+  return {
+    id: "cj_" + pid, name, price: minP, stock: 999, images: imgs, colors: colors.length > 1 ? colors.slice(0, 30) : [], sizes: sizes.length > 1 ? sizes.slice(0, 30) : [],
+    colorPrices: colors.length > 1 ? colorPrices : undefined, category: cat, country: "Mali",
+    description: name + "\n\n" + (descFr ? "📋 CARACTÉRISTIQUES\n" + descFr + "\n\n" : "") + (colors.length > 1 ? "🎨 Choix : " + colors.slice(0, 15).join(", ") + "\n" : "") + (sizes.length > 1 ? "📏 Taille : " + sizes.slice(0, 15).join(", ") + "\n\n" : "\n") + "✈️ IMPORTÉ DE CHINE PAR SOUNSOUNI\nPrix tout compris jusqu'à Bamako (achat et transport). Délai : " + delayTxt + ". Livraison à domicile ou en Point de Retrait.\n\n📍 Sounsouni — Bamako, Mali",
+    sellerId: "sounsouni-officiel", shopName: "Sounsouni Officiel", sellerName: "Sounsouni Officiel", sellerType: "entreprise", sellerSector: "boutique", sellerPhone: "+22393010123",
+    moderationStatus: "approved", moderationReason: null, reportedBy: [], reportReasons: [], reportCount: 0, isQuantifiable: true,
+    createdAt: now, updatedAt: now, postedBy: "cj", originCountry: "Chine", deliveryMaxDays: maxD, importDelay: delayTxt,
+    source: "cj", cj: { pid, skus: skus.slice(0, 200), dom: dom.name, domUsd: dom.usd, syncedAt: now },
+  };
+}
+async function cjImport(plan: any[], c: any) {
+  const out: any[] = [], errors: any[] = [];
+  for (const pl of plan) {
+    let got = 0, page = 1;
+    while (got < pl.n && page <= 4) {
+      const r = await cj("product/listV2", undefined, { keyWord: pl.kw, page, size: 20 }); page++;
+      const list = (((r && r.data && r.data.content) || [])[0] || {}).productList || []; if (!list.length) break;
+      for (const it of list) {
+        if (got >= pl.n) break;
+        if (pl.must && !new RegExp(pl.must, "i").test(it.nameEn || "")) continue;
+        if (pl.not && new RegExp(pl.not, "i").test(it.nameEn || "")) continue;
+        if (BAN.test(it.nameEn || "")) continue;
+        if (await getDoc("products", "cj_" + it.id)) continue;
+        try { const p = await cjBuild(it.id, pl.cat, c); if (!p) continue; await putDoc("products", p.id, JSON.parse(JSON.stringify(p))); out.push({ id: p.id, name: p.name, price: p.price, cat: pl.cat }); got++; }
+        catch (e) { errors.push(String(e)); }
+        await sleep(400);
+      }
+    }
+  }
+  return { imported: out.length, items: out, errors: errors.slice(0, 20) };
+}
+PROVIDERS.cj = {
+  label: "CJdropshipping", payUrl: "https://cjdropshipping.com/my.html#/myCJ/orders",
+  async placeOrder(lines: any[]) {
+    const hub = await cnHub(); if (!hub) throw new Error("Adresse de l'agent en Chine manquante (Admin → Pays & marchés)");
+    const prods: any[] = []; let dom = "";
+    for (const ln of lines) {
+      const prod = await getDoc("products", ln.productId); if (!prod || !prod.cj) throw new Error("Article introuvable : " + ln.productId);
+      const sk = (prod.cj.skus || []).find((k: any) => (!ln.color || k.c === ln.color) && (!ln.size || k.s === ln.size)) || (prod.cj.skus || [])[0];
+      prods.push({ vid: sk.vid, quantity: Number(ln.qty) || 1 }); dom = dom || prod.cj.dom;
+    }
+    const r = await cj("shopping/order/createOrderV2", { orderNumber: "SNS-" + lines[0].orderId, shippingCountryCode: "CN", shippingCountry: "China", shippingProvince: hub.province || "Guangdong", shippingCity: hub.city || "Guangzhou", shippingAddress: hub.address, shippingCustomerName: hub.name || "Dramane Haidara", shippingPhone: hub.phone || "", shippingZip: hub.zip || "510000", logisticName: dom || "YTO China Domestic", fromCountryCode: "CN", products: prods });
+    console.log("cj.createOrderV2", JSON.stringify(r).slice(0, 400));
+    if (!r || !r.result || !r.data) throw new Error("CJ : " + ((r && r.message) || "refus"));
+    return [{ id: String(r.data.orderId || r.data), productId: lines.map((l) => l.productId).join(",") }];
+  },
+  async track(so: any) {
+    const r = await cj("shopping/order/getOrderDetail", undefined, { orderId: so.id }); const d = r && r.data; if (!d) return null;
+    return { status: String(d.orderStatus || ""), logistics: String(d.orderStatus || ""), trackingNo: String(d.trackNumber || ""), carrier: String(d.logisticName || ""), lastEvent: /DELIVERED/i.test(d.orderStatus) ? "Reçu par notre agent en Chine — en groupage vers Bamako" : "" };
+  },
+  async refresh(prod: any, c: any) { const np = await cjBuild(prod.cj.pid, prod.category, c); return np ? { product: { ...np, createdAt: prod.createdAt || np.createdAt } } : { gone: true }; },
+};
 // 1) Commandes payées contenant des articles importés → passées chez le fournisseur.
 async function placePending() {
   const since = new Date(Date.now() - 20 * 86400000).toISOString();
@@ -277,7 +372,7 @@ async function syncTracking() {
 // 3) Mise à jour des articles importés (par lots, les plus anciens d'abord).
 async function refreshProducts(limit: number) {
   const c = await pricingCfg();
-  const { data } = await db().from("app_data").select("id,data,updated_at").eq("collection", "products").like("id", "ae\\_%").order("updated_at", { ascending: true }).limit(limit);
+  const { data } = await db().from("app_data").select("id,data,updated_at").eq("collection", "products").or("id.like.ae_*,id.like.cj_*").order("updated_at", { ascending: true }).limit(limit);
   let upd = 0, removed = 0;
   for (const r of data || []) {
     const src = r.data && r.data.source; const prov = PROVIDERS[src]; if (!prov || !prov.refresh) continue;
@@ -338,7 +433,10 @@ Deno.serve(async (req) => {
     if (b.op === "arrived" && b.orderId) { const rec = await getDoc("importOrders", String(b.orderId)); if (!rec) return json({ success: false, error: "not_found" }); rec.state = "arrived"; rec.msg = "Arrivée à Bamako"; rec.events = (rec.events || []).concat([{ at: Date.now(), state: "arrived" }]); await putDoc("importOrders", String(b.orderId), rec); return json({ success: true }); }
     if (b.op === "retry" && b.orderId) { const rec = await getDoc("importOrders", String(b.orderId)); if (rec) { rec.state = "to_place"; rec.tries = 0; await putDoc("importOrders", String(b.orderId), rec); } return json({ success: true, placed: await placePending() }); }
     if (b.op === "pricing_get") return json({ success: true, pricing: await pricingCfg() });
-    if (b.op === "pricing_set" && b.pricing) { const cur = await pricingCfg(); const n: any = {}; for (const k of ["usdToXof", "margin", "shipPct", "fixedFee", "maxShipF", "maxDays", "extraDays"]) if (b.pricing[k] != null && isFinite(Number(b.pricing[k]))) n[k] = Number(b.pricing[k]); await putDoc("settings", "aliexpress_pricing", { ...cur, ...n, id: "aliexpress_pricing" }); return json({ success: true, pricing: await pricingCfg() }); }
+    if (b.op === "pricing_set" && b.pricing) { const cur = await pricingCfg(); const n: any = {}; for (const k of ["cnRatePerKg", "cnMinD", "cnMaxD", "usdToXof", "margin", "shipPct", "fixedFee", "maxShipF", "maxDays", "extraDays"]) if (b.pricing[k] != null && isFinite(Number(b.pricing[k]))) n[k] = Number(b.pricing[k]); await putDoc("settings", "aliexpress_pricing", { ...cur, ...n, id: "aliexpress_pricing" }); return json({ success: true, pricing: await pricingCfg() }); }
+    if (b.op === "import" && b.source === "cj" && Array.isArray(b.plan)) return json({ success: true, ...(await cjImport(b.plan.slice(0, 20), await pricingCfg())) });
+    if (b.op === "hub_get") return json({ success: true, hub: (await getDoc("settings", "import_hubs")) || {} });
+    if (b.op === "hub_set" && b.cn) { const h = (await getDoc("settings", "import_hubs")) || { id: "import_hubs" }; h.cn = { name: String(b.cn.name || ""), phone: String(b.cn.phone || ""), province: String(b.cn.province || ""), city: String(b.cn.city || ""), address: String(b.cn.address || ""), zip: String(b.cn.zip || "") }; await putDoc("settings", "import_hubs", h); return json({ success: true, hub: h }); }
     if (b.op === "import" && Array.isArray(b.plan)) return json({ success: true, ...(await importBatch(b.plan.slice(0, 20))) });
     if (b.op === "cj_raw" && opsOk) return json(await cj(b.path, b.body, b.query));
     if (b.op === "raw" && opsOk) { const at = await accessToken(); return json(await call(null, { ...b.params, access_token: at || "" })); }

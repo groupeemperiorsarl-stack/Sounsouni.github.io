@@ -13000,7 +13000,7 @@ function snsDeliveryMaxDays(p) {
 // tenue à jour par le serveur. Chargé seulement pour les commandes concernées.
 var SNS_IMPORT_STEPS = [["placed", "Commandée en Chine"], ["shipped", "Expédiée depuis la Chine"], ["arrived", "Arrivée à Bamako"]];
 window._snsImp = window._snsImp || {};
-function snsOrderHasImport(o) { return !!(o && o.items || []).length && o.items.some(function(it) { return String(it.productId || "").indexOf("ae_") === 0; }); }
+function snsOrderHasImport(o) { return !!(o && o.items || []).length && o.items.some(function(it) { return /^(ae|cj)_/.test(String(it.productId || "")); }); }
 function snsImportRec(o) {
   if (!snsOrderHasImport(o)) return null;
   var c = window._snsImp[o.id];
@@ -13025,9 +13025,9 @@ function snsImportTimeline(o, admin) {
   if (so) h += '<div style="margin-top:4px;">Suivi : <b>' + esc(so.trackingNo) + '</b>' + (so.lastEvent ? ' · ' + esc(so.lastEvent) : '') + '</div>';
   if (admin && rec) {
     if (rec.state === "error") h += '<div style="margin-top:4px;color:var(--danger);">⚠️ ' + esc(rec.msg || "Erreur") + '</div><button class="btn-secondary" style="margin-top:6px;" data-action="imp-retry" data-value="' + esc(o.id) + '">Réessayer</button> ';
-    if (rec.state === "placed") h += '<a class="btn-secondary" style="margin-top:6px;display:inline-block;" href="' + esc(rec.payUrl || "https://www.aliexpress.com/p/order/index.html") + '" target="_blank" rel="noopener">💳 Payer sur AliExpress</a> ';
+    if (rec.state === "placed") h += '<a class="btn-secondary" style="margin-top:6px;display:inline-block;" href="' + esc(rec.payUrl || "https://www.aliexpress.com/p/order/index.html") + '" target="_blank" rel="noopener">💳 Payer sur ' + (rec.source === "cj" ? "CJdropshipping" : "AliExpress") + '</a> ';
     if (rec.state === "placed" || rec.state === "shipped") h += '<button class="btn-primary" style="margin-top:6px;" data-action="imp-arrived" data-value="' + esc(o.id) + '">📦 Arrivé à Bamako</button>';
-    (rec.supplierOrders || []).forEach(function(x) { if (x.id) h += '<div style="opacity:.7;margin-top:2px;">N° AliExpress : ' + esc(x.id) + (x.status ? ' · ' + esc(x.status) : '') + '</div>'; });
+    (rec.supplierOrders || []).forEach(function(x) { if (x.id) h += '<div style="opacity:.7;margin-top:2px;">N° fournisseur : ' + esc(x.id) + (x.status ? ' · ' + esc(x.status) : '') + '</div>'; });
   }
   return h + '</div>';
 }

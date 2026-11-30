@@ -8012,7 +8012,21 @@ __lzPro.renderAdminPays = function () {
     [["usdToXof", "Taux (F pour 1 $)"], ["margin", "Marge (0,20 = 20 %)"], ["shipPct", "Part livraison en plus (0,10 = 10 %)"], ["fixedFee", "Frais fixes Sounsouni (F)"], ["maxShipF", "Livraison max acceptée (F)"], ["maxDays", "Délai max accepté (jours)"], ["extraDays", "Jours ajoutés au délai affiché"]].forEach(function (f) {
       html += '<label style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;margin:3px 0;">' + f[1] + '<input type="number" step="any" data-imp-k="' + f[0] + '" value="' + esc(String(P[f[0]] == null ? "" : P[f[0]])) + '" style="width:110px;"></label>';
     });
+    [["cnRatePerKg", "Groupage Chine → Bamako (F par kg)"], ["cnMinD", "Groupage : délai mini (jours)"], ["cnMaxD", "Groupage : délai maxi (jours)"]].forEach(function (f) {
+      html += '<label style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;margin:3px 0;">' + f[1] + '<input type="number" step="any" data-imp-k="' + f[0] + '" value="' + esc(String(P[f[0]] == null ? "" : P[f[0]])) + '" style="width:110px;"></label>';
+    });
     html += '<button class="btn-primary" style="margin-top:8px;" data-action="adm-pays-imp-save"><i class="fa-solid fa-save"></i> Enregistrer les prix</button><div style="font-size:11px;color:var(--text-dim);margin-top:4px;">Les articles existants sont recalculés chaque nuit.</div>';
+  }
+  html += '</div>';
+  var H = window._snsHub;
+  if (H === undefined) { window._snsHub = null; admImpCall({ op: "hub_get" }).then(function (j) { if (j && j.hub) { window._snsHub = j.hub.cn || {}; render(); } }); }
+  html += '<div class="card-row" style="flex-direction:column;align-items:stretch;margin-top:12px;"><div style="font-weight:800;margin-bottom:4px;">📦 Agent de réception en Chine</div><div style="font-size:11.5px;color:var(--text-dim);margin-bottom:8px;">Les commandes CJdropshipping sont livrées à cette adresse, puis envoyées en groupage vers Bamako. Écrire l\'adresse en chinois ou en pinyin, comme sur les colis.</div>';
+  if (!H) html += '<div style="font-size:12px;">Chargement…</div>';
+  else {
+    [["name", "Nom"], ["phone", "Téléphone (Chine)"], ["province", "Province"], ["city", "Ville"], ["address", "Adresse complète"], ["zip", "Code postal"]].forEach(function (f) {
+      html += '<label style="display:flex;flex-direction:column;gap:3px;font-size:12.5px;margin:3px 0;">' + f[1] + '<input data-hub-k="' + f[0] + '" value="' + esc(String(H[f[0]] || "")) + '" style="width:100%;box-sizing:border-box;"></label>';
+    });
+    html += '<button class="btn-primary" style="margin-top:8px;" data-action="adm-pays-hub-save"><i class="fa-solid fa-save"></i> Enregistrer l\'adresse</button>';
   }
   html += '</div>';
   return html;
@@ -8028,6 +8042,7 @@ function admPaysReadRoutes(cfg) {
   return cfg;
 }
 function admPaysAction(e, btn, action, value) {
+  if (action === "adm-pays-hub-save") { var cn = {}; document.querySelectorAll("[data-hub-k]").forEach(function (el) { cn[el.getAttribute("data-hub-k")] = el.value.trim(); }); if (!cn.address || !cn.phone) { showToast("Adresse et téléphone obligatoires"); return; } admImpCall({ op: "hub_set", cn: cn }).then(function (j) { if (j && j.success) { window._snsHub = j.hub.cn; showToast("Adresse enregistrée"); render(); } else showToast("Échec"); }); return; }
   if (action === "adm-pays-imp-save") { var np = {}; document.querySelectorAll("[data-imp-k]").forEach(function (el) { if (el.value !== "") np[el.getAttribute("data-imp-k")] = Number(String(el.value).replace(",", ".")); }); admImpCall({ op: "pricing_set", pricing: np }).then(function (j) { if (j && j.pricing) { window._snsImpPricing = j.pricing; showToast("Prix enregistrés"); render(); } else showToast("Échec"); }); return; }
   var cfg = admPaysCfg();
   if (action === "adm-pays-scope") { state.adminCountryScope = value || null; render(); return; }
