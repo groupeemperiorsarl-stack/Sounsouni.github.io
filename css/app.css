@@ -5197,3 +5197,9 @@ button:active, .btn:active, .chip:active, [data-action]:active { filter: brightn
 .imp-sw i{display:inline-block;width:14px;height:14px;border-radius:50%;border:1px solid rgba(0,0,0,.2);flex:0 0 14px}
 .imp-sw i.img{background-size:cover;background-position:center}
 .imp-sheet > .imp-desc:first-child{margin-bottom:4px}
+
+.imp-modes.three{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.imp-modes.three .imp-mode{padding:8px 3px}.imp-modes.three .imp-mode b{font-size:12px}.imp-modes.three .imp-mode span{font-size:9.5px}
+.imp-note{font-size:11.5px;line-height:1.4;border-radius:10px;padding:7px 9px}
+.imp-note.warn{background:#fff6d6;border:1px solid #e3b743;color:#4a3500}
+.imp-note.ok{background:rgba(27,94,32,.08);border:1px solid #1b5e20}

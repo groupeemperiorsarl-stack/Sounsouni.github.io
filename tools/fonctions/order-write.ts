@@ -80,7 +80,12 @@ function expressDelta(prod: any, color: unknown, base: number): number {
   const ep = color && prod.expressPrices && Number(prod.expressPrices[String(color)]) > 0 ? Number(prod.expressPrices[String(color)]) : num(prod.expressPrice);
   return ep > 0 ? Math.max(0, ep - base) : 0;
 }
+function seaUnit(prod: any, color: unknown): number {
+  const sp = prod.sea || {}; const v = color && sp.prices && Number(sp.prices[String(color)]) > 0 ? Number(sp.prices[String(color)]) : num(sp.price);
+  return v > 0 ? v : 0;
+}
 function unitPrice(prod: any, qty: number, color: unknown, ship?: unknown): number {
+  if (ship === "sea" && isImport(prod.id)) { const su = seaUnit(prod, color); if (su > 0) return su; }
   const u = unitPrice0(prod, qty, color);
   if (ship !== "express" || !isImport(prod.id)) return u;
   let base = num(prod.price); const cp = prod.colorPrices;
@@ -176,7 +181,8 @@ Deno.serve(async (req) => {
         prods[pid] = prod;
         if (callerIds.includes(prod.sellerId)) return fail(409, "own_product");
         const qty = Math.max(1, Math.min(10000, Math.round(num(it.qty))));
-        const ship = isImport(pid) && it.impShip === "express" && num(prod.expressPrice) > 0 ? "express" : null;
+        const ship = isImport(pid) && it.impShip === "express" && num(prod.expressPrice) > 0 ? "express"
+          : isImport(pid) && it.impShip === "sea" && prod.sea && num(prod.sea.price) > 0 && impTotal[pid] >= num(prod.sea.minQty) ? "sea" : null;
         const unit = unitPrice(prod, isImport(pid) ? impTotal[pid] : qty, it.color || null, ship);
         clientSubtotal += num(it.price) * qty;
         subtotal += unit * qty;

@@ -5384,7 +5384,8 @@ function itemVariant(it) {
   var parts = [];
   if (it.color) parts.push(translateColorName(it.color));
   if (it.size) parts.push(it.size);
-  if (it.impShip === "express") parts.push("⚡ Express");
+  if (it.impShip === "express") parts.push("⚡ Express aérien");
+  if (it.impShip === "sea") parts.push("🚢 Maritime");
   return parts.length ? " (" + parts.map(esc).join(", ") + ")" : "";
 }
 
@@ -5413,6 +5414,11 @@ function getTieredPrice(product, qty, color, ship) {
   var col = color !== undefined ? color : product.color;
   var base = colorBasePrice(product, col);
   var imp = snsIsImport(product);
+  var sh0 = ship !== undefined ? ship : product.impShip;
+  if (imp && sh0 === "sea" && product.sea && Number(product.sea.price) > 0) {
+    var sp = col && product.sea.prices && Number(product.sea.prices[col]) > 0 ? Number(product.sea.prices[col]) : Number(product.sea.price);
+    return sp;
+  }
   // Article importé dans le panier : le palier suit la quantité TOTALE de
   // l'article (toutes couleurs et tailles confondues), comme sur Alibaba.
   if (imp && product.lineId) qty = snsCartQtyFor(product.id) || qty;
@@ -17080,6 +17086,7 @@ function snsImpState(p) {
 }
 function snsImpDelay(p, mode) {
   if (mode === "express") return p.expressDelay || "5 à 10 jours ouvrables";
+  if (mode === "sea") return (p.sea && p.sea.delay) || "45 à 60 jours";
   var d = String(p.importDelay || "");
   return /ouvrables/.test(d) ? d : "16 à 21 jours ouvrables";
 }
@@ -17102,6 +17109,7 @@ function snsImpSummary(p) {
   var tot = snsImpTotalQty(st), sub = 0, parts = [];
   snsImpVariants(p).forEach(function (v) { var q = Number(st.qty[snsImpKey(v)]) || 0; if (!q) return; var u = getTieredPrice(p, Math.max(tot, 1), v.c || null, st.ship); sub += u * q; parts.push(esc(snsImpLabel(v)) + ' × ' + q); });
   if (!tot) return '<div class="imp-sum empty">Choisissez au moins un modèle et sa quantité.</div>';
+  if (st.ship === "sea" && p.sea && tot < Number(p.sea.minQty)) return '<div class="imp-sum empty">🚢 Maritime : encore ' + (Number(p.sea.minQty) - tot) + ' pièce(s) à ajouter pour atteindre 1 m³ (minimum ' + p.sea.minQty + ').</div>';
   var tiers = (p.tieredPricing || []).slice().sort(function (a, b) { return a.minQty - b.minQty; }), tl = "1 à " + ((tiers[0] && tiers[0].minQty - 1) || "…");
   tiers.forEach(function (t2, i) { if (tot >= t2.minQty) tl = tiers[i + 1] ? t2.minQty + " à " + (tiers[i + 1].minQty - 1) : t2.minQty + " et plus"; });
   var rl = snsBamakoFeeRange("relais"), ex = snsBamakoFeeRange("express");
@@ -17120,9 +17128,14 @@ function snsImportDetail(p) {
   var hasExp = Number(p.expressPrice) > 0, tot = snsImpTotalQty(st);
   var h = '<div class="imp-sheet">' + snsImpDescription(p, st);
   // 1. Mode d'envoi (toujours les deux : fret aérien standard et express)
-  h += '<div class="imp-label">Mode d\'envoi depuis la Chine</div><div class="imp-modes">';
+  h += '<div class="imp-label">Mode d\'envoi depuis la Chine</div><div class="imp-modes' + (p.sea && Number(p.sea.price) > 0 ? ' three' : '') + '">';
   h += '<button class="imp-mode' + (st.ship === "standard" ? ' on' : '') + '" data-action="imp-ship" data-value="standard"><b>✈️ Standard aérien</b><span>Fret aérien · ' + esc(snsImpDelay(p, "standard")) + '</span><em>' + m(getTieredPrice(p, 1, null, "standard")) + '</em></button>';
-  h += '<button class="imp-mode' + (st.ship === "express" ? ' on' : '') + (hasExp ? '' : ' off') + '" data-action="imp-ship" data-value="express"><b>⚡ Express aérien</b><span>Fret aérien rapide · ' + esc(snsImpDelay(p, "express")) + '</span><em>' + (hasExp ? m(getTieredPrice(p, 1, null, "express")) : 'Bientôt') + '</em></button></div>';
+  h += '<button class="imp-mode' + (st.ship === "express" ? ' on' : '') + (hasExp ? '' : ' off') + '" data-action="imp-ship" data-value="express"><b>⚡ Express aérien</b><span>Fret aérien rapide · ' + esc(snsImpDelay(p, "express")) + '</span><em>' + (hasExp ? m(getTieredPrice(p, 1, null, "express")) : 'Bientôt') + '</em></button>';
+  var sea = p.sea && Number(p.sea.price) > 0 ? p.sea : null, seaOk = sea && tot >= Number(sea.minQty);
+  if (sea) h += '<button class="imp-mode' + (st.ship === "sea" ? ' on' : '') + (seaOk ? '' : ' off') + '" data-action="imp-ship" data-value="sea"><b>🚢 Maritime</b><span>Bateau · ' + esc(sea.delay || "45 à 60 jours") + '</span><em>' + m(getTieredPrice(p, 1, null, "sea")) + '</em></button>';
+  h += '</div>';
+  if (sea && !seaOk) h += '<div class="imp-note warn">🚢 <b>Maritime à partir de ' + sea.minQty + ' pièces</b> (1 m³ minimum).' + (tot ? ' Vous en avez choisi ' + tot + ' : ajoutez-en ' + (sea.minQty - tot) + ' pour débloquer le bateau.' : '') + '</div>';
+  else if (sea && st.ship === "sea") h += '<div class="imp-note ok">🚢 <b>Maritime choisi</b> · ' + tot + ' pièces ≈ ' + (Math.round(tot * (Number(sea.m3) || 0) * 100) / 100) + ' m³ (minimum 1 m³ atteint ✓).</div>';
   h += '<div class="imp-mini">Jours ouvrables = du lundi au vendredi. Les prix suivent le mode choisi.</div>';
   // 2. Prix tout compris
   h += '<div class="imp-price"><div class="imp-price-main">' + m(getTieredPrice(p, Math.max(tot, 1), null, st.ship)) + ' <small>/ pièce</small></div><div class="imp-price-note">✈️ Prix <b>article + transport jusqu\'à Bamako</b> compris · disponible à notre base de <b>Bougouba</b></div></div>';
@@ -17188,6 +17201,7 @@ function snsImpAdd(pid, thenCart) {
   var st = snsImpState(p), lines = [];
   snsImpVariants(p).forEach(function (v) { var q = Number(st.qty[snsImpKey(v)]) || 0; if (q > 0) lines.push({ v: v, q: Math.min(q, 10000) }); });
   if (!lines.length) { showToast("Choisissez au moins un modèle et écrivez sa quantité."); return; }
+  if (st.ship === "sea" && p.sea && snsImpTotalQty(st) < Number(p.sea.minQty)) { showToast("Maritime : il faut au moins " + p.sea.minQty + " pièces (1 m³). Ajoutez des pièces ou choisissez l'avion."); return; }
   if (isProductHiddenFromPublic(p) || p.stock <= 0) { showToast(t("toast_out_of_stock")); return; }
   if (blockedByMissingInternationalLogistics(p)) { showToast(t("dt_no_intl_delivery_yet")); return; }
   if (cartDetails().some(function (it) { return it.sellerType === "international"; })) { showToast(t("dt_cannot_mix_local_into_intl")); return; }
@@ -17212,6 +17226,7 @@ function snsImpQtyInput(el) {
   state.impD.qty[el.getAttribute("data-value")] = v;
   var row = el.closest(".imp-row"); if (row) row.classList.toggle("on", v > 0);
   var sum = document.getElementById("imp-sum"); if (sum) sum.innerHTML = snsImpSummary(p);
+  if (p.sea) { clearTimeout(window._impSeaT); window._impSeaT = setTimeout(function () { var a = document.activeElement, k = a && a.getAttribute && a.getAttribute("data-value"); render(); if (k) { var n = document.querySelector('.imp-q input[data-value="' + k.replace(/"/g, '\\"') + '"]'); if (n) { n.focus(); try { var L = n.value.length; n.setSelectionRange(L, L); } catch (e) {} } } }, 900); }
 }
 function snsOriginBadge(p) {
   if (!p || !p.originCountry) return "";
@@ -17638,7 +17653,7 @@ function renderCart() {
         if (item.size) variant.push(item.size);
         html += '<div style="font-size:10px;color:var(--text-dim);">' + variant.map(esc).join(" · ") + '</div>';
       }
-      if (snsIsImport(item)) html += '<div style="font-size:10px;font-weight:700;color:#1b5e20;">' + (item.impShip === "express" ? "⚡ Express · " + esc(item.expressDelay || "5 à 10 jours ouvrables") : "✈️ Standard · " + esc(item.importDelay || "16 à 21 jours ouvrables")) + '</div>';
+      if (snsIsImport(item)) html += '<div style="font-size:10px;font-weight:700;color:#1b5e20;">' + (item.impShip === "express" ? "⚡ Express aérien · " + esc(item.expressDelay || "5 à 10 jours ouvrables") : item.impShip === "sea" ? "🚢 Maritime · " + esc((item.sea && item.sea.delay) || "45 à 60 jours") : "✈️ Standard aérien · " + esc(snsImpDelay(item, "standard"))) + '</div>';
       html += '</div>';
       html += '<div class="qty-control" style="padding:2px 6px;">';
       html += '<button data-action="cart-qty" data-value="' + item.lineId + '" data-delta="-1"><i class="fa-solid fa-minus"></i></button>';
@@ -23682,7 +23697,7 @@ root.addEventListener("click", function(e) {
       requirePasswordSetup("buyNow", { productId: value, qty: state.selectedQty, color: state.selectedColor, size: state.selectedSize });
       break;
     }
-    case "imp-ship": { var ipr = findProductById(state.impD && state.impD.pid); if (value === "express" && !(ipr && Number(ipr.expressPrice) > 0)) { showToast("L'envoi Express sera disponible pour cet article d'ici quelques heures."); break; } if (state.impD) state.impD.ship = value === "express" ? "express" : "standard"; render(); break; }
+    case "imp-ship": { var ipr = findProductById(state.impD && state.impD.pid); if (value === "express" && !(ipr && Number(ipr.expressPrice) > 0)) { showToast("L'envoi Express sera disponible pour cet article d'ici quelques heures."); break; } if (value === "sea" && !(ipr && ipr.sea && Number(ipr.sea.price) > 0)) break; if (state.impD) state.impD.ship = value === "express" ? "express" : value === "sea" ? "sea" : "standard"; render(); break; }
     case "imp-recv": if (state.impD) state.impD.recv = value; render(); break;
     case "imp-all": if (state.impD) state.impD.all = !state.impD.all; render(); break;
     case "imp-desc": if (state.impD) state.impD.desc = !state.impD.desc; render(); break;

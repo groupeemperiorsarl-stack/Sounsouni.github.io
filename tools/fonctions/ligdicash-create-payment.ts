@@ -125,7 +125,8 @@ for (const it of items) {
 const prod = await getDoc("products", String(it.productId || ""));
 const qty = Math.max(1, Math.round(num(it.qty)));
 const tq = impTot[String(it.productId || "")] || qty;
-expected += prod ? tierUnit(prod, tq) * qty : num(it.price) * qty;
+const sea = it.impShip === "sea" && prod && prod.sea ? (it.color && prod.sea.prices && num(prod.sea.prices[it.color]) > 0 ? num(prod.sea.prices[it.color]) : num(prod.sea.price)) : 0;
+expected += prod ? (sea > 0 ? Math.min(sea, tierUnit(prod, tq)) : tierUnit(prod, tq)) * qty : num(it.price) * qty;
 }
 const subtotal = o.isInternational ? num(o.subtotalInr) : num(o.subtotal);
 if (subtotal + 1 < expected) return json({ success: false, error: "price_changed" }, 409);
