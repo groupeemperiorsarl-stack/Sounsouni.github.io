@@ -259,7 +259,8 @@ async function geminiModels(gk: string) {
   try { const j = await (await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100", { headers: { "x-goog-api-key": gk } })).json();
     const all = (j.models || []).filter((m: any) => (m.supportedGenerationMethods || []).includes("generateContent")).map((m: any) => String(m.name).replace("models/", "")).filter((n: string) => /flash/.test(n) && !/image|tts|audio|live|thinking|exp|preview/.test(n));
     all.sort((a: string, b: string) => (/lite/.test(b) ? 1 : 0) - (/lite/.test(a) ? 1 : 0) || b.localeCompare(a));
-    _gm = all.slice(0, 3);
+    const pref = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"];
+    _gm = pref.filter((n) => all.includes(n)).concat(all.filter((n: string) => !pref.includes(n))).slice(0, 6);
   } catch { _gm = []; }
   return _gm!;
 }
@@ -483,16 +484,17 @@ async function enrichDesc(limit: number) {
   for (const r of data || []) {
     const p = r.data; const raw = String(p.description || "").split(/🎨|📏|✈️|📍/)[0].slice(0, 1800);
     const prompt = "Tu rédiges la fiche d'un article vendu au Mali (boutique en ligne Sounsouni). À partir du nom et du texte ci-dessous, réponds UNIQUEMENT en JSON {\"intro\":string,\"specs\":[[string,string]],\"tips\":string}. intro : 2 à 3 phrases simples qui donnent envie (usage, occasions), sans inventer. specs : 4 à 10 lignes [caractéristique, valeur] courtes (matière, taille, poids, contenu du colis, compatibilité…), seulement ce qui est dans le texte. tips : conseils d'utilisation ou d'entretien en 1 à 2 phrases, ou \"\" si rien d'utile. Pas de marque, pas de prix, pas de délai de livraison.\nNOM : " + p.name + "\nTEXTE :\n" + raw;
-    let det: any = null;
-    for (const model of await geminiModels(gk)) {
+    let det: any = null; let q429 = 0;
+    const models = await geminiModels(gk);
+    for (const model of models) {
       try {
         const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": gk }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.3 } }) });
-        if (!res.ok) { console.log("enrich", model, res.status); if (res.status === 429) return { done, reason: "quota" }; continue; }
+        if (!res.ok) { console.log("enrich", model, res.status); if (res.status === 429) q429++; continue; }
         const j = await res.json(); const o = JSON.parse(j.candidates[0].content.parts[0].text);
         if (o && o.intro) { det = { intro: String(o.intro).slice(0, 600), specs: (Array.isArray(o.specs) ? o.specs : []).filter((x: any) => Array.isArray(x) && x[0] && x[1]).slice(0, 12).map((x: any) => [String(x[0]).slice(0, 40), String(x[1]).slice(0, 120)]), tips: String(o.tips || "").slice(0, 400) }; break; }
       } catch (e) { console.log("enrich err", String(e)); }
     }
-    if (!det) continue;
+    if (!det) { if (q429 >= models.length) return { done, reason: "quota" }; continue; }
     await db().from("app_data").update({ data: { ...p, details: det }, updated_at: new Date().toISOString() }).eq("collection", "products").eq("id", r.id);
     done++; await sleep(300);
   }
