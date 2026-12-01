@@ -5384,6 +5384,7 @@ function itemVariant(it) {
   var parts = [];
   if (it.color) parts.push(translateColorName(it.color));
   if (it.size) parts.push(it.size);
+  if (it.impShip === "express") parts.push("⚡ Express");
   return parts.length ? " (" + parts.map(esc).join(", ") + ")" : "";
 }
 
@@ -17634,6 +17635,7 @@ function renderCart() {
         if (item.size) variant.push(item.size);
         html += '<div style="font-size:10px;color:var(--text-dim);">' + variant.map(esc).join(" · ") + '</div>';
       }
+      if (snsIsImport(item)) html += '<div style="font-size:10px;font-weight:700;color:#1b5e20;">' + (item.impShip === "express" ? "⚡ Express · " + esc(item.expressDelay || "5 à 10 jours ouvrables") : "✈️ Standard · " + esc(item.importDelay || "16 à 21 jours ouvrables")) + '</div>';
       html += '</div>';
       html += '<div class="qty-control" style="padding:2px 6px;">';
       html += '<button data-action="cart-qty" data-value="' + item.lineId + '" data-delta="-1"><i class="fa-solid fa-minus"></i></button>';
