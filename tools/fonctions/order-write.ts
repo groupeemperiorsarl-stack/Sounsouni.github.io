@@ -64,7 +64,7 @@ const LOCKED_AFTER_CREATION = ["country", "intlCountry", "intlCurrency", "buyerI
 const SERVER_ONLY = ["otp", "codeRetrait", "codeDepot", "deliveryVerified", "deliveryVerifiedAt", "deliveryVerifiedBy", "stockReserved", "stockReleased", "walletPaid", "paymentIssue",
   "affiliateCommissionCredited", "sellerPayoutSettled", "commissionAmount", "commissionSettled", "commissionSettledAt", "payoutId"];
 const PAYMENT_FIELDS = ["payment", "paymentStatus", "paidAt", "paymentRef", "paymentOperator", "paidAmount"];
-const PAYMENTS = ["paiement_livraison", "portefeuille", "ligdicash", "manuel_international"];
+const PAYMENTS = ["paiement_livraison", "portefeuille", "ligdicash", "manuel_international", "siege_banque"];
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 const fail = (status: number, error: string, extra: Record<string, unknown> = {}) => json({ success: false, error, ...extra }, status);
 const num = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : Number(v) || 0);
@@ -166,6 +166,7 @@ Deno.serve(async (req) => {
       if (isIntl && !["ligdicash", "manuel_international"].includes(data.payment)) return fail(400, "payment_not_supported");
       if (!isIntl && data.payment === "manuel_international") return fail(400, "payment_not_supported");
       if (isDigital && data.payment === "paiement_livraison") return fail(400, "payment_not_supported");
+      if (isIntl && data.payment === "siege_banque") return fail(400, "payment_not_supported");
 
       // ---- Vrais prix, vrais vendeurs, stock ----
       const items: any[] = [];
@@ -194,6 +195,10 @@ Deno.serve(async (req) => {
         if (!isDigital && typeof st === "number" && st < qtyByProduct[pid]) return fail(409, "out_of_stock", { productId: pid });
       }
       const sellerIds = [...new Set(items.map((it) => it.sellerId).filter(Boolean))] as string[];
+      if (data.deliveryMode === "siege") {
+        if (isIntl || sellerIds.some((x) => x !== "sounsouni-officiel")) return fail(400, "siege_not_allowed");
+        data.deliveryFee = 0;
+      }
       // Pas d'achat à soi-même, même avec un autre compte du même numéro.
       if (callerPhone) {
         for (const sid of sellerIds) {
@@ -284,6 +289,7 @@ Deno.serve(async (req) => {
       if (data.payment === "paiement_livraison") data.paymentStatus = "paid"; // rien à payer d'avance (l'app l'affiche ainsi)
       else if (data.payment === "ligdicash") data.paymentStatus = "pending_payment";
       else if (data.payment === "manuel_international") data.paymentStatus = "pending_verification";
+      else if (data.payment === "siege_banque") data.paymentStatus = "pending_verification"; // reçu vérifié par l'admin (fonction caisse-paiement)
       else if (data.payment === "portefeuille") {
         if (!buyerAcc || !buyerAcc.phone) return fail(400, "no_wallet_phone");
         if (body.walletPay === true) {
@@ -362,7 +368,7 @@ Deno.serve(async (req) => {
     out.id = docId;
     for (const f of LOCKED_AFTER_CREATION) { if (f in existingOrder) out[f] = existingOrder[f]; else delete out[f]; }
     for (const f of SERVER_ONLY) { if (f in existingOrder) out[f] = existingOrder[f]; else delete out[f]; }
-    const onlineUnpaid = existingOrder.payment === "ligdicash" && existingOrder.paymentStatus !== "paid";
+    const onlineUnpaid = (existingOrder.payment === "ligdicash" || existingOrder.payment === "siege_banque") && existingOrder.paymentStatus !== "paid";
     if (!isStaff) {
       for (const f of PAYMENT_FIELDS) { if (f in existingOrder) out[f] = existingOrder[f]; else delete out[f]; }
       if (onlineUnpaid && out.status && out.status !== existingOrder.status && out.status !== "Annulée") out.status = existingOrder.status;

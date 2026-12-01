@@ -122,7 +122,7 @@ const SHARED_KEYS = [
 // Audit 30/10/2026 (BDD-3/4/5, CMD-4) : collections privées — plus lisibles
 // ni modifiables directement ; lues via personal-data (« privates »),
 // écrites via secure-write (chacun ne touche qu'à ses propres fiches).
-var PRIVATE_KEYS = ["verificationRequests", "livreurApplications", "relaisApplications", "relaisEditRequests", "autreQuartierApplications", "adminConversations", "fcmTokens", "pushSubscriptions", "externalParcelChangeRequests", "passwordRecoveryRequests", "pendingPayments", "disputes", "externalParcels"];
+var PRIVATE_KEYS = ["verificationRequests", "livreurApplications", "relaisApplications", "relaisEditRequests", "autreQuartierApplications", "adminConversations", "fcmTokens", "pushSubscriptions", "externalParcelChangeRequests", "passwordRecoveryRequests", "pendingPayments", "disputes", "externalParcels", "cashPayments"];
 var SECURE_WRITE_COLLECTIONS = ["accounts", "products", "boosts", "cagnottes", "bookings", "reviews"].concat(PRIVATE_KEYS, ["settings", "nationalAdmins", "sourcingAgentWhitelist", "group2GlobalWhitelist", "apiPartners", "webhookPartners", "dashboardPartners", "platformCommissions", "vipAds"]);
 // Lit la réponse d'une fonction serveur. Si ce n'est pas du JSON (fonction
 // plantée, limite atteinte...), on garde le vrai code HTTP et le début du
@@ -7135,6 +7135,26 @@ function placeInternationalOrder() {
   finalizeOrder(orderDraft, { simulated: false });
 }
 
+var SNS_SIEGE_LABEL = "Retrait au siège Sounsouni (Bougouba, face à Sotelco)";
+function snsSiegeOk(items) {
+  items = items || checkoutItems();
+  return items.length > 0 && items.every(function(it) { return it.sellerId === "sounsouni-officiel"; });
+}
+var SNS_CAISSE_URL = "https://oyavnyflqnvqiysgvefl.supabase.co/functions/v1/caisse-paiement";
+function snsCaisseCall(body) {
+  return fetch(SNS_CAISSE_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Session-Token": state.sessionToken || "" }, body: JSON.stringify(body) })
+    .then(function(r) { return r.json().catch(function() { return { success: false, error: "Réponse invalide" }; }); })
+    .catch(function() { return { success: false, error: "Pas de connexion" }; });
+}
+function snsCaisseSettings() {
+  if (state._caisseCfg) return state._caisseCfg;
+  if (!state._caisseCfgLoading) {
+    state._caisseCfgLoading = true;
+    snsCaisseCall({ op: "settings_get" }).then(function(r) { state._caisseCfgLoading = false; if (r && r.settings) { state._caisseCfg = r.settings; render(); } });
+  }
+  return null;
+}
+
 function placeOrder() {
   pushDebugLog("info", "placeOrder() appelé", "payment=" + (state.checkoutForm && state.checkoutForm.payment));
   var items = checkoutItems();
@@ -7153,9 +7173,13 @@ function placeOrder() {
     showToast(t("dt_delivery_impossible") + mismatchedItem.name + t("dt_sold_other_country"));
     return;
   }
+  var isSiege = form.deliveryMode === "siege" && snsSiegeOk(items);
+  if (form.deliveryMode === "siege" && !isSiege) form.deliveryMode = "express";
   var isRelais = form.deliveryMode === "relais";
 
-  if (isRelais) {
+  if (isSiege) {
+    // rien à vérifier : le client vient chercher au siège
+  } else if (isRelais) {
     if (!form.relaisShopId) {
       showToast(t("toast_choose_pickup_to_collect"));
       state.showAddressRequiredPopup = true;
@@ -7193,7 +7217,7 @@ function placeOrder() {
   }
 
   var realFees = computeRealDeliveryFees(form.buyerLat, form.buyerLng, form.city, form.expressCommune, form.expressQuartier, form.zone);
-  var deliveryFee = isRelais ? realFees.relaisFee : realFees.expressFee;
+  var deliveryFee = isSiege ? 0 : isRelais ? realFees.relaisFee : realFees.expressFee;
   var subtotal = checkoutSubtotal();
   var orderId = uid();
 
@@ -7214,10 +7238,10 @@ function placeOrder() {
     deliveryFee: deliveryFee,
     total: subtotal + deliveryFee,
     city: form.city,
-    zone: isRelais
+    zone: isSiege ? "Siège Sounsouni — Bougouba" : isRelais
       ? (form.relaisQuartier ? (form.relaisQuartier + (form.relaisCommune ? ', ' + form.relaisCommune : '')) : (form.relaisCommune || form.zone))
       : (form.expressQuartier ? (form.expressQuartier + (form.expressCommune ? ', ' + form.expressCommune : '')) : (form.expressCommune || form.zone)),
-    repere: isRelais ? ("Retrait en point de retrait : " + relaisShop.shopName) : form.repere,
+    repere: isSiege ? SNS_SIEGE_LABEL : isRelais ? ("Retrait en point de retrait : " + relaisShop.shopName) : form.repere,
     payment: form.payment,
     status: "Nouvelle",
     statusHistory: [{ status: "Nouvelle", at: Date.now(), note: null }],
@@ -7226,14 +7250,14 @@ function placeOrder() {
     livreurId: null,
     livreurName: null,
     livreurPhone: null,
-    deliveryMode: isRelais ? "relais" : "express",
+    deliveryMode: isSiege ? "siege" : isRelais ? "relais" : "express",
     relaisShopId: isRelais ? relaisShop.id : null,
     relaisShopName: isRelais ? relaisShop.shopName : null,
     specialInstructions: form.specialInstructions || "",
     // Conservés sur la commande — avant, calculés seulement pour le prix de
     // livraison puis jetés, donc invisibles au livreur une fois la commande
     // passée. Nécessaires pour la carte et le quartier affichés au livreur.
-    quartier: isRelais ? (form.relaisQuartier || "") : (form.expressQuartier || ""),
+    quartier: isSiege ? "Bougouba" : isRelais ? (form.relaisQuartier || "") : (form.expressQuartier || ""),
     buyerLat: form.buyerLat || null,
     buyerLng: form.buyerLng || null,
   };
@@ -7301,6 +7325,22 @@ function placeOrder() {
       if (!res || !res.success) { showOrderCreateError(res); return; }
       fetchMyWalletState();
       finalizeOrder(orderDraft, { simulated: false, alreadyOnServer: true });
+    });
+    return;
+  }
+
+  if (form.payment === "siege_banque") {
+    var cfgSB = state._caisseCfg || { minAmount: 25000 };
+    if (orderDraft.isInternational) { showToast("Ce mode de paiement n'est pas disponible pour cette commande."); return; }
+    if (orderDraft.total < (Number(cfgSB.minAmount) || 25000)) { showToast("Paiement au siège ou par banque : à partir de " + money(Number(cfgSB.minAmount) || 25000)); return; }
+    orderDraft.paymentStatus = "pending_verification";
+    createOrderOnServerFirst(orderDraft).then(function(res) {
+      if (!res || !res.success) { showOrderCreateError(res); return; }
+      finalizeOrder(orderDraft, { simulated: false, alreadyOnServer: true, siegeBanque: true });
+      state.caissePayOrderId = orderDraft.id;
+      state.caisseStatus = null;
+      state.view = "caissePay";
+      render();
     });
     return;
   }
@@ -7418,7 +7458,7 @@ function finalizeOrder(order, opts) {
   state.view = "orders";
   
   var awaitingPayment = !!(opts && opts.awaitingPayment);
-  var paymentLabel = awaitingPayment ? "mobile money (en attente)" : (opts && opts.simulated) ? (order.payment === "orange_money" ? "Orange Money" : "Moov Money") + " (simulation)" : "à la livraison";
+  var paymentLabel = (opts && opts.siegeBanque) ? "au siège ou par banque (reçu à envoyer sous 24 h)" : awaitingPayment ? "mobile money (en attente)" : (opts && opts.simulated) ? (order.payment === "orange_money" ? "Orange Money" : "Moov Money") + " (simulation)" : "à la livraison";
   addNotification("whatsapp", "Confirmation : commande #" + order.id.slice(-5).toUpperCase() + " (" + orderMoney(order.total, order) + ") enregistrée. Paiement : " + paymentLabel, order.buyerId, "orders");
   if (order.isDigital) {
     addNotification("sms", "📥 " + t("dig_notif_after_pay"), order.buyerId, "orders");
@@ -12700,7 +12740,6 @@ function goToAppHome() {
 }
 
 function syncHistoryForNav() {
-  if (!state.profile) return;
   var newView = state.view;
   var newOverlay = currentOverlayKey();
   if (suppressHistoryPush) {
@@ -12754,8 +12793,17 @@ function syncHistoryForNav() {
     // une autre reprend son étape ; une fenêtre ouverte avec un changement
     // de page n'a pas d'étape à elle.
     window.scrollTo(0, 0);
-    history.replaceState({ view: newView, overlay: newOverlay }, "");
-    if (!(lastHistoryOverlayKey !== null && newOverlay !== null)) _overlayHasOwnEntry = false;
+    if (viewChanged && newOverlay === null) {
+      // Une fenêtre se ferme EN MÊME TEMPS qu'on change de page (ex. fiche
+      // article → panier / commande) : on empile une vraie étape, pour que le
+      // retour du téléphone revienne en arrière au lieu de quitter l'appli.
+      history.pushState({ view: newView, overlay: null }, "");
+      _snsHistoryDepth++;
+      _overlayHasOwnEntry = false;
+    } else {
+      history.replaceState({ view: newView, overlay: newOverlay }, "");
+      if (!(lastHistoryOverlayKey !== null && newOverlay !== null)) _overlayHasOwnEntry = false;
+    }
   }
   lastHistoryView = newView;
   lastHistoryOverlayKey = newOverlay;
@@ -13436,6 +13484,7 @@ function buildHTML() {
     else if (state.view === "checkout") mainHtml += renderCheckout();
     else if (state.view === "payment") mainHtml += renderPayment();
     else if (state.view === "orders") mainHtml += renderOrders();
+    else if (state.view === "caissePay") mainHtml += renderCaissePay();
     else if (state.view === "sellerProfileSetup") mainHtml += renderSellerProfileSetup();
     else if (state.view === "seller") mainHtml += renderSeller();
     else if (state.view === "livreur") mainHtml += renderLivreur();
@@ -17242,7 +17291,13 @@ function snsImpAdd(pid, thenCart) {
   try { snsPixel(p.sellerId, "AddToCart", { content_ids: [p.id], content_type: "product", currency: "XOF" }); } catch (e) {}
   showToast(lines.length > 1 ? lines.length + " modèles ajoutés au panier" : t("dt_added_to_cart") + p.name);
   state.impD = null;
-  if (thenCart) { state.detailProductId = null; modalWasOpenFor = null; state.view = "cart"; }
+  if (thenCart) {
+    if (state.checkoutForm) state.checkoutForm.deliveryMode = st.recv === "base" ? "siege" : st.recv === "relais" ? "relais" : "express";
+    state.detailProductId = null; modalWasOpenFor = null; state.quickBuyItem = null;
+    if (state.view !== "checkout") state.checkoutReturnView = state.view;
+    state.checkoutAddressExpanded = null;
+    state.view = state.profile ? "checkout" : "cart";
+  }
   render();
 }
 function snsImpQtyInput(el) {
@@ -17670,7 +17725,7 @@ function renderCart() {
       var tieredPrice = getTieredPrice(item, item.qty);
       var tieredTotal = getTieredTotal(item, item.qty);
       html += '<div class="card-row" style="margin-bottom:6px;border:none;box-shadow:none;padding:8px 0;">';
-      html += '<div class="emoji-thumb">' + item.emoji + '</div>';
+      html += '<div class="emoji-thumb">' + (item.emoji ? item.emoji : (item.images && item.images[0] ? '<img src="' + esc(snsThumb(item.images[0])) + '" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">' : '📦')) + '</div>';
       html += '<div style="flex:1;min-width:0">';
       html += '<div style="font-weight:600;font-size:13px;">' + esc(item.name) + '</div>';
       if (item.color || item.size) {
@@ -17679,7 +17734,7 @@ function renderCart() {
         if (item.size) variant.push(item.size);
         html += '<div style="font-size:10px;color:var(--text-dim);">' + variant.map(esc).join(" · ") + '</div>';
       }
-      if (snsIsImport(item)) html += '<div style="font-size:10px;font-weight:700;color:#1b5e20;">' + (item.impShip === "express" ? "⚡ Express aérien · " + esc(item.expressDelay || "5 à 10 jours ouvrables") : item.impShip === "sea" ? "🚢 Maritime · " + esc((item.sea && item.sea.delay) || "45 à 60 jours") : "✈️ Standard aérien · " + esc(snsImpDelay(item, "standard"))) + '</div>';
+      if (snsIsImport(item)) html += '<div style="font-size:10px;font-weight:700;color:#1b5e20;">' + (item.impShip === "express" ? "⚡ Express aérien" : item.impShip === "sea" ? "🚢 Maritime" : "✈️ Standard aérien") + '</div>';
       html += '</div>';
       html += '<div class="qty-control" style="padding:2px 6px;">';
       html += '<button data-action="cart-qty" data-value="' + item.lineId + '" data-delta="-1"><i class="fa-solid fa-minus"></i></button>';
@@ -17757,7 +17812,10 @@ function renderCheckout() {
   var expressFee = (f.expressCommune && f.expressQuartier) ? getQuartierDeliveryFee(f.expressCommune, f.expressQuartier, f.buyerLat, f.buyerLng) : null;
   var checkoutVendorCountPreview = checkoutVendorCount();
   var realFeesPreview = computeRealDeliveryFees(f.buyerLat, f.buyerLng, f.city, f.expressCommune, f.expressQuartier, f.zone);
-  var fee = isRelais ? realFeesPreview.relaisFee : realFeesPreview.expressFee;
+  var siegeOk = snsSiegeOk();
+  if (f.deliveryMode === "siege" && !siegeOk) f.deliveryMode = "express";
+  var isSiege = f.deliveryMode === "siege";
+  var fee = isSiege ? 0 : isRelais ? realFeesPreview.relaisFee : realFeesPreview.expressFee;
   var cityOptions = '';
   // Point 6 : seules les villes DU MÊME PAYS que les articles du panier
   // apparaissent au choix — impossible de sélectionner une ville d'un
@@ -17813,7 +17871,7 @@ function renderCheckout() {
     html += '<div style="font-size:11px;color:var(--text-dim);background:var(--bg-body);padding:8px 12px;border-radius:10px;margin-bottom:10px;"><i class="fa-solid fa-circle-info"></i> Votre commande vient de ' + checkoutVendorCountPreview + ' boutiques différentes — le prix reflète la distance réelle jusqu\'à chacune. En Point de Retrait, vous économisez ' + money(relaisSavings) + '.</div>';
   }
   html += '<div class="delivery-mode-grid">';
-  html += '<button class="delivery-mode-card ' + (!isRelais ? 'active' : '') + '" data-action="set-delivery-mode" data-value="express">' +
+  html += '<button class="delivery-mode-card ' + (!isRelais && !isSiege ? 'active' : '') + '" data-action="set-delivery-mode" data-value="express">' +
     '<i class="fa-solid fa-bolt"></i><div class="dm-title">' + t("checkout_express") + '</div>' +
     '<div class="dm-sub">' + money(previewExpressFee) + ' · ' + t("checkout_delivered_home") + '</div></button>';
   html += '<button class="delivery-mode-card ' + (isRelais ? 'active' : '') + '" data-action="set-delivery-mode" data-value="relais">' +
@@ -17821,6 +17879,11 @@ function renderCheckout() {
     '<div class="dm-deal-badge">' + t("checkout_deal_badge") + '</div>' +
     '<div class="dm-sub">' + relaisTimeEstimate() + '</div></button>';
   html += '</div>';
+  if (siegeOk) {
+    html += '<button class="delivery-mode-card ' + (isSiege ? 'active' : '') + '" style="width:100%;margin-top:8px;" data-action="set-delivery-mode" data-value="siege">' +
+      '<i class="fa-solid fa-building"></i><div class="dm-title">Retrait au siège Sounsouni</div>' +
+      '<div class="dm-sub">Bougouba, face à Sotelco · <b>0 F</b></div></button>';
+  }
 
 
   var checkoutItemsForInstructions = checkoutItems();
@@ -17830,7 +17893,9 @@ function renderCheckout() {
     html += '<textarea class="input" rows="2" placeholder="' + t("co_special_placeholder") + '" data-bind="checkoutForm.specialInstructions">' + esc(f.specialInstructions || '') + '</textarea>';
   }
 
-  if (isRelais) {
+  if (isSiege) {
+    html += '<div style="padding:12px;border-radius:12px;background:var(--bg-body);font-size:13px;line-height:1.5;margin-top:10px;"><b>🏢 ' + SNS_SIEGE_LABEL + '</b><br>Aucune adresse à remplir. Nous vous appelons dès que votre commande est prête au siège. Frais : <b>0 F</b>.</div>';
+  } else if (isRelais) {
     html += '<label class="field-label">' + t("checkout_city") + '</label>';
     html += '<select class="input" data-bind="checkoutForm.city" data-action-change="city-changed">' + cityOptions + '</select>';
     html += '<div id="checkout-address-section" style="' + (state.highlightAddressSection ? 'animation:pulseAddressGlow 1.3s ease-in-out infinite;border-radius:14px;' : '') + '">' + renderRelaisShopPicker() + '</div>';
@@ -18018,10 +18083,21 @@ function renderCheckout() {
     html += paymentOption("orange_money", "Orange Money", "fa-mobile-screen");
     html += paymentOption("moov_money", "Moov Money", "fa-mobile-screen");
   }
+  var cfgCo = snsCaisseSettings();
+  var minCo = cfgCo ? (Number(cfgCo.minAmount) || 25000) : 25000;
+  var intlCo = checkoutItems().some(function(it) { return snsIsForeignItem(it, countryForCity(state.checkoutForm.city) || "Mali"); });
+  if (!intlCo) {
+    if (checkoutGrandTotal >= minCo) {
+      html += paymentOption("siege_banque", "🏦 Paiement au siège ou par banque", "fa-building-columns", true);
+      html += '<div style="margin:-6px 0 6px 0;font-size:11.5px;color:var(--text-dim);">Caisse au siège, dépôt ou virement bancaire — vous envoyez la photo du reçu, nous vérifions. Commande gardée 24 h.</div>';
+    } else if (state.checkoutForm.payment === "siege_banque") {
+      state.checkoutForm.payment = "portefeuille";
+    }
+  }
   html += '</div>';
   html += '<div class="divider-dashed"></div>';
   html += '<div class="delivery-estimate" style="margin:0 0 14px">';
-  html += '<i class="fa-solid fa-truck-fast"></i> ' + (isRelais ? relaisTimeEstimate() : (f.city === "Bamako" ? t("co_delivery_24h") : t("co_delivery_1to3")));
+  html += '<i class="fa-solid fa-truck-fast"></i> ' + (isSiege ? "À récupérer au siège dès que nous vous appelons" : isRelais ? relaisTimeEstimate() : (f.city === "Bamako" ? t("co_delivery_24h") : t("co_delivery_1to3")));
   html += '</div>';
   html += '<div style="display:flex;justify-content:space-between;font-size:13.5px;color:var(--text-secondary);margin-bottom:4px">';
   html += '<span>' + t("co_subtotal") + '</span><span>' + money(checkoutSubtotal()) + '</span>';
@@ -18109,6 +18185,52 @@ function renderPayment() {
 // Réservations de services (soins, santé, hôtel…) du client : il paie en
 // ligne une fois que le prestataire a confirmé le rendez-vous.
 function renderBuyerBookings() { return window.__lzPlus && __lzPlus.renderBuyerBookings ? __lzPlus.renderBuyerBookings.apply(this, arguments) : snsLazyPlus(); }
+function renderCaissePay() {
+  var oid = state.caissePayOrderId;
+  var o = oid ? state.orders.find(function(x) { return x.id === oid; }) : null;
+  var html = '<div class="page-pad" style="padding:16px;max-width:560px;margin:0 auto;">';
+  html += '<button class="btn btn-ghost" data-action="caisse-back" style="margin-bottom:10px;"><i class="fa-solid fa-arrow-left"></i> Mes commandes</button>';
+  if (!o) { return html + '<div class="empty-state">Commande introuvable.</div></div>'; }
+  var cfg = snsCaisseSettings() || {};
+  var ref = "SN-" + o.id.slice(-5).toUpperCase();
+  var hold = Number(cfg.holdHours) || 24;
+  var deadline = new Date((o.createdAt || Date.now()) + hold * 3600000);
+  var dl = deadline.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }) + " à " + deadline.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  if (!state.caisseStatus && !state._caisseStatusLoading) {
+    state._caisseStatusLoading = true;
+    snsCaisseCall({ op: "my_status", orderId: oid }).then(function(r) { state._caisseStatusLoading = false; state.caisseStatus = (r && r.success) ? r : { state: "waiting" }; render(); });
+  }
+  var st = state.caisseStatus || {};
+  var paid = o.paymentStatus === "paid" || st.paymentStatus === "paid";
+  var box = 'background:var(--bg-card,#fff);border:1px solid var(--border-color);border-radius:14px;padding:14px;margin-bottom:12px;';
+  html += '<h2 style="margin:0 0 4px;font-size:19px;">🏦 Paiement au siège ou par banque</h2>';
+  html += '<div style="' + box + 'text-align:center;"><div style="font-size:12px;color:var(--text-dim);">Montant à payer — commande <b>' + ref + '</b></div><div style="font-size:28px;font-weight:800;color:var(--accent);margin:4px 0;">' + money(o.total) + '</div>';
+  if (paid) html += '<div style="color:#1a7f37;font-weight:700;">✅ Paiement confirmé. Merci !</div>';
+  else if (o.status === "Annulée") html += '<div style="color:#b42318;font-weight:700;">Commande annulée.</div>';
+  else html += '<div style="font-size:12.5px;color:#9a5b00;">⏳ Commande gardée jusqu\'au <b>' + esc(dl) + '</b>. Sans reçu à cette heure, elle est annulée.</div>';
+  html += '</div>';
+  if (!paid && o.status !== "Annulée") {
+    html += '<div style="' + box + '"><div style="font-weight:800;margin-bottom:6px;">1️⃣ À la caisse du siège</div><div style="font-size:13px;line-height:1.55;">' + esc(cfg.address || SNS_SIEGE_LABEL) + '<br>🕗 ' + esc(cfg.hours || "Lundi à jeudi 8 h – 17 h · vendredi et samedi 8 h – 12 h") + '<br>Donnez la référence <b>' + ref + '</b> au caissier.</div></div>';
+    html += '<div style="' + box + '"><div style="font-weight:800;margin-bottom:6px;">2️⃣ Dépôt ou virement bancaire <span style="font-weight:400;font-size:12px;color:var(--text-dim);">(virement possible tous les jours)</span></div><div style="font-size:13px;line-height:1.6;">';
+    if (cfg.account) {
+      html += 'Banque : <b>' + esc(cfg.bankName || "") + '</b><br>Titulaire : <b>' + esc(cfg.holder || "SOUNSOUNI") + '</b><br>Compte : <b style="word-break:break-all;">' + esc(cfg.account) + '</b> <button class="btn btn-ghost" style="padding:2px 8px;font-size:12px;" data-action="caisse-copy" data-value="' + esc(cfg.account) + '"><i class="fa-regular fa-copy"></i> Copier</button><br>';
+      html += 'Motif du virement : <b>' + ref + '</b> <button class="btn btn-ghost" style="padding:2px 8px;font-size:12px;" data-action="caisse-copy" data-value="' + ref + '"><i class="fa-regular fa-copy"></i></button>';
+    } else {
+      html += 'Les coordonnées bancaires seront bientôt affichées ici. En attendant, payez à la caisse du siège.';
+    }
+    if (cfg.transferNote) html += '<div style="margin-top:6px;font-size:12px;color:var(--text-dim);">' + esc(cfg.transferNote) + '</div>';
+    html += '</div></div>';
+    html += '<div style="' + box + '"><div style="font-weight:800;margin-bottom:8px;">3️⃣ Envoyez la photo du reçu</div>';
+    if (st.state === "submitted") html += '<div style="padding:10px;border-radius:10px;background:#e8f5ec;color:#1a5d2e;font-size:13px;margin-bottom:8px;">📨 Reçu reçu — vérification en cours. Vous serez prévenu dès que c\'est confirmé.</div>';
+    if (st.state === "rejected") html += '<div style="padding:10px;border-radius:10px;background:#fdecec;color:#8a1c1c;font-size:13px;margin-bottom:8px;">❌ Reçu refusé' + (st.note ? ' : ' + esc(st.note) : '') + '. Nous allons vous appeler ; vous pouvez aussi renvoyer un reçu.</div>';
+    if (state.caisseUploading) html += '<div style="text-align:center;padding:12px;"><i class="fa-solid fa-spinner fa-spin"></i> Envoi du reçu…</div>';
+    else html += '<div style="position:relative;"><div class="btn btn-primary" style="width:100%;display:flex;justify-content:center;gap:8px;"><i class="fa-solid fa-camera"></i> ' + (st.state === "submitted" ? 'Envoyer un autre reçu' : 'Photographier mon reçu') + '</div><input type="file" accept="image/*,application/pdf" data-action-file="caisse-receipt" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;" /></div>';
+    html += '<div style="font-size:11.5px;color:var(--text-dim);margin-top:6px;">Photo nette du reçu de caisse, du bordereau de dépôt ou de la capture du virement (ou un PDF).</div></div>';
+  }
+  html += '</div>';
+  return html;
+}
+
 function renderOrders() {
   var allMyOrders = [];
   for (var i = 0; i < state.orders.length; i++) {
@@ -18215,6 +18337,9 @@ function renderOrders() {
       html += '<div style="font-size:24px;font-weight:800;text-align:center;letter-spacing:8px;color:var(--accent);">' + o.otp + '</div>';
       html += '<div style="font-size:10px;color:var(--text-dim);text-align:center;margin-top:4px;">' + t("orders_otp_hint") + '</div>';
       html += '</div>';
+    }
+    if (o.payment === "siege_banque" && o.paymentStatus !== "paid" && o.status !== "Annulée") {
+      html += '<button class="btn btn-primary" style="width:100%;margin-top:10px;" data-action="caisse-open" data-value="' + o.id + '">🏦 Payer / envoyer le reçu</button>';
     }
     if (hasRetraitCode) {
       html += '<div style="margin-top:10px;padding:10px;background:var(--bg-body);border-radius:10px;">';
@@ -20334,6 +20459,28 @@ function handleFileInput(el) {
         save();
         render();
       });
+    } else if (action === "caisse-receipt") {
+      var rcFile = files[0];
+      var rcOid = state.caissePayOrderId;
+      if (!rcFile || !rcOid) return;
+      var isPdf = rcFile.type === "application/pdf";
+      if (!isPdf && !(rcFile.type || "").startsWith("image/")) { showToast("Choisissez une photo ou un PDF du reçu."); return; }
+      if (rcFile.size > 6 * 1024 * 1024 && isPdf) { showToast("Fichier trop lourd (6 Mo maximum)."); return; }
+      state.caisseUploading = true; render();
+      var sendRc = function(blob) {
+        var fr = new FileReader();
+        fr.onload = function() {
+          snsCaisseCall({ op: "submit_receipt", orderId: rcOid, data: fr.result }).then(function(r) {
+            state.caisseUploading = false;
+            if (r && r.success) { state.caisseStatus = { state: "submitted", receipts: ((state.caisseStatus && state.caisseStatus.receipts) || 0) + 1 }; showToast("✅ Reçu envoyé. Nous le vérifions et vous prévenons."); }
+            else showToast("❌ Envoi impossible : " + ((r && r.error) || "erreur") + ". Réessayez.");
+            render();
+          });
+        };
+        fr.onerror = function() { state.caisseUploading = false; render(); showToast("❌ Lecture du fichier impossible."); };
+        fr.readAsDataURL(blob);
+      };
+      if (isPdf) sendRc(rcFile); else compressImage(rcFile, sendRc);
     } else if (action === "bgpattern-icon") {
       var bgFile = files[0];
       if (!bgFile.type.startsWith('image/')) {
@@ -21548,7 +21695,7 @@ root.addEventListener("click", function(e) {
   }
   if (action === "close-chat") { state.currentConversationId = null; state.currentAdminConvId = null; render(); return; }
   
-  if (SNS_PRO_ACTIONS[action]) snsRunProAction(e, btn, action, value, gdl, guestCartBefore, gNudgeShown, actionLabel);
+  if (SNS_PRO_ACTIONS[action] || String(action).indexOf("adm-pays-") === 0) snsRunProAction(e, btn, action, value, gdl, guestCartBefore, gNudgeShown, actionLabel);
   else switch (action) {
     case "imp-arrived": { if (confirm("Confirmer : le colis est arrivé à Bamako ?")) snsImpOp("arrived", value); return; }
     case "imp-retry": { snsImpOp("retry", value); return; }
@@ -23765,6 +23912,7 @@ root.addEventListener("click", function(e) {
     case "ligdi-wait-close": { var lwW = state.ligdiWaiting; var lwRef = lwW ? { kind: lwW.kind, orderId: lwW.refId, bookingId: lwW.refId } : null; state.ligdiWaiting = null; ligdiBackToRef(lwRef); render(); showToast(t("ligdi_later_toast")); break; }
     case "ligdi-check-order": { var lp = ligdiReadPending(); if (lp && lp.refId === value) checkLigdicashPayment(lp.txn, true); else showToast(t("ligdi_no_pending")); break; }
     case "set-payment": {
+      if (value === "siege_banque") { state.checkoutForm.payment = value; render(); break; }
       if (value === "ligdicash" && ligdicashEnabled(countryForCity(state.checkoutForm.city) || "Mali")) { state.checkoutForm.payment = value; render(); break; }
       if (value !== "paiement_livraison" && value !== "portefeuille") {
         showToast(t("toast_payment_dev"));
@@ -23772,6 +23920,9 @@ root.addEventListener("click", function(e) {
       }
       state.checkoutForm.payment = value; render(); break;
     }
+    case "caisse-open": { state.caissePayOrderId = value; state.caisseStatus = null; state.view = "caissePay"; render(); break; }
+    case "caisse-back": { state.view = "orders"; render(); break; }
+    case "caisse-copy": { try { navigator.clipboard.writeText(value).then(function() { showToast("✅ Copié"); }, function() { prompt("", value); }); } catch (e) { prompt("", value); } break; }
     case "set-delivery-mode":
       state.checkoutForm.deliveryMode = value;
       if (value === "express") state.checkoutForm.relaisShopId = null;
@@ -23948,7 +24099,7 @@ root.addEventListener("click", function(e) {
     }
     case "place-order": {
       var fPlace = state.checkoutForm;
-      if (!fPlace.repere || !fPlace.repere.trim()) {
+      if (fPlace.deliveryMode !== "siege" && (!fPlace.repere || !fPlace.repere.trim())) {
         // Le repère n'est pas encore enregistré sur cette adresse — on
         // demande avant de finaliser, plutôt qu'après. Contournable
         // seulement si un point GPS existe déjà (secours minimal pour
@@ -26347,10 +26498,10 @@ window.addEventListener("popstate", function(e) {
     render();
     return;
   }
-  if (!state.profile) return;
   if (state.view === "categoryPage") { state.category = "Tout"; state.sectorFilter = null; }
   suppressHistoryPush = true;
-  state.view = (e.state && e.state.view) || ROLE_HOME_VIEW[state.profile.role] || "market";
+  state.view = (e.state && e.state.view) || (state.profile ? ROLE_HOME_VIEW[state.profile.role] : null) || "market";
+  if (!state.profile && ["checkout", "caissePay"].indexOf(state.view) !== -1) state.view = "market";
   render();
 });
 

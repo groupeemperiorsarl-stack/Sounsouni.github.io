@@ -8012,7 +8012,7 @@ __lzPro.renderAdminPays = function () {
     [["usdToXof", "Taux (F pour 1 $)"], ["margin", "Marge (0,20 = 20 %)"], ["shipPct", "Part livraison en plus (0,10 = 10 %)"], ["fixedFee", "Frais fixes Sounsouni (F)"], ["maxShipF", "Livraison max acceptée (F)"], ["maxDays", "Délai max accepté (jours)"], ["extraDays", "Jours ajoutés au délai affiché"]].forEach(function (f) {
       html += '<label style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;margin:3px 0;">' + f[1] + '<input type="number" step="any" data-imp-k="' + f[0] + '" value="' + esc(String(P[f[0]] == null ? "" : P[f[0]])) + '" style="width:110px;"></label>';
     });
-    [["cnRatePerKg", "Fret aérien standard (F par kg)"], ["cnMinD", "Standard : délai total mini (jours)"], ["cnMaxD", "Standard : délai total maxi (jours)"], ["cnExpRatePerKg", "Fret aérien express (F par kg)"], ["cnExpMinD", "Express : délai total mini (jours)"], ["cnExpMaxD", "Express : délai total maxi (jours)"]].forEach(function (f) {
+    [["seaRatePerCbm", "Maritime : prix par m³ (F)"], ["seaMinCbm", "Maritime : minimum (m³)"], ["cnRatePerKg", "Fret aérien standard (F par kg)"], ["cnMinD", "Standard : délai total mini (jours)"], ["cnMaxD", "Standard : délai total maxi (jours)"], ["cnExpRatePerKg", "Fret aérien express (F par kg)"], ["cnExpMinD", "Express : délai total mini (jours)"], ["cnExpMaxD", "Express : délai total maxi (jours)"]].forEach(function (f) {
       html += '<label style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;margin:3px 0;">' + f[1] + '<input type="number" step="any" data-imp-k="' + f[0] + '" value="' + esc(String(P[f[0]] == null ? "" : P[f[0]])) + '" style="width:110px;"></label>';
     });
     html += '<button class="btn-primary" style="margin-top:8px;" data-action="adm-pays-imp-save"><i class="fa-solid fa-save"></i> Enregistrer les prix</button><div style="font-size:11px;color:var(--text-dim);margin-top:4px;">Les articles existants sont recalculés chaque nuit.</div>';
@@ -8029,8 +8029,50 @@ __lzPro.renderAdminPays = function () {
     html += '<button class="btn-primary" style="margin-top:8px;" data-action="adm-pays-hub-save"><i class="fa-solid fa-save"></i> Enregistrer l\'adresse</button>';
   }
   html += '</div>';
+  html += admCaisseHtml();
   return html;
 };
+function admCaisseCall(body) {
+  return fetch("https://oyavnyflqnvqiysgvefl.supabase.co/functions/v1/caisse-paiement", { method: "POST", headers: { "Content-Type": "application/json", "X-Session-Token": state.sessionToken || "" }, body: JSON.stringify(body) }).then(function (r) { return r.json(); }).catch(function () { return { success: false }; });
+}
+function admCaisseHtml() {
+  var C = window._snsCaisseAdm;
+  if (C === undefined) {
+    window._snsCaisseAdm = null;
+    Promise.all([admCaisseCall({ op: "settings_get" }), admCaisseCall({ op: "admin_list" })]).then(function (r) { window._snsCaisseAdm = { cfg: (r[0] && r[0].settings) || {}, items: (r[1] && r[1].items) || [] }; render(); });
+  }
+  var box = '<div class="card-row" style="flex-direction:column;align-items:stretch;margin-top:12px;">';
+  var html = box + '<div style="font-weight:800;margin-bottom:4px;">🏦 Paiements au siège / banque à vérifier</div>';
+  if (!C) return html + '<div style="font-size:12px;">Chargement…</div></div>';
+  if (!C.items.length) html += '<div style="font-size:12px;color:var(--text-dim);">Aucun paiement en attente.</div>';
+  C.items.forEach(function (it) {
+    var ref = "SN-" + String(it.orderId).slice(-5).toUpperCase();
+    var left = Math.round((it.deadline - Date.now()) / 3600000);
+    html += '<div style="border-top:1px solid var(--border-color);padding:10px 0;">';
+    html += '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><b>' + ref + ' · ' + money(it.total) + '</b><span style="font-size:11.5px;color:' + (it.state === "submitted" ? '#1a7f37' : '#9a5b00') + ';">' + (it.state === "submitted" ? '📨 Reçu envoyé' : it.state === "rejected" ? '❌ Refusé, en attente' : '⏳ Pas encore de reçu') + (left > 0 ? ' · reste ' + left + ' h' : ' · délai dépassé') + '</span></div>';
+    html += '<div style="font-size:12.5px;margin:2px 0 6px;">' + esc(it.buyerName || "") + (it.phone ? ' · <a href="tel:' + esc(it.phone) + '">📞 ' + esc(it.phone) + '</a>' : '') + '</div>';
+    if (it.receiptUrl) {
+      if (it.receiptType === "application/pdf") html += '<a href="' + esc(it.receiptUrl) + '" target="_blank" rel="noopener" class="btn-secondary" style="display:block;text-align:center;margin-bottom:6px;">📄 Ouvrir le reçu (PDF)</a>';
+      else html += '<a href="' + esc(it.receiptUrl) + '" target="_blank" rel="noopener"><img src="' + esc(it.receiptUrl) + '" alt="Reçu" style="width:100%;max-height:340px;object-fit:contain;border-radius:10px;background:#f3f3f3;margin-bottom:6px;"></a>';
+    }
+    html += '<div style="display:flex;gap:6px;flex-wrap:wrap;">';
+    html += '<button class="btn-primary" style="flex:1 1 120px;" data-action="adm-pays-cp-ok" data-value="' + esc(it.orderId) + '|caisse">✅ Payé à la caisse</button>';
+    html += '<button class="btn-primary" style="flex:1 1 120px;" data-action="adm-pays-cp-ok" data-value="' + esc(it.orderId) + '|banque">✅ Payé par banque</button>';
+    html += '<button class="btn-secondary" style="flex:1 1 100px;color:#b42318;" data-action="adm-pays-cp-no" data-value="' + esc(it.orderId) + '">❌ Refuser</button>';
+    html += '</div></div>';
+  });
+  html += '<button class="btn-secondary" style="margin-top:8px;" data-action="adm-pays-cp-reload"><i class="fa-solid fa-rotate"></i> Actualiser</button></div>';
+  var g = C.cfg || {};
+  html += box + '<div style="font-weight:800;margin-bottom:4px;">🏦 Réglages du paiement au siège / banque</div>';
+  [["bankName", "Nom de la banque"], ["holder", "Titulaire du compte"], ["account", "Numéro de compte (RIB)"], ["hours", "Heures de la caisse"], ["address", "Adresse de la caisse"], ["transferNote", "Note pour le virement (facultatif)"]].forEach(function (f) {
+    html += '<label style="display:flex;flex-direction:column;gap:3px;font-size:12.5px;margin:3px 0;">' + f[1] + '<input data-cp-k="' + f[0] + '" value="' + esc(String(g[f[0]] || "")) + '" style="width:100%;box-sizing:border-box;"></label>';
+  });
+  [["minAmount", "Montant minimum (F)"], ["holdHours", "Commande gardée pendant (heures)"]].forEach(function (f) {
+    html += '<label style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;margin:3px 0;">' + f[1] + '<input type="number" data-cp-k="' + f[0] + '" value="' + esc(String(g[f[0]] == null ? "" : g[f[0]])) + '" style="width:120px;"></label>';
+  });
+  html += '<button class="btn-primary" style="margin-top:8px;" data-action="adm-pays-cp-save"><i class="fa-solid fa-save"></i> Enregistrer</button></div>';
+  return html;
+}
 function admImpCall(body) {
   return fetch("https://oyavnyflqnvqiysgvefl.supabase.co/functions/v1/aliexpress-callback", { method: "POST", headers: { "Content-Type": "application/json", "X-Session-Token": state.sessionToken || "" }, body: JSON.stringify(body) }).then(function (r) { return r.json(); }).catch(function () { return null; });
 }
@@ -8042,6 +8084,10 @@ function admPaysReadRoutes(cfg) {
   return cfg;
 }
 function admPaysAction(e, btn, action, value) {
+  if (action === "adm-pays-cp-reload") { window._snsCaisseAdm = undefined; render(); return; }
+  if (action === "adm-pays-cp-save") { var cs = {}; document.querySelectorAll("[data-cp-k]").forEach(function (el) { cs[el.getAttribute("data-cp-k")] = el.value.trim(); }); admCaisseCall({ op: "settings_set", settings: cs }).then(function (j) { if (j && j.success) { if (window._snsCaisseAdm) window._snsCaisseAdm.cfg = j.settings; state._caisseCfg = j.settings; showToast("Réglages enregistrés"); render(); } else showToast("Échec"); }); return; }
+  if (action === "adm-pays-cp-ok") { var pa = String(value).split("|"); if (!confirm("Confirmer que la commande SN-" + pa[0].slice(-5).toUpperCase() + " est bien payée (" + (pa[1] === "caisse" ? "caisse" : "banque") + ") ?")) return; admCaisseCall({ op: "admin_decide", orderId: pa[0], decision: "approve", channel: pa[1] }).then(function (j) { showToast(j && j.success ? "✅ Paiement validé" : "Échec"); window._snsCaisseAdm = undefined; render(); }); return; }
+  if (action === "adm-pays-cp-no") { var note = prompt("Pourquoi refuser ce reçu ? (le client sera prévenu — pensez à l'appeler)", "Reçu illisible ou montant incorrect"); if (note === null) return; admCaisseCall({ op: "admin_decide", orderId: value, decision: "reject", note: note }).then(function (j) { showToast(j && j.success ? "Reçu refusé, client prévenu" : "Échec"); window._snsCaisseAdm = undefined; render(); }); return; }
   if (action === "adm-pays-hub-save") { var cn = {}; document.querySelectorAll("[data-hub-k]").forEach(function (el) { cn[el.getAttribute("data-hub-k")] = el.value.trim(); }); if (!cn.address || !cn.phone) { showToast("Adresse et téléphone obligatoires"); return; } admImpCall({ op: "hub_set", cn: cn }).then(function (j) { if (j && j.success) { window._snsHub = j.hub.cn; showToast("Adresse enregistrée"); render(); } else showToast("Échec"); }); return; }
   if (action === "adm-pays-imp-save") { var np = {}; document.querySelectorAll("[data-imp-k]").forEach(function (el) { if (el.value !== "") np[el.getAttribute("data-imp-k")] = Number(String(el.value).replace(",", ".")); }); admImpCall({ op: "pricing_set", pricing: np }).then(function (j) { if (j && j.pricing) { window._snsImpPricing = j.pricing; showToast("Prix enregistrés"); render(); } else showToast("Échec"); }); return; }
   var cfg = admPaysCfg();
