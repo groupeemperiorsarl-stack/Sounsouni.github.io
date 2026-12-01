@@ -293,7 +293,7 @@ function cjM3(v: any, d: any) { const l = Number(v.variantLength) || 0, w = Numb
 // Tarif au kg TOUT COMPRIS (usine → agent → Bamako) : la livraison CJ vers l'agent n'est plus ajoutée.
 // Prix = ARTICLE (prix CJ + marge, arrondi à 50 F) + TRANSPORT (poids compté × tarif au kg, sans marge — décision d'Issa 01/12/2026).
 function cjArt(usd: number, c: any, margin?: number) { return Math.ceil((usd * c.usdToXof * (1 + (margin ?? c.margin)) + (c.fixedFee || 0)) / 50) * 50; }
-function cjShip(kg: number, c: any, exp = false) { return Math.round(kg * (exp ? c.cnExpRatePerKg : c.cnRatePerKg)); }
+function cjShip(kg: number, c: any, exp = false) { return Math.ceil(kg * (exp ? c.cnExpRatePerKg : c.cnRatePerKg) / 50) * 50; }
 function cjPrice(usd: number, _domUsd: number, kg: number, c: any, exp = false, margin?: number, _step = 100) { return cjArt(usd, c, margin) + cjShip(kg, c, exp); }
 async function cjDomestic(vid: string) {
   const r = await cj("logistic/freightCalculate", { startCountryCode: "CN", endCountryCode: "CN", products: [{ quantity: 1, vid }] });
