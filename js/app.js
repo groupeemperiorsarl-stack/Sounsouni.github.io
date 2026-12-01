@@ -17051,78 +17051,6 @@ function seededShuffle(arr, seed) {
 }
 
 // Bandeau sur la fiche d'un article vendu dans un autre pays que celui du client.
-
-// ---------- FICHE « ARTICLE IMPORTÉ » (façon Alibaba) ----------
-// Prix tout compris jusqu'à Bamako, paliers de quantité en colonnes,
-// variantes en vignettes photo, livraison expliquée, caractéristiques en liste.
-function snsIsImport(p) { return !!(p && p.originCountry && /^(ae|cj)_/.test(String(p.id || ""))); }
-function snsBamakoFeeRange(mode) {
-  var cfg = getDeliveryFeesConfig(), z = cfg && cfg["Bamako"], lo = Infinity, hi = 0;
-  if (z) Object.keys(z).forEach(function (k) { var v = Number(z[k] && z[k][mode]); if (v > 0) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
-  return lo === Infinity ? null : [lo, hi];
-}
-function snsImportSheet(p) {
-  var cur = state.profile ? state.profile.country : null, m = function (v) { return money(v, p.country, cur); };
-  var qty = state.selectedQty || 1, col = state.selectedColor;
-  var unit = getTieredPrice(p, qty, col);
-  var h = '<div class="imp-sheet">';
-  // Prix
-  h += '<div class="imp-price"><div class="imp-price-main">' + m(unit) + ' <small>/ pièce</small></div>';
-  h += '<div class="imp-price-note">✈️ Article <b>+ transport jusqu\'à Bamako</b> déjà compris · prix à notre base de Bougouba</div></div>';
-  // Paliers de quantité (colonnes)
-  var tiers = (p.tieredPricing || []).slice().sort(function (a, b) { return a.minQty - b.minQty; });
-  var cols = [{ from: 1, price: colorBasePrice(p, col) }];
-  var delta = colorBasePrice(p, col) - p.price;
-  tiers.forEach(function (t2) { cols.push({ from: t2.minQty, price: Math.max(1, t2.price + delta) }); });
-  if (cols.length > 1) {
-    h += '<div class="imp-tiers">';
-    cols.forEach(function (c, i) {
-      var to = cols[i + 1] ? cols[i + 1].from - 1 : null, on = qty >= c.from && (to === null || qty <= to);
-      var lab = to === null ? '≥ ' + c.from + ' pièces' : (to === c.from ? c.from + ' pièce' + (c.from > 1 ? 's' : '') : c.from + ' – ' + to + ' pièces');
-      h += '<div class="imp-tier' + (on ? ' on' : '') + '"><div class="imp-tier-p">' + m(c.price) + '</div><div class="imp-tier-q">' + lab + '</div></div>';
-    });
-    h += '</div><div class="imp-sub">Plus vous en prenez, moins c\'est cher par pièce.</div>';
-  }
-  // Variantes en vignettes
-  if (p.colors && p.colors.length) {
-    var imgs = p.colorImages || {};
-    h += '<div class="imp-label">Choisissez votre modèle' + (col ? ' : <b>' + esc(translateColorName(col)) + '</b>' : '') + '</div><div class="imp-vars">';
-    p.colors.forEach(function (c) {
-      var im = imgs[c], hex = colorHex(c);
-      h += '<button class="imp-var' + (col === c ? ' on' : '') + '" data-action="select-color" data-value="' + esc(c) + '">';
-      h += im ? '<img src="' + esc(snsThumb(im)) + '" alt="" loading="lazy">' : (hex ? '<span class="imp-dot" style="background:' + hex + '"></span>' : '');
-      h += '<span class="imp-var-n">' + esc(translateColorName(c)) + '</span>';
-      if (hasColorPrices(p)) h += '<span class="imp-var-p">' + m(colorBasePrice(p, c)) + '</span>';
-      h += '</button>';
-    });
-    h += '</div>';
-  }
-  // Livraison
-  var ex = snsBamakoFeeRange("express"), rl = snsBamakoFeeRange("relais");
-  h += '<div class="imp-ship"><div class="imp-label" style="margin:0 0 6px;">Livraison</div>';
-  h += '<div>📦 <b>Arrivée à Bamako</b> : ' + esc(p.importDelay || "18 à 24 jours") + ' après la commande</div>';
-  h += '<div>🏢 <b>Retrait à notre base</b> (Bougouba, face à Sotelco) : <b>aucun frais en plus</b></div>';
-  if (rl) h += '<div>📍 <b>Point de Retrait près de chez vous</b> : ' + (rl[0] === rl[1] ? m(rl[0]) : m(rl[0]) + ' à ' + m(rl[1])) + '</div>';
-  if (ex) h += '<div>🛵 <b>Livraison à domicile à Bamako</b> : ' + (ex[0] === ex[1] ? m(ex[0]) : m(ex[0]) + ' à ' + m(ex[1])) + ' selon le quartier</div>';
-  h += '<div>🚌 <b>Régions</b> : envoi par car, frais calculés au panier</div>';
-  h += '<div class="imp-sub" style="margin-top:6px;">💳 Paiement à la commande (pas de paiement à la livraison pour les articles importés).</div></div>';
-  return h + '</div>';
-}
-// Caractéristiques propres (sans les lignes répétées du texte d'origine)
-function snsImportFeatures(p) {
-  var d = String(productDisplayDescription(p) || ""), name = String(p.name || "");
-  if (name && d.indexOf(name) === 0) d = d.slice(name.length);
-  d = d.split(/🎨|📏|✈️|📍/)[0].replace(/📋\s*CARACT[ÉE]RISTIQUES/i, "").trim();
-  var lines = d.split(/\n+/).map(function (x) { return x.trim(); }).filter(function (x) { return x && x.length > 1; });
-  if (lines.length === 1 && lines[0].length > 120) lines = lines[0].split(/(?<=[.;])\s+|\s(?=[A-ZÉÈ][\wéèàç' ]{2,25}\s?:)/).map(function (x) { return x.trim(); }).filter(Boolean);
-  if (!lines.length) return "";
-  var h = '<div class="imp-feat"><div class="imp-label" style="margin:0 0 6px;">Caractéristiques</div><ul>';
-  lines.slice(0, 14).forEach(function (l) {
-    var k = l.match(/^([^:]{2,30}):\s*(.+)$/);
-    h += k ? '<li><span>' + esc(k[1]) + '</span><b>' + esc(k[2]) + '</b></li>' : '<li class="full">' + esc(l) + '</li>';
-  });
-  return h + '</ul></div>';
-}
 function snsOriginBadge(p) {
   if (!p || !p.originCountry) return "";
   return '<div style="margin:12px 0 0;padding:9px 12px;border-radius:12px;font-size:12.5px;line-height:1.45;background:linear-gradient(135deg,#fff6d6,#ffe9a8);border:1px solid #e3b743;color:#4a3500;"><b>' + snsCountryFlag(p.originCountry) + ' ' + esc("Importé de " + p.originCountry + " par Sounsouni") + '</b>' + (p.importDelay ? esc(" · livré à Bamako en " + p.importDelay) : "") + '</div>';
@@ -19387,10 +19315,8 @@ function renderProductModal() {
   html += '<button type="button" class="btn-secondary" style="padding:7px 12px;font-size:12px;flex:1;min-width:0;white-space:nowrap;' + (pdMyLike ? 'border-color:#2e9e4f;color:#2e9e4f;' : '') + '" data-action="vote-like-product" data-value="' + p.id + '"><i class="fa-solid fa-thumbs-up"></i> ' + t("pd_like") + (pdLikes > 0 ? ' (' + pdLikes + ')' : '') + '</button>';
   html += '<button type="button" class="btn-secondary" style="padding:7px 12px;font-size:12px;flex:1;min-width:0;white-space:nowrap;' + (pdMyDislike ? 'border-color:var(--danger);color:var(--danger);' : '') + '" data-action="vote-dislike-product" data-value="' + p.id + '"><i class="fa-solid fa-thumbs-down"></i> ' + t("pd_dislike") + (pdDislikes > 0 ? ' (' + pdDislikes + ')' : '') + '</button>';
   html += '</div>';
-  var snsImp = snsIsImport(p);
-  if (!snsImp) html += '<p style="color:var(--text-secondary);font-size:14px;line-height:1.5;margin-top:10px;">' + esc(productDisplayDescription(p)) + '</p>';
+  html += '<p style="color:var(--text-secondary);font-size:14px;line-height:1.5;margin-top:10px;">' + esc(productDisplayDescription(p)) + '</p>';
   html += renderProductSectorDetails(p);
-  if (snsImp) { html += snsImportSheet(p) + snsForeignBanner(p); } else {
   html += snsOriginBadge(p) + snsForeignBanner(p);
   html += '<div style="display:flex;justify-content:space-between;align-items:center;margin:16px 0;">';
   html += '<span style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;">';
@@ -19432,7 +19358,6 @@ function renderProductModal() {
     }
     html += '</div>';
   }
-  }
   if (p.sizes && p.sizes.length > 0) {
     html += '<label class="field-label">' + t("pd_size") + '</label><div class="option-pills">';
     for (var s = 0; s < p.sizes.length; s++) {
@@ -19465,7 +19390,7 @@ function renderProductModal() {
     html += '<span style="font-weight:700;font-size:14px;min-width:22px;text-align:center;">' + state.selectedQty + '</span>';
     html += '<button data-action="modal-qty" data-delta="1"><i class="fa-solid fa-plus"></i></button>';
     html += '</div>';
-    if (snsIsImport(p)) html += '<div class="delivery-estimate"><i class="fa-solid fa-plane"></i><span>' + esc('Arrivée à Bamako en ' + (p.importDelay || '18 à 24 jours')) + '</span></div>'; else html += '<div class="delivery-estimate"><i class="fa-solid fa-truck-fast"></i><span>' + t("pd_delivery_estimate") + '</span></div>';
+    html += '<div class="delivery-estimate"><i class="fa-solid fa-truck-fast"></i><span>' + t("pd_delivery_estimate") + '</span></div>';
     html += '<div style="display:flex;gap:8px;">';
     html += '<button class="btn-primary" style="flex:1;" data-action="add-cart" data-value="' + p.id + '" ' + (p.stock <= 0 ? 'disabled' : '') + '><i class="fa-solid fa-plus"></i> ' + t("pd_add_to_cart") + '</button>';
     html += '<button class="btn-view-cart" data-action="view-cart-from-product">' + renderCartIcon(20) + (cartCount() > 0 ? '<span class="btn-view-cart-badge">' + cartCount() + '</span>' : '') + '</button>';
@@ -19475,7 +19400,6 @@ function renderProductModal() {
   html += '<button class="link-btn" style="margin-top:8px;width:100%;text-align:center;" data-action="chat-seller" data-value="' + p.id + '"><i class="fa-solid fa-comment"></i> ' + t("pd_contact_seller") + '</button>';
   html += '<button class="btn-whatsapp" data-action="whatsapp-coming-soon"><i class="fa-brands fa-whatsapp"></i> ' + t("pd_whatsapp") + '</button>';
   html += '</div></div>';
-  if (snsIsImport(p)) html += snsImportFeatures(p);
   
   // Avis
   html += '<div style="margin-top:20px;border-top:1px solid var(--border-color);padding-top:16px;">';
