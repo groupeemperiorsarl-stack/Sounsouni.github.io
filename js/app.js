@@ -17115,7 +17115,7 @@ function snsImpSummary(p) {
   var rl = snsBamakoFeeRange("relais"), ex = snsBamakoFeeRange("express");
   var fee = st.recv === "base" ? 'Retrait à Bougouba : <b>0 F</b>' : st.recv === "relais" ? 'Point de Retrait : <b>' + (rl ? m(rl[0]) + ' à ' + m(rl[1]) : 'selon quartier') + '</b> (calculé à la commande)' : 'Livraison à domicile : <b>' + (ex ? m(ex[0]) + ' à ' + m(ex[1]) : 'selon quartier') + '</b> (calculée à la commande)';
   var delay = snsImpDelay(p, st.ship);
-  return '<div class="imp-sum"><div>' + parts.join(' · ') + '</div><div><b>' + tot + ' pièce' + (tot > 1 ? 's' : '') + '</b> → palier « ' + tl + ' »</div><div>Articles : <b>' + m(sub) + '</b> · ' + fee + '</div>' +
+  return '<div class="imp-sum"><div>' + parts.join(' · ') + '</div><div><b>' + tot + ' pièce' + (tot > 1 ? 's' : '') + '</b> → ' + (st.ship === "sea" ? '🚢 Maritime (prix bateau)' : 'palier « ' + tl + ' »') + '</div><div>Articles : <b>' + m(sub) + '</b> · ' + fee + '</div>' +
     '<div class="imp-sum-big">Total : ' + m(sub) + (st.recv === "base" ? '' : ' <small>+ livraison</small>') + '</div><div>📦 Prêt à Bamako dans ' + esc(delay) + '</div></div>';
 }
 function snsBamakoFeeRange(mode) {
@@ -17138,10 +17138,10 @@ function snsImportDetail(p) {
   else if (sea && st.ship === "sea") h += '<div class="imp-note ok">🚢 <b>Maritime choisi</b> · ' + tot + ' pièces ≈ ' + (Math.round(tot * (Number(sea.m3) || 0) * 100) / 100) + ' m³ (minimum 1 m³ atteint ✓).</div>';
   h += '<div class="imp-mini">Jours ouvrables = du lundi au vendredi. Les prix suivent le mode choisi.</div>';
   // 2. Prix tout compris
-  h += '<div class="imp-price"><div class="imp-price-main">' + m(getTieredPrice(p, Math.max(tot, 1), null, st.ship)) + ' <small>/ pièce</small></div><div class="imp-price-note">✈️ Prix <b>article + transport jusqu\'à Bamako</b> compris · disponible à notre base de <b>Bougouba</b></div></div>';
+  h += '<div class="imp-price"><div class="imp-price-main">' + m(getTieredPrice(p, Math.max(tot, 1), null, st.ship)) + ' <small>/ pièce</small></div><div class="imp-price-note">' + (st.ship === "sea" ? '🚢 Prix <b>article + transport par bateau jusqu\'à Bamako</b> compris' : '✈️ Prix <b>article + transport jusqu\'à Bamako</b> compris') + ' · disponible à notre base de <b>Bougouba</b></div></div>';
   // 3. Prix selon la quantité totale
   var tiers = (p.tieredPricing || []).slice().sort(function (a, b) { return a.minQty - b.minQty; });
-  if (tiers.length) {
+  if (tiers.length && st.ship !== "sea") {
     var rows = [{ from: 1 }].concat(tiers.map(function (t2) { return { from: t2.minQty }; }));
     h += '<div class="imp-label">Prix selon la quantité totale</div><table class="imp-tbl">';
     rows.forEach(function (r, i) {
