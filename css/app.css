@@ -5191,3 +5191,9 @@ button:active, .btn:active, .chip:active, [data-action]:active { filter: brightn
 .imp-dtbl td{padding:8px 10px;border-bottom:1px solid var(--border-color);vertical-align:top;overflow-wrap:anywhere}.imp-dtbl tr:last-child td{border-bottom:0}
 .imp-dtbl tr:nth-child(odd) td{background:rgba(27,94,32,.04)}.imp-dtbl td:first-child{color:var(--text-dim);font-weight:600;width:42%}
 .imp-desc-btn{display:block;width:100%;margin-top:8px;padding-top:8px;border:0;border-top:1px solid var(--border-color);background:transparent;color:#1b5e20;font:inherit;font-weight:800;font-size:13px;cursor:pointer}
+
+.imp-mode.off{opacity:.55}
+.imp-sw{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--text-dim);margin-top:2px}
+.imp-sw i{display:inline-block;width:14px;height:14px;border-radius:50%;border:1px solid rgba(0,0,0,.2);flex:0 0 14px}
+.imp-sw i.img{background-size:cover;background-position:center}
+.imp-sheet > .imp-desc:first-child{margin-bottom:4px}
