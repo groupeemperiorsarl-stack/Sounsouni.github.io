@@ -120,7 +120,7 @@ function toSounsouni(id: string, d: any, cat: string, c: any, ship: any) {
   const now = Date.now();
   return {
     id: "ae_" + id, name, price, stock: Math.min(stock, 999), images: imgs, colors: colors.length > 1 ? colors.slice(0, 30) : [], sizes: sizes.length > 1 ? sizes.slice(0, 30) : [],
-    colorPrices: colors.length > 1 ? colorPrices : undefined, colorImages: colors.length > 1 && Object.keys(colorImages).length ? colorImages : undefined, category: cat, description: desc, country: "Mali",
+    colorPrices: colors.length > 1 ? colorPrices : undefined, category: cat, description: desc, country: "Mali",
     sellerId: "sounsouni-officiel", shopName: "Sounsouni Officiel", sellerName: "Sounsouni Officiel", sellerType: "entreprise", sellerSector: "boutique", sellerPhone: "+22393010123",
     moderationStatus: "approved", moderationReason: null, reportedBy: [], reportReasons: [], reportCount: 0, isQuantifiable: true,
     createdAt: now, updatedAt: now, postedBy: "aliexpress", video: vid ? vid.media_url : undefined, videoPoster: vid ? vid.poster_url : undefined,
@@ -338,7 +338,7 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
   const now = Date.now();
   return {
     id: "cj_" + pid, name, price: minP, stock: 999, images: imgs, colors: colors.length > 1 ? colors.slice(0, 30) : [], sizes: sizes.length > 1 ? sizes.slice(0, 30) : [],
-    colorPrices: colors.length > 1 ? colorPrices : undefined, category: cat, country: "Mali",
+    colorPrices: colors.length > 1 ? colorPrices : undefined, colorImages: colors.length > 1 && Object.keys(colorImages).length ? colorImages : undefined, category: cat, country: "Mali",
     description: old && !old.keyMap ? old.description : name + "\n\n" + (descFr ? "📋 CARACTÉRISTIQUES\n" + descFr + "\n\n" : "") + (colors.length > 1 ? "🎨 Choix : " + colors.slice(0, 15).join(", ") + "\n" : "") + (sizes.length > 1 ? "📏 Taille : " + sizes.slice(0, 15).join(", ") + "\n\n" : "\n") + "✈️ IMPORTÉ DE CHINE PAR SOUNSOUNI\nPrix tout compris jusqu'à Bamako (achat et transport). Délai : " + delayTxt + ". Livraison à domicile ou en Point de Retrait.\n\n📍 Sounsouni — Bamako, Mali",
     sellerId: "sounsouni-officiel", shopName: "Sounsouni Officiel", sellerName: "Sounsouni Officiel", sellerType: "entreprise", sellerSector: "boutique", sellerPhone: "+22393010123",
     moderationStatus: "approved", moderationReason: null, reportedBy: [], reportReasons: [], reportCount: 0, isQuantifiable: true,
