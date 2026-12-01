@@ -259,7 +259,7 @@ async function geminiModels(gk: string) {
   try { const j = await (await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100", { headers: { "x-goog-api-key": gk } })).json();
     const all = (j.models || []).filter((m: any) => (m.supportedGenerationMethods || []).includes("generateContent")).map((m: any) => String(m.name).replace("models/", "")).filter((n: string) => /flash/.test(n) && !/image|tts|audio|live|thinking|exp|preview/.test(n));
     all.sort((a: string, b: string) => (/lite/.test(b) ? 1 : 0) - (/lite/.test(a) ? 1 : 0) || b.localeCompare(a));
-    const pref = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"];
+    const pref = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3.5-flash", "gemini-2.5-flash-lite"];
     _gm = pref.filter((n) => all.includes(n)).concat(all.filter((n: string) => !pref.includes(n))).slice(0, 6);
   } catch { _gm = []; }
   return _gm!;
@@ -271,7 +271,7 @@ async function trBundle(name: string, keys: string[], desc: string): Promise<{ n
       try {
         const prompt = "Traduis en français simple pour une boutique en ligne au Mali. Réponds UNIQUEMENT en JSON {\"name\":string,\"keys\":string[],\"desc\":string}. keys : même nombre et même ordre que l'entrée (couleurs/tailles, garder les tailles comme XL, 42…). name : court et vendeur (max 80 caractères), sans marque. desc : garder les lignes et les mesures.\n" + JSON.stringify({ name, keys, desc: desc.slice(0, 1500) });
         const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": gk }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.2 } }) });
-        if (!r.ok) { console.log("gemini", model, r.status); continue; }
+        if (!r.ok) { console.log("gemini", model, r.status); if (r.status === 404) _gm = (_gm || []).filter((x) => x !== model); continue; }
         const j = await r.json(); const o = JSON.parse(j.candidates[0].content.parts[0].text);
         if (o && o.name && Array.isArray(o.keys) && o.keys.length === keys.length) return { name: String(o.name), keys: o.keys.map(String), desc: String(o.desc || "") };
       } catch (e) { console.log("gemini err", String(e)); }
@@ -489,7 +489,7 @@ async function enrichDesc(limit: number) {
     for (const model of models) {
       try {
         const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": gk }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.3 } }) });
-        if (!res.ok) { console.log("enrich", model, res.status); if (res.status === 429) q429++; continue; }
+        if (!res.ok) { console.log("enrich", model, res.status); if (res.status === 404) _gm = (_gm || []).filter((x) => x !== model); if (res.status === 429) q429++; continue; }
         const j = await res.json(); const o = JSON.parse(j.candidates[0].content.parts[0].text);
         if (o && o.intro) { det = { intro: String(o.intro).slice(0, 600), specs: (Array.isArray(o.specs) ? o.specs : []).filter((x: any) => Array.isArray(x) && x[0] && x[1]).slice(0, 12).map((x: any) => [String(x[0]).slice(0, 40), String(x[1]).slice(0, 120)]), tips: String(o.tips || "").slice(0, 400) }; break; }
       } catch (e) { console.log("enrich err", String(e)); }
