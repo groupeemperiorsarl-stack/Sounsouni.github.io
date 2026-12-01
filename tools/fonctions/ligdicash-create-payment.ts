@@ -119,10 +119,13 @@ const o = { ...order, ...details };
 const items: any[] = Array.isArray(o.items) ? o.items.filter((it: any) => !it.refused) : [];
 if (!items.length) return json({ success: false, error: "empty_order" }, 400);
 let expected = 0;
+const impTot: Record<string, number> = {};
+for (const it of items) { const id = String(it.productId || ""); if (/^(ae|cj)_/.test(id)) impTot[id] = (impTot[id] || 0) + Math.max(1, Math.round(num(it.qty))); }
 for (const it of items) {
 const prod = await getDoc("products", String(it.productId || ""));
 const qty = Math.max(1, Math.round(num(it.qty)));
-expected += prod ? tierUnit(prod, qty) * qty : num(it.price) * qty;
+const tq = impTot[String(it.productId || "")] || qty;
+expected += prod ? tierUnit(prod, tq) * qty : num(it.price) * qty;
 }
 const subtotal = o.isInternational ? num(o.subtotalInr) : num(o.subtotal);
 if (subtotal + 1 < expected) return json({ success: false, error: "price_changed" }, 409);

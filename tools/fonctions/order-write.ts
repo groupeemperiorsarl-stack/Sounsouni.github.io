@@ -73,7 +73,21 @@ const validCode = (c: unknown) => typeof c === "string" && /^\d{4,6}$/.test(c);
 function newCode(): string { const r = new Uint32Array(1); crypto.getRandomValues(r); return String(1000 + (r[0] % 9000)); }
 // Même calcul que getTieredPrice() dans l'app : prix de la couleur choisie,
 // puis prix dégressif décalé du même écart.
-function unitPrice(prod: any, qty: number, color: unknown): number {
+// Articles importés (ae_/cj_) : le palier se calcule sur la quantité TOTALE de
+// l'article (toutes couleurs confondues) et l'envoi Express ajoute son écart.
+const isImport = (id: unknown) => /^(ae|cj)_/.test(String(id || ""));
+function expressDelta(prod: any, color: unknown, base: number): number {
+  const ep = color && prod.expressPrices && Number(prod.expressPrices[String(color)]) > 0 ? Number(prod.expressPrices[String(color)]) : num(prod.expressPrice);
+  return ep > 0 ? Math.max(0, ep - base) : 0;
+}
+function unitPrice(prod: any, qty: number, color: unknown, ship?: unknown): number {
+  const u = unitPrice0(prod, qty, color);
+  if (ship !== "express" || !isImport(prod.id)) return u;
+  let base = num(prod.price); const cp = prod.colorPrices;
+  if (color && cp && typeof cp === "object") { const v = Number(cp[String(color)]); if (isFinite(v) && v > 0) base = v; }
+  return u + expressDelta(prod, color, base);
+}
+function unitPrice0(prod: any, qty: number, color: unknown): number {
   const base0 = num(prod.price);
   let base = base0;
   const cp = prod.colorPrices;
@@ -153,6 +167,8 @@ Deno.serve(async (req) => {
       const prods: Record<string, any> = {};
       const qtyByProduct: Record<string, number> = {};
       let subtotal = 0, clientSubtotal = 0;
+      const impTotal: Record<string, number> = {};
+      for (const it of rawItems) { const pid0 = String((it && it.productId) || ""); if (isImport(pid0)) impTotal[pid0] = (impTotal[pid0] || 0) + Math.max(1, Math.min(10000, Math.round(num(it && it.qty)))); }
       for (const it of rawItems) {
         const pid = String((it && it.productId) || "");
         const prod = pid ? (prods[pid] || await getDoc("products", pid)) : null;
@@ -160,11 +176,12 @@ Deno.serve(async (req) => {
         prods[pid] = prod;
         if (callerIds.includes(prod.sellerId)) return fail(409, "own_product");
         const qty = Math.max(1, Math.min(10000, Math.round(num(it.qty))));
-        const unit = unitPrice(prod, qty, it.color || null);
+        const ship = isImport(pid) && it.impShip === "express" && num(prod.expressPrice) > 0 ? "express" : null;
+        const unit = unitPrice(prod, isImport(pid) ? impTotal[pid] : qty, it.color || null, ship);
         clientSubtotal += num(it.price) * qty;
         subtotal += unit * qty;
         qtyByProduct[pid] = (qtyByProduct[pid] || 0) + qty;
-        items.push({ ...it, productId: pid, qty, price: unit, sellerId: prod.sellerId, refused: false });
+        items.push({ ...it, productId: pid, qty, price: unit, sellerId: prod.sellerId, refused: false, impShip: ship });
       }
       for (const pid of Object.keys(qtyByProduct)) {
         const st = prods[pid].stock;

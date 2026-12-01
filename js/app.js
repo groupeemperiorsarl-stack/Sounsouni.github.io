@@ -5408,21 +5408,35 @@ function hasColorPrices(product) {
 // ---------- PRIX DÉGRESSIF ----------
 // color : couleur choisie (sinon celle de la ligne de panier, product.color).
 // Un écart de prix dû à la couleur s'applique aussi aux paliers dégressifs.
-function getTieredPrice(product, qty, color) {
+function getTieredPrice(product, qty, color, ship) {
   var col = color !== undefined ? color : product.color;
   var base = colorBasePrice(product, col);
-  if (!product.tieredPricing || product.tieredPricing.length === 0) {
-    return base;
-  }
-  var delta = base - product.price;
-  var sorted = product.tieredPricing.slice().sort(function(a, b) { return a.minQty - b.minQty; });
+  var imp = snsIsImport(product);
+  // Article importé dans le panier : le palier suit la quantité TOTALE de
+  // l'article (toutes couleurs et tailles confondues), comme sur Alibaba.
+  if (imp && product.lineId) qty = snsCartQtyFor(product.id) || qty;
   var price = base;
-  for (var i = 0; i < sorted.length; i++) {
-    if (qty >= sorted[i].minQty) {
-      price = Math.max(1, sorted[i].price + delta);
+  if (product.tieredPricing && product.tieredPricing.length) {
+    var delta = base - product.price;
+    var sorted = product.tieredPricing.slice().sort(function(a, b) { return a.minQty - b.minQty; });
+    for (var i = 0; i < sorted.length; i++) {
+      if (qty >= sorted[i].minQty) price = Math.max(1, sorted[i].price + delta);
     }
   }
+  var sh = ship !== undefined ? ship : product.impShip;
+  if (imp && sh === "express") price += snsExpressDelta(product, col);
   return price;
+}
+// ---------- ARTICLES IMPORTÉS (ae_ / cj_) ----------
+function snsIsImport(p) { return !!(p && p.originCountry && /^(ae|cj)_/.test(String(p.id || ""))); }
+function snsCartQtyFor(pid) {
+  var n = 0, owner = cartOwnerId();
+  for (var i = 0; i < state.cart.length; i++) if (state.cart[i].productId === pid && state.cart[i].buyerId === owner) n += Number(state.cart[i].qty) || 0;
+  return n;
+}
+function snsExpressDelta(p, col) {
+  var ep = col && p.expressPrices && Number(p.expressPrices[col]) > 0 ? Number(p.expressPrices[col]) : Number(p.expressPrice) || 0;
+  return ep > 0 ? Math.max(0, ep - colorBasePrice(p, col)) : 0;
 }
 // ============================================================
 // GEMS — Logique complète — PARTIE 2/6
@@ -6735,7 +6749,7 @@ function cartDetails() {
       }
     }
     if (product) {
-      result.push({ ...product, qty: item.qty, color: item.color, size: item.size, lineId: item.lineId });
+      result.push({ ...product, qty: item.qty, color: item.color, size: item.size, lineId: item.lineId, impShip: item.impShip || null });
     }
   }
   return result;
@@ -7095,6 +7109,7 @@ function placeInternationalOrder() {
       qty: it.qty,
       color: it.color || null,
       size: it.size || null,
+      impShip: it.impShip || null,
       sellerId: it.sellerId,
       sellerPhone: it.sellerPhone,
       sellerName: it.sellerName,
@@ -7239,6 +7254,7 @@ function placeOrder() {
       qty: it.qty,
       color: it.color || null,
       size: it.size || null,
+      impShip: it.impShip || null,
       sellerId: it.sellerId,
       sellerPhone: it.sellerPhone,
       sellerName: it.sellerName,
@@ -11657,6 +11673,7 @@ function cartOwnerId() {
 // s'ouvre avec un visiteur.
 var GUEST_ALLOWED_ACTIONS = {
   "open-product": 1, "close-product": 1, "vt-back-shop": 1, "vt-go-market": 1, "modal-qty": 1, "select-color": 1, "select-size": 1,
+  "imp-ship": 1, "imp-recv": 1, "imp-all": 1, "imp-desc": 1, "imp-step": 1, "imp-add": 1, "imp-buy": 1,
   "set-active-image": 1, "open-lightbox": 1, "close-lightbox": 1, "lightbox-next": 1, "lightbox-prev": 1,
   "download-lightbox-image": 1, "share-product": 1, "view-cart-from-product": 1, "view-seller-shop": 1,
   "close-shop-page": 1, "cart-qty": 1, "remove-cart-item": 1, "continue-shopping": 1,
@@ -17051,6 +17068,147 @@ function seededShuffle(arr, seed) {
 }
 
 // Bandeau sur la fiche d'un article vendu dans un autre pays que celui du client.
+
+// ============ FICHE « ARTICLE IMPORTÉ » (maquette validée par Issa, 01/12/2026) ============
+// Envoi Standard/Express · prix tout compris · paliers selon la quantité TOTALE ·
+// une ligne par modèle avec quantité tapable · réception + total · description repliable.
+function snsImpState(p) {
+  if (!state.impD || state.impD.pid !== p.id) state.impD = { pid: p.id, ship: "standard", qty: {}, recv: "base", all: false, desc: false };
+  if (state.impD.ship === "express" && !(Number(p.expressPrice) > 0)) state.impD.ship = "standard";
+  return state.impD;
+}
+function snsImpVariants(p) {
+  if (Array.isArray(p.variants) && p.variants.length) return p.variants;
+  var out = [], cs = (p.colors && p.colors.length) ? p.colors : [""], ss = (p.sizes && p.sizes.length) ? p.sizes : [""];
+  cs.forEach(function (c) { ss.forEach(function (z) { out.push({ c: c, s: z }); }); });
+  return out;
+}
+function snsImpLabel(v) {
+  var c = String(v.c || ""), z = String(v.s || "");
+  if (/^\d{1,3}$/.test(c)) c = "Modèle " + c;
+  c = c.replace(/^Ensemble\b/i, "Lot");
+  return [c ? translateColorName(c) : "", z].filter(Boolean).join(" · ") || "Modèle unique";
+}
+function snsImpKey(v) { return (v.c || "") + "|" + (v.s || ""); }
+function snsImpTotalQty(st) { var n = 0; Object.keys(st.qty).forEach(function (k) { n += Number(st.qty[k]) || 0; }); return n; }
+function snsImpSummary(p) {
+  var st = snsImpState(p), cur = state.profile ? state.profile.country : null, m = function (v) { return money(v, p.country, cur); };
+  var tot = snsImpTotalQty(st), sub = 0, parts = [];
+  snsImpVariants(p).forEach(function (v) { var q = Number(st.qty[snsImpKey(v)]) || 0; if (!q) return; var u = getTieredPrice(p, Math.max(tot, 1), v.c || null, st.ship); sub += u * q; parts.push(esc(snsImpLabel(v)) + ' × ' + q); });
+  if (!tot) return '<div class="imp-sum empty">Choisissez au moins un modèle et sa quantité.</div>';
+  var tiers = (p.tieredPricing || []).slice().sort(function (a, b) { return a.minQty - b.minQty; }), tl = "1 à " + ((tiers[0] && tiers[0].minQty - 1) || "…");
+  tiers.forEach(function (t2, i) { if (tot >= t2.minQty) tl = tiers[i + 1] ? t2.minQty + " à " + (tiers[i + 1].minQty - 1) : t2.minQty + " et plus"; });
+  var rl = snsBamakoFeeRange("relais"), ex = snsBamakoFeeRange("express");
+  var fee = st.recv === "base" ? 'Retrait à Bougouba : <b>0 F</b>' : st.recv === "relais" ? 'Point de Retrait : <b>' + (rl ? m(rl[0]) + ' à ' + m(rl[1]) : 'selon quartier') + '</b> (calculé à la commande)' : 'Livraison à domicile : <b>' + (ex ? m(ex[0]) + ' à ' + m(ex[1]) : 'selon quartier') + '</b> (calculée à la commande)';
+  var delay = st.ship === "express" ? (p.expressDelay || "5 à 10 jours ouvrables") : (p.importDelay || "16 à 21 jours ouvrables");
+  return '<div class="imp-sum"><div>' + parts.join(' · ') + '</div><div><b>' + tot + ' pièce' + (tot > 1 ? 's' : '') + '</b> → palier « ' + tl + ' »</div><div>Articles : <b>' + m(sub) + '</b> · ' + fee + '</div>' +
+    '<div class="imp-sum-big">Total : ' + m(sub) + (st.recv === "base" ? '' : ' <small>+ livraison</small>') + '</div><div>📦 Prêt à Bamako dans ' + esc(delay) + '</div></div>';
+}
+function snsBamakoFeeRange(mode) {
+  var cfg = getDeliveryFeesConfig(), z = cfg && cfg["Bamako"], lo = Infinity, hi = 0;
+  if (z) Object.keys(z).forEach(function (k) { var v = Number(z[k] && z[k][mode]); if (v > 0) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
+  return lo === Infinity ? null : [lo, hi];
+}
+function snsImportDetail(p) {
+  var st = snsImpState(p), cur = state.profile ? state.profile.country : null, m = function (v) { return money(v, p.country, cur); };
+  var hasExp = Number(p.expressPrice) > 0, tot = snsImpTotalQty(st);
+  var h = '<div class="imp-sheet">';
+  // 1. Mode d'envoi
+  if (hasExp) {
+    h += '<div class="imp-label">Mode d\'envoi depuis la Chine</div><div class="imp-modes">';
+    h += '<button class="imp-mode' + (st.ship === "standard" ? ' on' : '') + '" data-action="imp-ship" data-value="standard"><b>✈️ Standard</b><span>' + esc(p.importDelay || "16 à 21 jours ouvrables") + '</span><em>' + m(getTieredPrice(p, 1, null, "standard")) + '</em></button>';
+    h += '<button class="imp-mode' + (st.ship === "express" ? ' on' : '') + '" data-action="imp-ship" data-value="express"><b>⚡ Express</b><span>' + esc(p.expressDelay || "5 à 10 jours ouvrables") + '</span><em>' + m(getTieredPrice(p, 1, null, "express")) + '</em></button></div>';
+    h += '<div class="imp-mini">Jours ouvrables = du lundi au vendredi. Les prix suivent le mode choisi.</div>';
+  } else h += '<div class="imp-mini" style="margin-top:4px">📦 Arrivée à Bamako en ' + esc(p.importDelay || "") + '</div>';
+  // 2. Prix tout compris
+  h += '<div class="imp-price"><div class="imp-price-main">' + m(getTieredPrice(p, Math.max(tot, 1), null, st.ship)) + ' <small>/ pièce</small></div><div class="imp-price-note">✈️ Prix <b>article + transport jusqu\'à Bamako</b> compris · disponible à notre base de <b>Bougouba</b></div></div>';
+  // 3. Prix selon la quantité totale
+  var tiers = (p.tieredPricing || []).slice().sort(function (a, b) { return a.minQty - b.minQty; });
+  if (tiers.length) {
+    var rows = [{ from: 1 }].concat(tiers.map(function (t2) { return { from: t2.minQty }; }));
+    h += '<div class="imp-label">Prix selon la quantité totale</div><table class="imp-tbl">';
+    rows.forEach(function (r, i) {
+      var to = rows[i + 1] ? rows[i + 1].from - 1 : null, on = Math.max(tot, 1) >= r.from && (to === null || Math.max(tot, 1) <= to);
+      var lab = to === null ? r.from + ' pièces et plus' : (r.from === to ? r.from + ' pièce' + (r.from > 1 ? 's' : '') : r.from + ' à ' + to + ' pièces');
+      h += '<tr' + (on ? ' class="on"' : '') + '><td>' + lab + (on ? ' ✓' : '') + '</td><td><b>' + m(getTieredPrice(p, r.from, null, st.ship)) + '</b> / pièce</td></tr>';
+    });
+    h += '</table>';
+  }
+  // 4. Modèles et quantités
+  var vs = snsImpVariants(p), imgs = p.colorImages || {}, show = st.all ? vs : vs.slice(0, 12);
+  h += '<div class="imp-label">Choisissez vos modèles et quantités</div><div class="imp-mini" style="margin-top:-4px">Touchez le chiffre pour l\'écrire au clavier.</div><div class="imp-rows">';
+  show.forEach(function (v) {
+    var k = snsImpKey(v), q = Number(st.qty[k]) || 0, im = imgs[v.c] || (p.images && p.images[0]) || "";
+    h += '<div class="imp-row' + (q ? ' on' : '') + '">' + (im ? '<img src="' + esc(snsThumb(im)) + '" alt="" loading="lazy">' : '<span class="imp-noimg"></span>');
+    h += '<div class="imp-row-n">' + esc(snsImpLabel(v)) + '<b>' + m(getTieredPrice(p, Math.max(tot, 1), v.c || null, st.ship)) + '</b></div>';
+    h += '<div class="imp-q"><button data-action="imp-step" data-value="' + esc(k) + '" data-delta="-1">−</button><input type="number" inputmode="numeric" min="0" max="10000" value="' + (q || "") + '" placeholder="0" data-action-input="imp-qty" data-value="' + esc(k) + '"><button data-action="imp-step" data-value="' + esc(k) + '" data-delta="1">+</button></div></div>';
+  });
+  h += '</div>';
+  if (vs.length > 12) h += '<button class="imp-more" data-action="imp-all">' + (st.all ? 'Voir moins ▴' : 'Voir les ' + (vs.length - 12) + ' autres modèles ▾') + '</button>';
+  // 5. Réception
+  var rl = snsBamakoFeeRange("relais"), ex = snsBamakoFeeRange("express");
+  h += '<div class="imp-label">Comment voulez-vous le recevoir ?</div><div class="imp-recv">';
+  [["base", "Retrait à la base Sounsouni (Bougouba, face à Sotelco)", "+ 0 F"], ["relais", "Point de Retrait (selon quartier)", rl ? "+ " + m(rl[0]) + " à " + m(rl[1]) : ""], ["domicile", "Livraison à domicile (selon quartier)", ex ? "+ " + m(ex[0]) + " à " + m(ex[1]) : ""]].forEach(function (o) {
+    h += '<button class="imp-recv-o' + (st.recv === o[0] ? ' on' : '') + '" data-action="imp-recv" data-value="' + o[0] + '"><span>' + (st.recv === o[0] ? '◉' : '○') + ' ' + o[1] + '</span><b>' + o[2] + '</b></button>';
+  });
+  h += '<div class="imp-mini">Régions : envoi par car, frais au panier. 💳 Paiement à la commande.</div></div>';
+  // 6. Total + boutons
+  h += '<div id="imp-sum">' + snsImpSummary(p) + '</div>';
+  var nModels = Object.keys(st.qty).filter(function (k) { return Number(st.qty[k]) > 0; }).length;
+  h += '<button class="btn-primary" style="margin-top:10px;" data-action="imp-add" data-value="' + p.id + '"' + (p.stock <= 0 ? ' disabled' : '') + '><i class="fa-solid fa-plus"></i> ' + (nModels > 1 ? 'Ajouter les ' + nModels + ' modèles au panier' : 'Ajouter au panier') + '</button>';
+  h += '<button class="btn-secondary" style="margin-top:8px;" data-action="imp-buy" data-value="' + p.id + '"' + (p.stock <= 0 ? ' disabled' : '') + '><i class="fa-solid fa-bolt"></i> Commander maintenant</button>';
+  // 7. Description repliable
+  h += snsImpDescription(p, st);
+  return h + '</div>';
+}
+function snsImpDescription(p, st) {
+  var d = p.details, intro = "", specs = [], tips = "";
+  if (d && d.intro) { intro = d.intro; specs = d.specs || []; tips = d.tips || ""; }
+  else {
+    var raw = String(productDisplayDescription(p) || ""), name = String(p.name || "");
+    if (name && raw.indexOf(name) === 0) raw = raw.slice(name.length);
+    raw = raw.split(/🎨|📏|✈️|📍/)[0].replace(/📋\s*CARACT[ÉE]RISTIQUES/i, "");
+    raw.split(/\n+/).forEach(function (l) { l = l.replace(/^[-•]\s*/, "").trim(); if (!l) return; var k = l.match(/^([^:]{2,32})\s?:\s*(.+)$/); if (k) specs.push([k[1], k[2]]); else intro += (intro ? " " : "") + l; });
+    if (!intro) intro = name;
+  }
+  if (!intro && !specs.length) return "";
+  var h = '<div class="imp-label" style="margin-top:16px">Description</div><div class="imp-desc' + (st.desc ? ' open' : '') + '"><p class="imp-desc-intro">' + esc(intro) + '</p>';
+  if (st.desc) {
+    if (specs.length) h += '<div class="imp-desc-h">Caractéristiques</div><table class="imp-dtbl">' + specs.slice(0, 14).map(function (r) { return '<tr><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td></tr>'; }).join("") + '<tr><td>Origine</td><td>Chine · importé par Sounsouni</td></tr></table>';
+    if (tips) h += '<div class="imp-desc-h">Conseils d\'utilisation</div><p>' + esc(tips) + '</p>';
+  }
+  return h + '<button class="imp-desc-btn" data-action="imp-desc">' + (st.desc ? 'Réduire ▴' : 'Lire toute la description ▾') + '</button></div>';
+}
+function snsImpAdd(pid, thenCart) {
+  var p = findProductById(pid); if (!p) return;
+  var st = snsImpState(p), lines = [];
+  snsImpVariants(p).forEach(function (v) { var q = Number(st.qty[snsImpKey(v)]) || 0; if (q > 0) lines.push({ v: v, q: Math.min(q, 10000) }); });
+  if (!lines.length) { showToast("Choisissez au moins un modèle et écrivez sa quantité."); return; }
+  if (isProductHiddenFromPublic(p) || p.stock <= 0) { showToast(t("toast_out_of_stock")); return; }
+  if (blockedByMissingInternationalLogistics(p)) { showToast(t("dt_no_intl_delivery_yet")); return; }
+  if (cartDetails().some(function (it) { return it.sellerType === "international"; })) { showToast(t("dt_cannot_mix_local_into_intl")); return; }
+  var owner = cartOwnerId();
+  lines.forEach(function (l) {
+    var lineId = cartLineId(pid, l.v.c || null, l.v.s || null), ex = null;
+    for (var j = 0; j < state.cart.length; j++) if (state.cart[j].lineId === lineId && state.cart[j].buyerId === owner) { ex = state.cart[j]; break; }
+    if (ex) ex.qty = l.q; else state.cart.push({ lineId: lineId, buyerId: owner, productId: pid, qty: l.q, color: l.v.c || null, size: l.v.s || null });
+  });
+  // Un seul mode d'envoi par article dans le panier.
+  state.cart.forEach(function (c) { if (c.productId === pid && c.buyerId === owner) c.impShip = st.ship; });
+  save();
+  try { snsPixel(p.sellerId, "AddToCart", { content_ids: [p.id], content_type: "product", currency: "XOF" }); } catch (e) {}
+  showToast(lines.length > 1 ? lines.length + " modèles ajoutés au panier" : t("dt_added_to_cart") + p.name);
+  state.impD = null;
+  if (thenCart) { state.detailProductId = null; modalWasOpenFor = null; state.view = "cart"; }
+  render();
+}
+function snsImpQtyInput(el) {
+  var p = findProductById(state.impD && state.impD.pid); if (!p) return;
+  var v = Math.max(0, Math.min(10000, parseInt(String(el.value).replace(/\D/g, ""), 10) || 0));
+  state.impD.qty[el.getAttribute("data-value")] = v;
+  var row = el.closest(".imp-row"); if (row) row.classList.toggle("on", v > 0);
+  var sum = document.getElementById("imp-sum"); if (sum) sum.innerHTML = snsImpSummary(p);
+}
 function snsOriginBadge(p) {
   if (!p || !p.originCountry) return "";
   return '<div style="margin:12px 0 0;padding:9px 12px;border-radius:12px;font-size:12.5px;line-height:1.45;background:linear-gradient(135deg,#fff6d6,#ffe9a8);border:1px solid #e3b743;color:#4a3500;"><b>' + snsCountryFlag(p.originCountry) + ' ' + esc("Importé de " + p.originCountry + " par Sounsouni") + '</b>' + (p.importDelay ? esc(" · livré à Bamako en " + p.importDelay) : "") + '</div>';
@@ -19315,6 +19473,7 @@ function renderProductModal() {
   html += '<button type="button" class="btn-secondary" style="padding:7px 12px;font-size:12px;flex:1;min-width:0;white-space:nowrap;' + (pdMyLike ? 'border-color:#2e9e4f;color:#2e9e4f;' : '') + '" data-action="vote-like-product" data-value="' + p.id + '"><i class="fa-solid fa-thumbs-up"></i> ' + t("pd_like") + (pdLikes > 0 ? ' (' + pdLikes + ')' : '') + '</button>';
   html += '<button type="button" class="btn-secondary" style="padding:7px 12px;font-size:12px;flex:1;min-width:0;white-space:nowrap;' + (pdMyDislike ? 'border-color:var(--danger);color:var(--danger);' : '') + '" data-action="vote-dislike-product" data-value="' + p.id + '"><i class="fa-solid fa-thumbs-down"></i> ' + t("pd_dislike") + (pdDislikes > 0 ? ' (' + pdDislikes + ')' : '') + '</button>';
   html += '</div>';
+  if (snsIsImport(p)) { html += snsImportDetail(p); } else {
   html += '<p style="color:var(--text-secondary);font-size:14px;line-height:1.5;margin-top:10px;">' + esc(productDisplayDescription(p)) + '</p>';
   html += renderProductSectorDetails(p);
   html += snsOriginBadge(p) + snsForeignBanner(p);
@@ -19396,6 +19555,7 @@ function renderProductModal() {
     html += '<button class="btn-view-cart" data-action="view-cart-from-product">' + renderCartIcon(20) + (cartCount() > 0 ? '<span class="btn-view-cart-badge">' + cartCount() + '</span>' : '') + '</button>';
     html += '</div>';
     html += '<button class="btn-secondary" style="margin-top:10px;" data-action="buy-now" data-value="' + p.id + '" ' + (p.stock <= 0 ? 'disabled' : '') + '><i class="fa-solid fa-bolt"></i> ' + t("pd_buy_now") + '</button>';
+  }
   }
   html += '<button class="link-btn" style="margin-top:8px;width:100%;text-align:center;" data-action="chat-seller" data-value="' + p.id + '"><i class="fa-solid fa-comment"></i> ' + t("pd_contact_seller") + '</button>';
   html += '<button class="btn-whatsapp" data-action="whatsapp-coming-soon"><i class="fa-brands fa-whatsapp"></i> ' + t("pd_whatsapp") + '</button>';
@@ -23517,6 +23677,13 @@ root.addEventListener("click", function(e) {
       requirePasswordSetup("buyNow", { productId: value, qty: state.selectedQty, color: state.selectedColor, size: state.selectedSize });
       break;
     }
+    case "imp-ship": if (state.impD) state.impD.ship = value === "express" ? "express" : "standard"; render(); break;
+    case "imp-recv": if (state.impD) state.impD.recv = value; render(); break;
+    case "imp-all": if (state.impD) state.impD.all = !state.impD.all; render(); break;
+    case "imp-desc": if (state.impD) state.impD.desc = !state.impD.desc; render(); break;
+    case "imp-step": if (state.impD) { var iq = (Number(state.impD.qty[value]) || 0) + (Number(btn.getAttribute("data-delta")) || 0); state.impD.qty[value] = Math.max(0, Math.min(10000, iq)); } render(); break;
+    case "imp-add": snsImpAdd(value, false); break;
+    case "imp-buy": snsImpAdd(value, true); break;
     case "select-color": state.selectedColor = value; render(); break;
     case "select-size": state.selectedSize = value; render(); break;
     case "modal-qty": {
@@ -25601,6 +25768,7 @@ root.addEventListener("input", function(e) {
     return;
   }
   var actionInput = el.dataset.actionInput;
+  if (actionInput === "imp-qty") { snsImpQtyInput(el); return; }
   if (actionInput === "image-position-x" || actionInput === "image-position-y") {
     var imgPosIdx = Number(el.dataset.value);
     if (!state.productDraft.imagePositions) state.productDraft.imagePositions = [];
