@@ -120,7 +120,7 @@ function toSounsouni(id: string, d: any, cat: string, c: any, ship: any) {
   const now = Date.now();
   return {
     id: "ae_" + id, name, price, stock: Math.min(stock, 999), images: imgs, colors: colors.length > 1 ? colors.slice(0, 30) : [], sizes: sizes.length > 1 ? sizes.slice(0, 30) : [],
-    colorPrices: colors.length > 1 ? colorPrices : undefined, category: cat, description: desc, country: "Mali",
+    colorPrices: colors.length > 1 ? colorPrices : undefined, colorImages: colors.length > 1 && Object.keys(colorImages).length ? colorImages : undefined, category: cat, description: desc, country: "Mali",
     sellerId: "sounsouni-officiel", shopName: "Sounsouni Officiel", sellerName: "Sounsouni Officiel", sellerType: "entreprise", sellerSector: "boutique", sellerPhone: "+22393010123",
     moderationStatus: "approved", moderationReason: null, reportedBy: [], reportReasons: [], reportCount: 0, isQuantifiable: true,
     createdAt: now, updatedAt: now, postedBy: "aliexpress", video: vid ? vid.media_url : undefined, videoPoster: vid ? vid.poster_url : undefined,
@@ -286,7 +286,7 @@ const CJ_DEF = { cnRatePerKg: 10000, cnMinD: 18, cnMaxD: 25 };
 // (sacs, vêtements, peluches) se tassent en groupage.
 function cjKg(v: any, d: any) { const real = (Number(v.variantWeight) || Number(d.packingWeight) || 300) / 1000; const vol = (Number(v.variantLength) || 0) * (Number(v.variantWidth) || 0) * (Number(v.variantHeight) || 0) / 1e3 / 6000; return Math.max(real >= 0.25 ? Math.min(Math.max(real, vol), real * 1.5) : real, 0.05); }
 // Tarif au kg TOUT COMPRIS (usine → agent → Bamako) : la livraison CJ vers l'agent n'est plus ajoutée.
-function cjPrice(usd: number, _domUsd: number, kg: number, c: any, exp = false, margin?: number) { const raw = (usd * c.usdToXof + kg * (exp ? c.cnExpRatePerKg : c.cnRatePerKg)) * (1 + (margin ?? c.margin)) + (c.fixedFee || 0); return Math.ceil(raw / 100) * 100; }
+function cjPrice(usd: number, _domUsd: number, kg: number, c: any, exp = false, margin?: number, step = 100) { const raw = (usd * c.usdToXof + kg * (exp ? c.cnExpRatePerKg : c.cnRatePerKg)) * (1 + (margin ?? c.margin)) + (c.fixedFee || 0); return Math.ceil(raw / step) * step; }
 async function cjDomestic(vid: string) {
   const r = await cj("logistic/freightCalculate", { startCountryCode: "CN", endCountryCode: "CN", products: [{ quantity: 1, vid }] });
   const o = ((r && r.data) || []).filter((x: any) => x.logisticPrice != null).sort((a: any, b: any) => a.logisticPrice - b.logisticPrice)[0];
@@ -311,19 +311,20 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
     tr = { name: old.name, keys: uniq.map((u) => trMap[u] || u), desc: "" };
   } else tr = await trBundle(String(d.productNameEn || ""), uniq, plain);
   uniq.forEach((u, i) => trMap[u] = (tr.keys[i] || u).trim());
-  let minP = Infinity, minE = Infinity;
+  let minP = Infinity, minE = Infinity; const colorImages: Record<string, string> = {};
   for (const v of vs) {
     const parts = String(v.variantKey || "").split("-"); const cap = (x: string) => { x = String(x || "").trim(); return x ? x[0].toUpperCase() + x.slice(1) : x; }; const c1 = cap(trMap[parts[0]] || parts[0] || ""), s1 = parts[1] ? cap(trMap[parts[1]] || parts[1]) : "";
     const px = cjPrice(Number(v.variantSellPrice), dom.usd, cjKg(v, d), c); minP = Math.min(minP, px); minE = Math.min(minE, cjPrice(Number(v.variantSellPrice), dom.usd, cjKg(v, d), c, true));
     if (c1 && !colors.includes(c1)) colors.push(c1); if (s1 && !sizes.includes(s1)) sizes.push(s1);
     if (c1) colorPrices[c1] = Math.min(colorPrices[c1] || Infinity, px);
+    if (c1 && v.variantImage && !colorImages[c1]) colorImages[c1] = String(v.variantImage);
     skus.push({ vid: v.vid, c: c1, s: s1, usd: Number(v.variantSellPrice) });
   }
   // Prix dégressif : la livraison CJ → agent est payée une fois par commande, donc partagée entre les pièces.
   const kg0 = cjKg(cheap, d), u0 = Number(cheap.variantSellPrice); const tiers: any[] = [];
   // Prix dégressif : la marge baisse avec la quantité (réglable : tierCuts = points de marge retirés à 3, 5 et 10 pièces).
   const cuts = c.tierCuts || [0.03, 0.05, 0.08];
-  [3, 5, 10].forEach((q, i) => { const pq = cjPrice(u0, 0, kg0, c, false, Math.max(0.05, c.margin - cuts[i])); if (pq < (tiers.length ? tiers[tiers.length - 1].price : minP)) tiers.push({ minQty: q, price: pq }); });
+  [3, 5, 10].forEach((q, i) => { const pq = cjPrice(u0, 0, kg0, c, false, Math.max(0.05, c.margin - cuts[i]), 50); if (pq < (tiers.length ? tiers[tiers.length - 1].price : minP)) tiers.push({ minQty: q, price: pq }); });
   // Fret trop lourd pour l'aérien : article non retenu.
   if (kg0 * c.cnRatePerKg > (c.cjMaxFreightF || 35000)) return null;
   // Règles du catalogue : pas d'article trop cher pour le marché, ni d'article dont le transport coûte plus de 4 fois l'article.
