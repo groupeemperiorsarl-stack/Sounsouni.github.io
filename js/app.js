@@ -7312,7 +7312,13 @@ function placeOrder() {
   if (form.payment === "paiement_livraison") {
     pushDebugLog("info", "Branche paiement_livraison atteinte", "items=" + orderDraft.items.length + " orderId=" + orderDraft.id);
     orderDraft.paymentStatus = "paid"; // rien à attendre pour un paiement à la livraison
-    finalizeOrder(orderDraft, { simulated: false });
+    if (state._placing) return; state._placing = true;
+    orderWriteRequest(orderDraft, {}).then(function(res) {
+      state._placing = false;
+      if (!res || !res.success) { showOrderCreateError(res); return; }
+      applyOrderServerAnswer(orderDraft, res);
+      finalizeOrder(orderDraft, { simulated: false, alreadyOnServer: true });
+    });
     return;
   }
 
@@ -7334,7 +7340,8 @@ function placeOrder() {
     if (orderDraft.isInternational) { showToast("Ce mode de paiement n'est pas disponible pour cette commande."); return; }
     if (orderDraft.total < (Number(cfgSB.minAmount) || 25000)) { showToast("Paiement au siège ou par banque : à partir de " + money(Number(cfgSB.minAmount) || 25000)); return; }
     orderDraft.paymentStatus = "pending_verification";
-    createOrderOnServerFirst(orderDraft).then(function(res) {
+    orderWriteRequest(orderDraft, {}).then(function(res) {
+      if (res && res.success) applyOrderServerAnswer(orderDraft, res);
       if (!res || !res.success) { showOrderCreateError(res); return; }
       finalizeOrder(orderDraft, { simulated: false, alreadyOnServer: true, siegeBanque: true });
       state.caissePayOrderId = orderDraft.id;
@@ -7349,7 +7356,16 @@ function placeOrder() {
     if (!ligdicashEnabled(deliveryCountry)) { showToast(t("toast_mobile_money_not_active_country")); return; }
     if (!ligdiAmountOk(orderDraft.total)) return;
     orderDraft.paymentStatus = "pending_payment"; // passe à "paid" seulement après confirmation LigdiCash, côté serveur
-    finalizeOrder(orderDraft, { awaitingPayment: true });
+    // La commande est d'abord ENREGISTRÉE sur le serveur ; le paiement ne
+    // s'ouvre qu'ensuite. Si le serveur refuse (prix changé…), rien n'est
+    // payé et le panier reste intact.
+    if (state._placing) return; state._placing = true;
+    orderWriteRequest(orderDraft, {}).then(function(res) {
+      state._placing = false;
+      if (!res || !res.success) { showOrderCreateError(res); return; }
+      applyOrderServerAnswer(orderDraft, res);
+      finalizeOrder(orderDraft, { awaitingPayment: true, alreadyOnServer: true });
+    });
     return;
   }
   // Paiement mobile money — vérifie d'abord si un vrai service est réglé
@@ -7540,7 +7556,9 @@ function finalizeOrder(order, opts) {
   // Une commande internationale n'a ni code de retrait ni code OTP (ces
   // deux-là supposent une livraison locale au Mali) — sans ce cas à part,
   // le message affichait "undefined" à la place d'un vrai code.
-  if (order.isInternational) {
+  if (awaitingPayment || (opts && opts.siegeBanque)) {
+    showToast("📝 Commande enregistrée — en attente de paiement. Elle sera confirmée dès réception du paiement.");
+  } else if (order.isInternational) {
     showToast(t("dt_order_saved_international"));
   } else if (order.deliveryMode === "relais") {
     showToast(t("dt_order_saved_pickup_code") + order.codeRetrait);
@@ -9036,8 +9054,22 @@ var ORDER_CREATE_ERRORS = {
   not_paid: "❌ Le paiement n'a pas été trouvé. Réessayez.",
   empty_order: "❌ Votre panier est vide."
 };
+// Prix changé côté serveur (article importé recalculé…) : on recharge les
+// articles du panier pour afficher tout de suite le bon prix.
+function snsRefreshCartProducts() {
+  var ids = {}; (state.cart || []).forEach(function(it) { if (it.productId) ids[it.productId] = 1; });
+  if (state.quickBuyItem && state.quickBuyItem.productId) ids[state.quickBuyItem.productId] = 1;
+  var list = Object.keys(ids); if (!list.length || typeof sb === "undefined") return;
+  sb.from("app_data").select("id,data").eq("collection", "products").in("id", list).then(function(res) {
+    if (res.error || !res.data) return;
+    res.data.forEach(function(row) { var i = state.products.findIndex(function(p) { return p.id === row.id; }); if (i >= 0) state.products[i] = row.data; else state.products.push(row.data); });
+    save(); render();
+  });
+}
 function showOrderCreateError(res) {
   var e = res && res.error;
+  if (e === "price_changed") { snsRefreshCartProducts(); showToast("⚠️ Le prix a été mis à jour. Rien n'a été payé ni débité. Vérifiez le nouveau total puis validez à nouveau."); return; }
+  if (e === "own_product") { showToast("❌ Vous ne pouvez pas acheter un article de votre propre boutique. Rien n'a été payé."); return; }
   if (e === "insufficient_balance" || e === "no_wallet_phone") { showToast(t("toast_wallet_insufficient_order")); return; }
   if (e === "network_error" || e === "offline") { showToast("❌ Pas de connexion au serveur. Votre portefeuille n'a pas été débité. Réessayez."); return; }
   showToast(ORDER_CREATE_ERRORS[e] || ("❌ Commande refusée (" + (e || "erreur") + ")."));
