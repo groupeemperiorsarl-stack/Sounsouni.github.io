@@ -330,10 +330,6 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
   // Prix dégressif : la marge baisse avec la quantité (réglable : tierCuts = points de marge retirés à 3, 5 et 10 pièces).
   const cuts = c.tierCuts || [0.03, 0.05, 0.08];
   [3, 5, 10].forEach((q, i) => { const pq = cjPrice(u0, 0, kg0, c, false, Math.max(0.05, c.margin - cuts[i]), 50); if (pq < (tiers.length ? tiers[tiers.length - 1].price : minP)) tiers.push({ minQty: q, price: pq }); });
-  // Fret trop lourd pour l'aérien : article non retenu.
-  if (kg0 * c.cnRatePerKg > (c.cjMaxFreightF || 35000)) return null;
-  // Règles du catalogue : pas d'article trop cher pour le marché, ni d'article dont le transport coûte plus de 4 fois l'article.
-  { const cost = u0 * c.usdToXof, fr = kg0 * c.cnRatePerKg; if (minP > (c.cjMaxPriceF || 60000) || (minP > 15000 && fr > 4 * cost)) return null; }
   const nameFr = String(tr.name).replace(/\s+/g, " ").trim();
   const name = nameFr.length > 90 ? nameFr.slice(0, 87).replace(/\s+\S*$/, "") + "…" : nameFr;
   const descFr = tr.desc;
