@@ -17084,6 +17084,13 @@ function snsImpState(p) {
   if (state.impD.ship === "express" && !(Number(p.expressPrice) > 0)) state.impD.ship = "standard";
   return state.impD;
 }
+// Transport par pièce selon le mode (0 si inconnu : anciens articles sans détail).
+function snsImpShip(p, mode) {
+  var t = p.transport || {};
+  if (mode === "sea") return p.sea ? Number(p.sea.ship) || 0 : 0;
+  return Number(mode === "express" ? t.exp : t.std) || 0;
+}
+function snsImpHasSplit(p) { return !!(p.transport && Number(p.transport.std) > 0); }
 function snsImpDelay(p, mode) {
   if (mode === "express") return p.expressDelay || "5 à 10 jours ouvrables";
   if (mode === "sea") return (p.sea && p.sea.delay) || "45 à 60 jours";
@@ -17107,15 +17114,16 @@ function snsImpTotalQty(st) { var n = 0; Object.keys(st.qty).forEach(function (k
 function snsImpSummary(p) {
   var st = snsImpState(p), cur = state.profile ? state.profile.country : null, m = function (v) { return money(v, p.country, cur); };
   var tot = snsImpTotalQty(st), sub = 0, parts = [];
+  var shp = snsImpHasSplit(p) ? snsImpShip(p, st.ship) : 0;
   snsImpVariants(p).forEach(function (v) { var q = Number(st.qty[snsImpKey(v)]) || 0; if (!q) return; var u = getTieredPrice(p, Math.max(tot, 1), v.c || null, st.ship); sub += u * q; parts.push(esc(snsImpLabel(v)) + ' × ' + q); });
   if (!tot) return '<div class="imp-sum empty">Choisissez au moins un modèle et sa quantité.</div>';
   if (st.ship === "sea" && p.sea && tot < Number(p.sea.minQty)) return '<div class="imp-sum empty">🚢 Maritime : encore ' + (Number(p.sea.minQty) - tot) + ' pièce(s) à ajouter pour atteindre 1 m³ (minimum ' + p.sea.minQty + ').</div>';
   var tiers = (p.tieredPricing || []).slice().sort(function (a, b) { return a.minQty - b.minQty; }), tl = "1 à " + ((tiers[0] && tiers[0].minQty - 1) || "…");
   tiers.forEach(function (t2, i) { if (tot >= t2.minQty) tl = tiers[i + 1] ? t2.minQty + " à " + (tiers[i + 1].minQty - 1) : t2.minQty + " et plus"; });
   var rl = snsBamakoFeeRange("relais"), ex = snsBamakoFeeRange("express");
-  var fee = st.recv === "base" ? 'Retrait à Bougouba : <b>0 F</b>' : st.recv === "relais" ? 'Point de Retrait : <b>' + (rl ? m(rl[0]) + ' à ' + m(rl[1]) : 'selon quartier') + '</b> (calculé à la commande)' : 'Livraison à domicile : <b>' + (ex ? m(ex[0]) + ' à ' + m(ex[1]) : 'selon quartier') + '</b> (calculée à la commande)';
+  var fee = st.recv === "base" ? 'Retrait au siège (Bougouba) : <b>0 F</b>' : st.recv === "relais" ? 'Point de Retrait : <b>' + (rl ? m(rl[0]) + ' à ' + m(rl[1]) : 'selon quartier') + '</b> (calculé à la commande)' : 'Livraison à domicile : <b>' + (ex ? m(ex[0]) + ' à ' + m(ex[1]) : 'selon quartier') + '</b> (calculée à la commande)';
   var delay = snsImpDelay(p, st.ship);
-  return '<div class="imp-sum"><div>' + parts.join(' · ') + '</div><div><b>' + tot + ' pièce' + (tot > 1 ? 's' : '') + '</b> → ' + (st.ship === "sea" ? '🚢 Maritime (prix bateau)' : 'palier « ' + tl + ' »') + '</div><div>Articles : <b>' + m(sub) + '</b> · ' + fee + '</div>' +
+  return '<div class="imp-sum"><div>' + parts.join(' · ') + '</div><div><b>' + tot + ' pièce' + (tot > 1 ? 's' : '') + '</b> → ' + (st.ship === "sea" ? '🚢 Maritime (prix bateau)' : 'palier « ' + tl + ' »') + '</div>' + (shp ? '<div>Articles : <b>' + m(sub - shp * tot) + '</b></div><div>Transport jusqu\'à Bamako : ' + tot + ' × ' + m(shp) + ' = <b>' + m(shp * tot) + '</b></div><div>' + fee + '</div>' : '<div>Articles : <b>' + m(sub) + '</b> · ' + fee + '</div>') +
     '<div class="imp-sum-big">Total : ' + m(sub) + (st.recv === "base" ? '' : ' <small>+ livraison</small>') + '</div><div>📦 Prêt à Bamako dans ' + esc(delay) + '</div></div>';
 }
 function snsBamakoFeeRange(mode) {
@@ -17126,28 +17134,45 @@ function snsBamakoFeeRange(mode) {
 function snsImportDetail(p) {
   var st = snsImpState(p), cur = state.profile ? state.profile.country : null, m = function (v) { return money(v, p.country, cur); };
   var hasExp = Number(p.expressPrice) > 0, tot = snsImpTotalQty(st);
-  var h = '<div class="imp-sheet">' + snsImpDescription(p, st);
+  var split = snsImpHasSplit(p), q1 = Math.max(tot, 1);
+  var h = '<div class="imp-sheet">';
+  // 0. Prix de l'article + prix livré (juste sous le nom, avant la description)
+  if (split) h += '<div class="imp-top"><div>Prix de l\'article : <b>' + m(getTieredPrice(p, 1, null, "standard") - snsImpShip(p, "standard")) + '</b></div><div class="imp-top-l">Livré à Bamako : <b>à partir de ' + m(getTieredPrice(p, 1, null, "standard")) + '</b> <small>(transport compris)</small></div></div>';
+  h += snsImpDescription(p, st);
   // 1. Mode d'envoi (toujours les deux : fret aérien standard et express)
   h += '<div class="imp-label">Mode d\'envoi depuis la Chine</div><div class="imp-modes' + (p.sea && Number(p.sea.price) > 0 ? ' three' : '') + '">';
-  h += '<button class="imp-mode' + (st.ship === "standard" ? ' on' : '') + '" data-action="imp-ship" data-value="standard"><b>✈️ Standard aérien</b><span>Fret aérien · ' + esc(snsImpDelay(p, "standard")) + '</span><em>' + m(getTieredPrice(p, 1, null, "standard")) + '</em></button>';
-  h += '<button class="imp-mode' + (st.ship === "express" ? ' on' : '') + (hasExp ? '' : ' off') + '" data-action="imp-ship" data-value="express"><b>⚡ Express aérien</b><span>Fret aérien rapide · ' + esc(snsImpDelay(p, "express")) + '</span><em>' + (hasExp ? m(getTieredPrice(p, 1, null, "express")) : 'Bientôt') + '</em></button>';
+  h += '<button class="imp-mode' + (st.ship === "standard" ? ' on' : '') + '" data-action="imp-ship" data-value="standard"><b>✈️ Standard aérien</b><span>Fret aérien · ' + esc(snsImpDelay(p, "standard")) + '</span>' + (split ? '<i>Transport + ' + m(snsImpShip(p, "standard")) + '</i>' : '') + '<em>' + m(getTieredPrice(p, 1, null, "standard")) + '</em></button>';
+  h += '<button class="imp-mode' + (st.ship === "express" ? ' on' : '') + (hasExp ? '' : ' off') + '" data-action="imp-ship" data-value="express"><b>⚡ Express aérien</b><span>Fret aérien rapide · ' + esc(snsImpDelay(p, "express")) + '</span>' + (split && hasExp ? '<i>Transport + ' + m(snsImpShip(p, "express")) + '</i>' : '') + '<em>' + (hasExp ? m(getTieredPrice(p, 1, null, "express")) : 'Bientôt') + '</em></button>';
   var sea = p.sea && Number(p.sea.price) > 0 ? p.sea : null, seaOk = sea && tot >= Number(sea.minQty);
-  if (sea) h += '<button class="imp-mode' + (st.ship === "sea" ? ' on' : '') + (seaOk ? '' : ' off') + '" data-action="imp-ship" data-value="sea"><b>🚢 Maritime</b><span>Bateau · ' + esc(sea.delay || "45 à 60 jours") + '</span><em>' + m(getTieredPrice(p, 1, null, "sea")) + '</em></button>';
+  if (sea) h += '<button class="imp-mode' + (st.ship === "sea" ? ' on' : '') + (seaOk ? '' : ' off') + '" data-action="imp-ship" data-value="sea"><b>🚢 Maritime</b><span>Bateau · ' + esc(sea.delay || "45 à 60 jours") + '</span>' + (split && sea.ship ? '<i>Transport + ' + m(sea.ship) + '</i>' : '') + '<em>' + m(getTieredPrice(p, 1, null, "sea")) + '</em></button>';
   h += '</div>';
   if (sea && !seaOk) h += '<div class="imp-note warn">🚢 <b>Maritime à partir de ' + sea.minQty + ' pièces</b> (1 m³ minimum).' + (tot ? ' Vous en avez choisi ' + tot + ' : ajoutez-en ' + (sea.minQty - tot) + ' pour débloquer le bateau.' : '') + '</div>';
   else if (sea && st.ship === "sea") h += '<div class="imp-note ok">🚢 <b>Maritime choisi</b> · ' + tot + ' pièces ≈ ' + (Math.round(tot * (Number(sea.m3) || 0) * 100) / 100) + ' m³ (minimum 1 m³ atteint ✓).</div>';
   h += '<div class="imp-mini">Jours ouvrables = du lundi au vendredi. Les prix suivent le mode choisi.</div>';
-  // 2. Prix tout compris
-  h += '<div class="imp-price"><div class="imp-price-main">' + m(getTieredPrice(p, Math.max(tot, 1), null, st.ship)) + ' <small>/ pièce</small></div><div class="imp-price-note">' + (st.ship === "sea" ? '🚢 Prix <b>article + transport par bateau jusqu\'à Bamako</b> compris' : '✈️ Prix <b>article + transport jusqu\'à Bamako</b> compris') + ' · disponible à notre base de <b>Bougouba</b></div></div>';
+  // 2. Prix par pièce : article + transport = total
+  var tp = getTieredPrice(p, q1, null, st.ship), sp = split ? snsImpShip(p, st.ship) : 0;
+  var mname = st.ship === "sea" ? "Maritime" : st.ship === "express" ? "Express aérien" : "Standard aérien";
+  if (split) {
+    h += '<div class="imp-price"><div class="imp-bk-t">Prix par pièce (' + mname + ')</div><div class="imp-bk"><span>Prix de l\'article</span><b>' + m(tp - sp) + '</b><span>Transport jusqu\'à Bamako</span><b>+ ' + m(sp) + '</b><span class="t">Total par pièce</span><b class="t">' + m(tp) + '</b></div><div class="imp-price-note">Disponible à notre siège de <b>Bougouba</b>.</div></div>';
+    var t0 = p.transport || {};
+    if (st.ship !== "sea" && Number(t0.kgReal) > 0) {
+      var gr = function (k) { return Math.round(Number(k) * 1000) + " g"; };
+      h += Number(t0.kgBilled) > Number(t0.kgReal) + 0.001
+        ? '<div class="imp-info">⚖️ <b>Poids compté : ' + gr(t0.kgBilled) + '</b> (poids réel : ' + gr(t0.kgReal) + ').<br>En avion, un article encombrant est compté selon la place qu\'il prend dans l\'avion, pas seulement selon son poids.</div>'
+        : '<div class="imp-info">⚖️ Poids : <b>' + gr(t0.kgReal) + '</b></div>';
+    }
+  } else {
+    h += '<div class="imp-price"><div class="imp-price-main">' + m(tp) + ' <small>/ pièce</small></div><div class="imp-price-note">Prix <b>article + transport jusqu\'à Bamako</b> compris · disponible à notre siège de <b>Bougouba</b></div></div>';
+  }
   // 3. Prix selon la quantité totale
   var tiers = (p.tieredPricing || []).slice().sort(function (a, b) { return a.minQty - b.minQty; });
   if (tiers.length && st.ship !== "sea") {
     var rows = [{ from: 1 }].concat(tiers.map(function (t2) { return { from: t2.minQty }; }));
-    h += '<div class="imp-label">Prix selon la quantité totale</div><table class="imp-tbl">';
+    h += '<div class="imp-label">' + (split ? 'Prix de l\'article selon la quantité totale' : 'Prix selon la quantité totale') + '</div><table class="imp-tbl">';
     rows.forEach(function (r, i) {
       var to = rows[i + 1] ? rows[i + 1].from - 1 : null, on = Math.max(tot, 1) >= r.from && (to === null || Math.max(tot, 1) <= to);
       var lab = to === null ? r.from + ' pièces et plus' : (r.from === to ? r.from + ' pièce' + (r.from > 1 ? 's' : '') : r.from + ' à ' + to + ' pièces');
-      h += '<tr' + (on ? ' class="on"' : '') + '><td>' + lab + (on ? ' ✓' : '') + '</td><td><b>' + m(getTieredPrice(p, r.from, null, st.ship)) + '</b> / pièce</td></tr>';
+      h += '<tr' + (on ? ' class="on"' : '') + '><td>' + lab + (on ? ' ✓' : '') + '</td><td><b>' + m(getTieredPrice(p, r.from, null, st.ship) - sp) + '</b>' + (split ? ' + transport' : ' / pièce') + '</td></tr>';
     });
     h += '</table>';
   }
@@ -17159,7 +17184,7 @@ function snsImportDetail(p) {
     var k = snsImpKey(v), q = Number(st.qty[k]) || 0, im = imgs[v.c] || (p.images && p.images[0]) || "";
     h += '<div class="imp-row' + (q ? ' on' : '') + '">' + (im ? '<img src="' + esc(snsThumb(im)) + '" alt="" loading="lazy">' : '<span class="imp-noimg"></span>');
     var hx = v.c ? colorHex(v.c) : "";
-    h += '<div class="imp-row-n">' + esc(snsImpLabel(v)) + (v.c ? '<span class="imp-sw">' + (hx ? '<i style="background:' + hx + '"></i>' : '<i class="img" style="background-image:url(' + esc(snsThumb(im)) + ')"></i>') + 'Couleur : ' + esc(snsImpLabel({ c: v.c })) + '</span>' : '') + '<b>' + m(getTieredPrice(p, Math.max(tot, 1), v.c || null, st.ship)) + '</b></div>';
+    h += '<div class="imp-row-n">' + esc(snsImpLabel(v)) + (v.c ? '<span class="imp-sw">' + (hx ? '<i style="background:' + hx + '"></i>' : '<i class="img" style="background-image:url(' + esc(snsThumb(im)) + ')"></i>') + 'Couleur : ' + esc(snsImpLabel({ c: v.c })) + '</span>' : '') + '<b>' + m(getTieredPrice(p, Math.max(tot, 1), v.c || null, st.ship) - sp) + (split ? ' + transport' : '') + '</b></div>';
     h += '<div class="imp-q"><button data-action="imp-step" data-value="' + esc(k) + '" data-delta="-1">−</button><input type="number" inputmode="numeric" min="0" max="10000" value="' + (q || "") + '" placeholder="0" data-action-input="imp-qty" data-value="' + esc(k) + '"><button data-action="imp-step" data-value="' + esc(k) + '" data-delta="1">+</button></div></div>';
   });
   h += '</div>';
@@ -17167,7 +17192,7 @@ function snsImportDetail(p) {
   // 5. Réception
   var rl = snsBamakoFeeRange("relais"), ex = snsBamakoFeeRange("express");
   h += '<div class="imp-label">Comment voulez-vous le recevoir ?</div><div class="imp-recv">';
-  [["base", "Retrait à la base Sounsouni (Bougouba, face à Sotelco)", "+ 0 F"], ["relais", "Point de Retrait (selon quartier)", rl ? "+ " + m(rl[0]) + " à " + m(rl[1]) : ""], ["domicile", "Livraison à domicile (selon quartier)", ex ? "+ " + m(ex[0]) + " à " + m(ex[1]) : ""]].forEach(function (o) {
+  [["base", "Retrait au siège Sounsouni (Bougouba, face à Sotelco)", "+ 0 F"], ["relais", "Point de Retrait (selon quartier)", rl ? "+ " + m(rl[0]) + " à " + m(rl[1]) : ""], ["domicile", "Livraison à domicile (selon quartier)", ex ? "+ " + m(ex[0]) + " à " + m(ex[1]) : ""]].forEach(function (o) {
     h += '<button class="imp-recv-o' + (st.recv === o[0] ? ' on' : '') + '" data-action="imp-recv" data-value="' + o[0] + '"><span>' + (st.recv === o[0] ? '◉' : '○') + ' ' + o[1] + '</span><b>' + o[2] + '</b></button>';
   });
   h += '<div class="imp-mini">Régions : envoi par car, frais au panier. 💳 Paiement à la commande.</div></div>';
@@ -17559,6 +17584,7 @@ function productCard(p, disableImageSwipe, compactBadgeLine, marketBadges) {
     if (p.oldPrice) html += '<span class="price-old">' + money(p.oldPrice, p.country, state.profile ? state.profile.country : null) + '</span>';
   }
   html += '</div>';
+  if (snsIsImport(p)) html += '<div class="imp-card-l">✈️ livré à Bamako</div>';
   html += '<div class="product-title">' + esc(productDisplayName(p)) + (marketBadges && sellerVerified ? ' <i class="fa-solid fa-circle-check" style="color:#2e9e4f;font-size:10px;" title="Compte vérifié"></i>' : '') + '</div>';
   if (compactBadgeLine) html += '</div>';
   if (compactBadgeLine) {

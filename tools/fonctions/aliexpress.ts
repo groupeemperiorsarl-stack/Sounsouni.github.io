@@ -291,7 +291,10 @@ function cjKg(v: any, d: any) { const real = (Number(v.variantWeight) || Number(
 // Volume d'une pièce en m³ (dimensions CJ en mm) ; à défaut, estimé depuis le poids (200 kg/m³).
 function cjM3(v: any, d: any) { const l = Number(v.variantLength) || 0, w = Number(v.variantWidth) || 0, h = Number(v.variantHeight) || 0; if (l && w && h) return (l * w * h) / 1e9; return ((Number(v.variantWeight) || Number(d.packingWeight) || 300) / 1000) / 200; }
 // Tarif au kg TOUT COMPRIS (usine → agent → Bamako) : la livraison CJ vers l'agent n'est plus ajoutée.
-function cjPrice(usd: number, _domUsd: number, kg: number, c: any, exp = false, margin?: number, step = 100) { const raw = (usd * c.usdToXof + kg * (exp ? c.cnExpRatePerKg : c.cnRatePerKg)) * (1 + (margin ?? c.margin)) + (c.fixedFee || 0); return Math.ceil(raw / step) * step; }
+// Prix = ARTICLE (prix CJ + marge, arrondi à 50 F) + TRANSPORT (poids compté × tarif au kg, sans marge — décision d'Issa 01/12/2026).
+function cjArt(usd: number, c: any, margin?: number) { return Math.ceil((usd * c.usdToXof * (1 + (margin ?? c.margin)) + (c.fixedFee || 0)) / 50) * 50; }
+function cjShip(kg: number, c: any, exp = false) { return Math.round(kg * (exp ? c.cnExpRatePerKg : c.cnRatePerKg)); }
+function cjPrice(usd: number, _domUsd: number, kg: number, c: any, exp = false, margin?: number, _step = 100) { return cjArt(usd, c, margin) + cjShip(kg, c, exp); }
 async function cjDomestic(vid: string) {
   const r = await cj("logistic/freightCalculate", { startCountryCode: "CN", endCountryCode: "CN", products: [{ quantity: 1, vid }] });
   const o = ((r && r.data) || []).filter((x: any) => x.logisticPrice != null).sort((a: any, b: any) => a.logisticPrice - b.logisticPrice)[0];
@@ -333,6 +336,8 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
   // Prix dégressif : la marge baisse avec la quantité (réglable : tierCuts = points de marge retirés à 3, 5 et 10 pièces).
   const cuts = c.tierCuts || [0.03, 0.05, 0.08];
   [3, 5, 10].forEach((q, i) => { const pq = cjPrice(u0, 0, kg0, c, false, Math.max(0.05, c.margin - cuts[i]), 50); if (pq < (tiers.length ? tiers[tiers.length - 1].price : minP)) tiers.push({ minQty: q, price: pq }); });
+  const realKg0 = (Number(cheap.variantWeight) || Number(d.packingWeight) || 300) / 1000;
+  const transport = { std: cjShip(kg0, c), exp: cjShip(kg0, c, true), kgReal: Math.round(realKg0 * 1000) / 1000, kgBilled: Math.round(kg0 * 1000) / 1000, art: cjArt(u0, c) };
   // 🚢 Maritime : volume × tarif au m³ + part du trajet CJ → agent (vrai prix CJ pour la quantité minimale) + marge sur l'article.
   let sea: any = undefined;
   try {
@@ -344,7 +349,7 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
       const sp = (usd: number, vm: number) => Math.ceil((usd * c.usdToXof * (1 + c.margin) + share * c.usdToXof + vm * (c.seaRatePerCbm || 350000) + (c.fixedFee || 0)) / 50) * 50;
       const byC: Record<string, number> = {}; let mn = Infinity;
       for (const x of seaUsd) { const pz = sp(x.usd, x.m3 || m3); mn = Math.min(mn, pz); if (x.c) byC[x.c] = Math.min(byC[x.c] || Infinity, pz); }
-      sea = { price: mn, prices: colors.length > 1 ? byC : undefined, minQty: minQ, delay: c.seaDelay || "45 à 60 jours", m3: Math.round(m3 * 1e6) / 1e6 };
+      sea = { price: mn, prices: colors.length > 1 ? byC : undefined, ship: Math.max(0, mn - cjArt(u0, c)), minQty: minQ, delay: c.seaDelay || "45 à 60 jours", m3: Math.round(m3 * 1e6) / 1e6 };
       await sleep(300);
     }
   } catch (_e) { /* pas de maritime pour cet article */ }
@@ -358,7 +363,7 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
   return {
     id: "cj_" + pid, name, price: minP, stock: 999, images: imgs, colors: colors.length > 1 ? colors.slice(0, 30) : [], sizes: sizes.length > 1 ? sizes.slice(0, 30) : [],
     colorPrices: colors.length > 1 ? colorPrices : undefined, colorImages: colors.length > 1 && Object.keys(colorImages).length ? colorImages : undefined, category: cat, country: "Mali",
-    sea, expressPrice: minE, expressPrices: colors.length > 1 ? expPrices : undefined, expressDelay: c.cnExpMinD + " à " + c.cnExpMaxD + " jours ouvrables",
+    sea, transport, expressPrice: minE, expressPrices: colors.length > 1 ? expPrices : undefined, expressDelay: c.cnExpMinD + " à " + c.cnExpMaxD + " jours ouvrables",
     variants: (colors.length > 1 || sizes.length > 1) ? pubVars.slice(0, 120).map((v: any) => ({ c: colors.length > 1 ? v.c : "", s: sizes.length > 1 ? v.s : "" })) : undefined,
     description: old && !old.keyMap ? old.description : name + "\n\n" + (descFr ? "📋 CARACTÉRISTIQUES\n" + descFr + "\n\n" : "") + (colors.length > 1 ? "🎨 Choix : " + colors.slice(0, 15).join(", ") + "\n" : "") + (sizes.length > 1 ? "📏 Taille : " + sizes.slice(0, 15).join(", ") + "\n\n" : "\n") + "✈️ IMPORTÉ DE CHINE PAR SOUNSOUNI\nPrix tout compris jusqu'à Bamako (achat et transport). Délai : " + delayTxt + ". Livraison à domicile ou en Point de Retrait.\n\n📍 Sounsouni — Bamako, Mali",
     sellerId: "sounsouni-officiel", shopName: "Sounsouni Officiel", sellerName: "Sounsouni Officiel", sellerType: "entreprise", sellerSector: "boutique", sellerPhone: "+22393010123",
