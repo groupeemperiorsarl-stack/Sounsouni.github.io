@@ -18170,7 +18170,7 @@ function renderCheckout() {
   // par défaut si tout est déjà rempli, dépliée sinon pour qu'on voie
   // directement quoi compléter. Uniquement pour le mode Express — le Point
   // de Retrait a déjà son propre sélecteur compact, différent.
-  if (!isRelais) {
+  if (!isRelais && !isSiege) {
     var addrExpanded = !!state.checkoutAddressExpanded;
     var addrSummary = f.expressQuartier ? esc(f.expressQuartier) + (f.expressCommune ? ', ' + esc(f.expressCommune) : '') : t("co_address_incomplete");
     html += '<div class="card-row" id="checkout-address-section" style="flex-direction:column;align-items:stretch;margin-bottom:10px;' + (state.highlightAddressSection ? 'animation:pulseAddressGlow 1.3s ease-in-out infinite;' : '') + '">';
@@ -18194,7 +18194,7 @@ function renderCheckout() {
   var importInCart = snsCartHasImport();
   if (importInCart) {
     if (state.checkoutForm.payment === "paiement_livraison") state.checkoutForm.payment = ligdicashEnabled(countryForCity(state.checkoutForm.city) || "Mali") ? "ligdicash" : "portefeuille";
-    html += '<div style="padding:10px 12px;border-radius:12px;font-size:12.5px;line-height:1.45;background:linear-gradient(135deg,#fff6d6,#ffe9a8);border:1px solid #e3b743;color:#4a3500;"><b>🇨🇳 Article importé :</b> le paiement se fait à la commande (Orange Money, Moov ou portefeuille). Sounsouni l\'achète ensuite pour vous et vous le livre dans le délai annoncé.</div>';
+    html += '<div style="padding:10px 12px;border-radius:12px;font-size:12.5px;line-height:1.45;background:linear-gradient(135deg,#fff6d6,#ffe9a8);border:1px solid #e3b743;color:#4a3500;"><b>🇨🇳 Article importé :</b> le paiement se fait à la commande. Dès réception de votre paiement, nos boutiques partenaires en Chine sont informées, vérifient la commande et lancent l\'expédition. Vous êtes livré dans le délai annoncé.</div>';
   } else {
     html += paymentOption("paiement_livraison", t("co_pod"), "fa-money-bill-wave");
   }
