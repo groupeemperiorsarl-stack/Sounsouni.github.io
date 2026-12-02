@@ -17587,7 +17587,13 @@ function renderMarket() {
     html += '</div>';
   }
 
-  html += '<div style="font-size:13px;font-weight:600;color:var(--text-secondary);margin:2px 0 12px;">' + products.length + ' ' + t("market_results") + '</div>';
+  // Les articles arrivent par lots pendant qu'on fait défiler : sans
+  // filtre, on affiche le vrai nombre d'articles en vente sur le serveur.
+  var _shownCount = products.length;
+  if (!_productsFullyLoaded && state.category === "Tout" && !state.search.trim() && (!state.originFilter || state.originFilter === "all")) {
+    var _tot = snsServerProductTotal(); if (_tot > _shownCount) _shownCount = _tot;
+  }
+  html += '<div style="font-size:13px;font-weight:600;color:var(--text-secondary);margin:2px 0 12px;">' + _shownCount.toLocaleString("fr-FR") + ' ' + t("market_results") + '</div>';
 
   if (mcfg.showRecoCircles && getSectionStyleConfig("reco_section_config").visible && recommendations.length > 0 && !state.search.trim()) {
     html += renderRecommendationsCircles(recommendations);
@@ -18450,6 +18456,17 @@ function renderBuyerBookings() { return window.__lzPlus && __lzPlus.renderBuyerB
   setTimeout(check, 4000);
   document.addEventListener("visibilitychange", function() { if (document.visibilityState === "visible") check(); });
 })();
+function snsServerProductTotal() {
+  var c = window._snsProdTotal;
+  if ((!c || Date.now() - c.at > 600000) && !window._snsProdTotalLoading && typeof sb !== "undefined") {
+    window._snsProdTotalLoading = true;
+    sb.from("app_data").select("id", { count: "exact", head: true }).eq("collection", "products").or("data->>moderationStatus.is.null,data->>moderationStatus.eq.approved").then(function(r) {
+      window._snsProdTotalLoading = false;
+      if (r && typeof r.count === "number") { window._snsProdTotal = { n: r.count, at: Date.now() }; render(); }
+    }, function() { window._snsProdTotalLoading = false; });
+  }
+  return c ? c.n : 0;
+}
 function snsSyncHeaderSpace(h) {
   var hh = h.offsetHeight;
   if (hh === window._snsLastHH) return; window._snsLastHH = hh;
