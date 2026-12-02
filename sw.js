@@ -147,6 +147,8 @@ self.addEventListener("fetch", function (event) {
   }
   if (url.indexOf(self.location.origin) !== 0) return;
   if (event.request.method !== "GET") return;
+  // Vérification de nouvelle version par l'appli : toujours le vrai réseau.
+  if (/[?&]vc=/.test(url)) return;
 
   // Seule la page principale (navigation) profite d'un vrai secours
   // hors-ligne. Réseau en priorité, ET surtout sans jamais accepter une

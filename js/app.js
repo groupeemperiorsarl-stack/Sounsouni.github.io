@@ -18330,6 +18330,26 @@ function renderBuyerBookings() { return window.__lzPlus && __lzPlus.renderBuyerB
   }
   window.addEventListener("scroll", upd, { passive: true });
 })();
+// Mise à jour automatique : au démarrage et à chaque retour dans l'appli
+// (téléphone, Windows, APK), on regarde si une version plus récente est en
+// ligne ; si oui, on actualise tout seul (comme le bouton « Actualiser »).
+(function() {
+  var bootAt = Date.now(), lastCheck = 0;
+  function check() {
+    if (Date.now() - lastCheck < 60000 || !window.SOUNSOUNI_VERSION || !navigator.onLine) return;
+    lastCheck = Date.now();
+    fetch("/?vc=" + Date.now(), { cache: "no-store" }).then(function(r) { return r.ok ? r.text() : ""; }).then(function(html) {
+      var m = /window\.SOUNSOUNI_VERSION = "([^"]+)"/.exec(html || "");
+      if (!m || m[1] === window.SOUNSOUNI_VERSION) return;
+      // Pas pendant un paiement ou une saisie en cours.
+      if (["checkout", "caissePay"].indexOf(state.view) !== -1 || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName))) return;
+      try { var la = Number(localStorage.getItem("sns_auto_upd") || 0); if (Date.now() - la < 600000) return; localStorage.setItem("sns_auto_upd", String(Date.now())); } catch (e) {}
+      if (typeof snsAppRefresh === "function") snsAppRefresh();
+    }).catch(function() {});
+  }
+  setTimeout(check, 4000);
+  document.addEventListener("visibilitychange", function() { if (document.visibilityState === "visible") check(); });
+})();
 function snsSyncHeaderSpace(h) {
   var hh = h.offsetHeight;
   document.documentElement.style.setProperty("--sns-header-h", hh + "px");
