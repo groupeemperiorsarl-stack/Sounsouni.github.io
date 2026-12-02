@@ -301,7 +301,7 @@ async function cjDomestic(vid: string) {
   return o ? { usd: Number(o.logisticPrice), name: String(o.logisticName), maxD: Number(String(o.logisticAging || "3").split("-").pop()) || 3 } : null;
 }
 async function cjBuild(pid: string, cat: string, c: any, old?: any) {
-  const r = await cj("product/query", undefined, { pid }); if (!r || (r.success === false && !/not exist|not found|下架|offline|removed/i.test(String(r.message || "")))) throw new Error("cj_api_" + (r && r.code)); const d = r && r.data; if (!d || !Array.isArray(d.variants) || !d.variants.length) return null;
+  const r = await cj("product/query", undefined, { pid }); if (!r || (r.success === false && /limit|too many|frequen|quota|points|busy|timeout|token/i.test(String(r.message || "")))) throw new Error("cj_api_" + (r && r.code) + " " + (r && r.message)); const d = r && r.data; if (!d || !Array.isArray(d.variants) || !d.variants.length) return null;
   const vs = d.variants.filter((v: any) => Number(v.variantSellPrice) > 0); if (!vs.length) return null;
   const cheap = vs.slice().sort((a: any, b: any) => a.variantSellPrice - b.variantSellPrice)[0];
   const dom = await cjDomestic(cheap.vid); if (!dom) throw new Error("cj_freight");
