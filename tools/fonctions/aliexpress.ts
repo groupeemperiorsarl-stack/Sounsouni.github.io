@@ -377,17 +377,18 @@ async function cjImport(plan: any[], c: any) {
   const out: any[] = [], errors: any[] = [];
   for (const pl of plan) {
     let got = 0, page = 1;
-    while (got < pl.n && page <= 12) {
-      const r = await cj("product/listV2", undefined, { keyWord: pl.kw, page, size: 20 }); page++;
+    while (got < pl.n && page <= (pl.maxUsd ? 25 : 12)) {
+      const r = await cj("product/listV2", undefined, { keyWord: pl.kw, page, size: 20 }); page++; if (!r || r.success === false) return { imported: out.length, items: out, errors: [String(r && r.message)], blocked: true };
       const list = (((r && r.data && r.data.content) || [])[0] || {}).productList || []; if (!list.length) break;
       for (const it of list) {
         if (got >= pl.n) break;
         if (pl.must && !new RegExp(pl.must, "i").test(it.nameEn || "")) continue;
         if (pl.not && new RegExp(pl.not, "i").test(it.nameEn || "")) continue;
         if (BAN.test(it.nameEn || "")) continue;
+        { const usd = parseFloat(String(it.sellPrice || "").split("--")[0]); if (pl.maxUsd && !(usd <= pl.maxUsd)) continue; if (pl.minUsd && !(usd >= pl.minUsd)) continue; }
         if (await getDoc("products", "cj_" + it.id)) continue;
         try { const p = await cjBuild(it.id, pl.cat, c); if (!p) continue; await saveProduct(p); out.push({ id: p.id, name: p.name, price: p.price, cat: pl.cat }); got++; }
-        catch (e) { errors.push(String(e)); if (/google|gemini/i.test(String(e))) return { imported: out.length, items: out, errors, blocked: true }; }
+        catch (e) { errors.push(String(e)); if (/google|gemini|cj_api/i.test(String(e))) return { imported: out.length, items: out, errors, blocked: true }; }
         await sleep(400);
       }
     }
@@ -551,14 +552,14 @@ Deno.serve(async (req) => {
     if (b.op === "pricing_set" && b.pricing) { const cur = await pricingCfg(); const n: any = {}; for (const k of ["seaRatePerCbm", "seaMinCbm", "cnRatePerKg", "cnMinD", "cnMaxD", "cnExpRatePerKg", "cnExpMinD", "cnExpMaxD", "usdToXof", "margin", "shipPct", "fixedFee", "maxShipF", "maxDays", "extraDays"]) if (b.pricing[k] != null && isFinite(Number(b.pricing[k]))) n[k] = Number(b.pricing[k]); await putDoc("settings", "aliexpress_pricing", { ...cur, ...n, id: "aliexpress_pricing" }); return json({ success: true, pricing: await pricingCfg() }); }
     if (b.op === "import" && b.source === "cj" && Array.isArray(b.plan)) return json({ success: true, ...(await cjImport(b.plan.slice(0, 20), await pricingCfg())) });
     // File d'import : traitée par petits morceaux par la tâche automatique (toutes les 3 min).
-    if (b.op === "queue_add" && Array.isArray(b.items)) { const q = (await getDoc("settings", "import_queue")) || { id: "import_queue", items: [] }; for (const it of b.items) q.items.push({ source: it.source || "cj", kw: String(it.kw), cat: String(it.cat), n: Number(it.n) || 50, got: 0 }); await putDoc("settings", "import_queue", q); return json({ success: true, pending: q.items.filter((x: any) => !x.done).length }); }
+    if (b.op === "queue_add" && Array.isArray(b.items)) { const q = (await getDoc("settings", "import_queue")) || { id: "import_queue", items: [] }; for (const it of b.items) q.items.push({ source: it.source || "cj", kw: String(it.kw), cat: String(it.cat), n: Number(it.n) || 50, got: 0, maxUsd: Number(it.maxUsd) || 0, minUsd: Number(it.minUsd) || 0, must: it.must || undefined }); await putDoc("settings", "import_queue", q); return json({ success: true, pending: q.items.filter((x: any) => !x.done).length }); }
     if (b.op === "queue_step") {
       // Plusieurs petits mots-clés par passage (≈ 100 s max), pour aller plus vite.
       const t0 = Date.now(); const done: any[] = []; const c0 = await pricingCfg();
       while (Date.now() - t0 < 90000) {
         const q = (await getDoc("settings", "import_queue")) || { items: [] }; const it = (q.items || []).find((x: any) => !x.done);
         if (!it) { done.push({ enrich: await enrichDesc(10) }); break; }
-        const r: any = it.source === "cj" ? await cjImport([{ kw: it.kw, cat: it.cat, n: Math.min(12, it.n - it.got) }], c0) : await importBatch([{ kw: it.kw, cat: it.cat, n: Math.min(8, it.n - it.got) }]);
+        const r: any = it.source === "cj" ? await cjImport([{ kw: it.kw, cat: it.cat, n: Math.min(12, it.n - it.got), maxUsd: it.maxUsd, minUsd: it.minUsd, must: it.must }], c0) : await importBatch([{ kw: it.kw, cat: it.cat, n: Math.min(8, it.n - it.got) }]);
         const k = r.imported || 0; const q2 = (await getDoc("settings", "import_queue")) || q; const it2 = q2.items.find((x: any) => !x.done && x.kw === it.kw && x.cat === it.cat) || it;
         it2.got += k; if ((k === 0 && !r.blocked) || it2.got >= it2.n) it2.done = true; await putDoc("settings", "import_queue", q2);
         done.push({ kw: it.kw, k }); if (r.blocked) break;
