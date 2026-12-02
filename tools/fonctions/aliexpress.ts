@@ -175,7 +175,7 @@ async function importBatch(plan: { kw: string; cat: string; n: number; must?: st
 // commande Sounsouni : { orderId, source, state, supplierOrders, tracking, events, msg }
 //   state : to_place → placed (à payer chez le fournisseur) → shipped → arrived | error
 // =====================================================================
-const SOUNSOUNI_ADDR = { contact_person: "SOUNSOUNI", full_name: "SOUNSOUNI", address: "Sotelco, face a Bougouba", address2: "Sounsouni - Reception colis", city: "Bamako", province: "Bamako", country: "ML", zip: "00000", phone_country: "+223", mobile_no: "93010123", locale: "fr_FR" };
+const SOUNSOUNI_ADDR = { contact_person: "SOUNSOUNI", full_name: "SOUNSOUNI", address: "Sotelco, face a Bougouba", address2: "Immeuble MH Logistique - Sounsouni Reception colis", city: "Bamako", province: "Bamako", country: "ML", zip: "00000", phone_country: "+223", mobile_no: "93010123", locale: "fr_FR" };
 const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 async function getDoc(col: string, id: string) { const { data } = await db().from("app_data").select("data").eq("collection", col).eq("id", id).maybeSingle(); return data ? data.data : null; }
 async function putDoc(col: string, id: string, d: any) { await db().from("app_data").upsert({ collection: col, id, data: d, updated_at: new Date().toISOString() }, { onConflict: "collection,id" }); }
