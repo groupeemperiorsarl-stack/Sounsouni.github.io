@@ -1788,6 +1788,7 @@ __lzPro.renderTransitaireSpace = function renderTransitaireSpace() {
   html += '<div class="section-title" style="margin-bottom:4px;"><i class="fa-solid fa-plane-arrival"></i> Espace Transitaire</div>';
   html += '<div style="font-size:12px;color:var(--text-dim);margin-bottom:12px;">' + esc(e.name || state.profile.name) + ' · ' + esc(intlFlagLabel(e.country)) + ' → Bamako</div>';
   html += '<button class="link-btn" style="display:flex;align-items:center;gap:6px;font-size:12.5px;margin:0 0 12px;color:var(--accent);font-weight:800;" data-action="open-guide-video" data-value="transitaire"><i class="fa-solid fa-circle-play"></i> ' + t("guide_watch_video") + '</button>';
+  if (/chine|china/i.test(String(e.country || ""))) html += renderChinaAgentSection();
   html += '<div class="stats-row"><div class="stat-card"><div class="stat-value">' + ongoing.length + '</div><div class="stat-label">Colis en cours</div></div>';
   html += '<div class="stat-card"><div class="stat-value" style="color:' + (bal.net >= 0 ? '#2e9e4f' : 'var(--danger)') + ';">' + money(Math.abs(bal.net)) + '</div><div class="stat-label">' + (bal.net >= 0 ? 'Sounsouni vous doit' : 'Vous devez à Sounsouni') + '</div></div></div>';
   html += '<div class="glass-card" style="padding:12px;margin-bottom:14px;font-size:12px;line-height:1.6;">';
@@ -1798,7 +1799,6 @@ __lzPro.renderTransitaireSpace = function renderTransitaireSpace() {
   html += '<div>• Sounsouni récupère vos colis à l\'aéroport / au port de Bamako.</div>';
   if (bal.byT || bal.toT) html += '<div style="margin-top:6px;color:var(--text-dim);">Fret à vous reverser : ' + money(bal.toT) + ' · Livraisons et frais à votre charge : ' + money(bal.byT) + '</div>';
   html += '</div>';
-  if (/chine|china/i.test(String(e.country || ""))) html += renderChinaAgentSection();
   if (state.showTransitForm) html += renderTransitaireForm(e);
   else html += '<button class="btn-primary" style="margin-bottom:14px;" data-action="transit-open-form"><i class="fa-solid fa-plus"></i> Annoncer un colis</button>';
   html += '<div style="font-weight:800;font-size:13px;margin-bottom:8px;">En cours (' + ongoing.length + ')</div>';
