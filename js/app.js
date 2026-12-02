@@ -18314,21 +18314,29 @@ function renderBuyerBookings() { return window.__lzPlus && __lzPlus.renderBuyerB
 // tous les articles depuis le serveur (même dans l'appli Windows / APK).
 // Bouton « ↑ Remonter en haut » : apparaît quand on a bien défilé.
 (function() {
-  var btn = null, shown = false;
+  var btn = null, shown = false, lastY = window.scrollY, upUntil = 0, idleT = null;
+  // Visible seulement quand on remonte ; disparaît quand on descend ou
+  // quand on s'arrête (après un court instant, pour laisser le temps d'appuyer).
+  function onScroll() {
+    var y = window.scrollY;
+    if (y < lastY - 4) upUntil = Date.now() + 1800; else if (y > lastY + 4) upUntil = 0;
+    lastY = y; upd();
+    clearTimeout(idleT); idleT = setTimeout(upd, 1850);
+  }
   function upd() {
-    var want = window.scrollY > 900 && !document.querySelector(".modal-sheet");
+    var want = window.scrollY > 600 && Date.now() < upUntil && !document.querySelector(".modal-sheet");
     if (want === shown) return; shown = want;
     if (!btn) {
       btn = document.createElement("button");
       btn.type = "button"; btn.textContent = "↑ Remonter en haut";
       btn.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);z-index:40;border:none;padding:9px 18px;border-radius:30px;background:#fff;color:#0b6b3a;font:inherit;font-weight:800;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer;transition:opacity .2s;";
-      btn.addEventListener("click", function(e) { e.stopPropagation(); window.scrollTo({ top: 0, behavior: "smooth" }); });
+      btn.addEventListener("click", function(e) { e.stopPropagation(); upUntil = 0; upd(); window.scrollTo({ top: 0, behavior: "smooth" }); });
       document.body.appendChild(btn);
     }
     btn.style.top = "calc(var(--sns-header-h, 100px) + 10px)";
     btn.style.opacity = want ? "1" : "0"; btn.style.pointerEvents = want ? "auto" : "none";
   }
-  window.addEventListener("scroll", upd, { passive: true });
+  window.addEventListener("scroll", onScroll, { passive: true });
 })();
 // Mise à jour automatique : au démarrage et à chaque retour dans l'appli
 // (téléphone, Windows, APK), on regarde si une version plus récente est en
