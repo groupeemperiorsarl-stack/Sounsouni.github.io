@@ -6138,7 +6138,7 @@ function mergeAccountsByPhone(primaryId) {
 // signal pour l'Admin.
 function honeypotFieldHtml(draftName) {
   return '<div aria-hidden="true" style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden;">' +
-    '<label>Ne pas remplir ce champ<input type="text" name="hp_fax_contact_2" tabindex="-1" autocomplete="off" value="' + esc((state[draftName] || {}).hpFax || '') + '" data-bind="' + draftName + '.hpFax" /></label></div>';
+    '<label>Ne pas remplir ce champ<input type="text" name="sns_q7_zz" tabindex="-1" autocomplete="one-time-code" data-lpignore="true" data-1p-ignore="true" value="' + esc((state[draftName] || {}).hpFax || '') + '" data-bind="' + draftName + '.hpFax" /></label></div>';
 }
 function markFormShown(key) {
   window._snsFormShownAt = window._snsFormShownAt || {};
@@ -6147,7 +6147,10 @@ function markFormShown(key) {
 function isLikelyBot(key, draft) {
   var filled = !!(draft && draft.hpFax && String(draft.hpFax).trim());
   var shownAt = (window._snsFormShownAt || {})[key] || 0;
-  var tooFast = shownAt && (Date.now() - shownAt < 1500);
+  // Connexion : les mots de passe enregistrés remplissent le formulaire en
+  // une fraction de seconde — ce n'est pas un robot (le serveur limite déjà
+  // les essais). Le chronomètre ne sert donc qu'à l'inscription.
+  var tooFast = key !== "connexion" && shownAt && (Date.now() - shownAt < 700);
   if (!filled && !tooFast) return false;
   try {
     // Enregistré par le serveur (le téléphone n'a pas le droit d'écrire
@@ -15831,12 +15834,18 @@ function findAccountForRecovery(payload) {
 }
 
 function verifyAccountPassword(accountId, password) {
-  return fetch(supabaseConfig.url + "/functions/v1/verify-login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + supabaseConfig.anonKey },
-    body: JSON.stringify({ accountId: accountId, password: password })
-  })
-    .then(function(r) { return r.json(); })
+  // Un premier appel peut tomber pendant le « réveil » du serveur (réponse
+  // vide ou erreur 5xx) : on réessaie une fois tout seul, au lieu
+  // d'afficher « mot de passe incorrect » alors qu'il est bon.
+  var once = function() {
+    return fetch(supabaseConfig.url + "/functions/v1/verify-login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + supabaseConfig.anonKey },
+      body: JSON.stringify({ accountId: accountId, password: password })
+    }).then(function(r) { if (r.status >= 500) throw new Error("srv"); return r.json(); });
+  };
+  return once()
+    .catch(function() { return new Promise(function(ok) { setTimeout(ok, 800); }).then(once); })
     .then(function(res) {
       if (res && res.error === "too_many_attempts") {
         showToast("🔒 Trop d'essais ratés. Réessayez dans 15 minutes.");
