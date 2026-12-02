@@ -61,7 +61,9 @@ const callerId: string = session.accountId;
 const body = await req.json().catch(() => ({}));
 const kind = body.kind === "boost" ? "boost" : body.kind === "wallet" ? "wallet" : body.kind === "booking" ? "booking" : body.kind === "gestion" ? "gestion" : "order";
 let refId = String((kind === "boost" ? body.boostId : kind === "wallet" ? "wallet" : kind === "booking" ? body.bookingId : kind === "gestion" ? body.companyId : body.orderId) || "");
-if (!refId) return json({ success: false, error: "missing_id" }, 400);
+if (!refId && !(Array.isArray(body.orderIds) && body.orderIds.length)) return json({ success: false, error: "missing_id" }, 400);
+if (!refId) refId = String(body.orderIds[0]);
+let extraRefs: string[] = [];
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const getDoc = async (collection: string, id: string) => {
 const { data } = await db.from("app_data").select("data").eq("collection", collection).eq("id", id).maybeSingle();
@@ -109,12 +111,16 @@ description = ("Réservation Sounsouni : " + String(bk.productName || "")).slice
 customerName = String(bk.buyerName || (me && me.name) || "");
 customerEmail = String((me && me.email) || "");
 } else if (kind === "order") {
-const order = await getDoc("orders", refId);
+// Panier Bamako + Chine : plusieurs commandes liées réglées en un seul paiement.
+const ids: string[] = Array.isArray(body.orderIds) && body.orderIds.length ? [...new Set(body.orderIds.map(String))].slice(0, 4) as string[] : [refId];
+refId = ids[0]; extraRefs = ids.slice(1); amount = 0;
+for (const oid of ids) {
+const order = await getDoc("orders", oid);
 if (!order) return json({ success: false, error: "not_found" }, 404);
 if (!callerIds.includes(order.buyerId)) return json({ success: false, error: "not_your_order" }, 403);
 if (order.paymentStatus === "paid") return json({ success: false, error: "already_paid" }, 409);
 if (order.paymentStatus !== "pending_payment" || order.status === "Annulée") return json({ success: false, error: "not_payable" }, 409);
-const details = (await getDoc("orderDetails", refId)) || {};
+const details = (await getDoc("orderDetails", oid)) || {};
 const o = { ...order, ...details };
 const items: any[] = Array.isArray(o.items) ? o.items.filter((it: any) => !it.refused) : [];
 if (!items.length) return json({ success: false, error: "empty_order" }, 400);
@@ -136,10 +142,11 @@ const cur = String(o.intlCurrency || INTL_CUR[String(o.country || "Inde")] || ""
 if (!rateOk(cur, rate) || num(o.subtotal) + 1 < subtotal * rate * 0.99) return json({ success: false, error: "price_changed" }, 409);
 }
 if (num(o.deliveryFee) < 0 || Math.abs(num(o.subtotal) + num(o.deliveryFee) - num(o.total)) > 1) return json({ success: false, error: "amount_mismatch" }, 409);
-amount = Math.round(num(o.total));
-description = "Commande Sounsouni #" + refId.slice(-5).toUpperCase();
+amount += Math.round(num(o.total));
+description = "Commande Sounsouni #" + ids[0].slice(-5).toUpperCase() + (ids.length > 1 ? " (+" + (ids.length - 1) + ")" : "");
 customerName = String(order.buyerName || "");
 customerEmail = String((me && me.email) || "");
+}
 } else {
 const boost = await getDoc("boosts", refId);
 if (!boost) return json({ success: false, error: "not_found" }, 404);
@@ -169,7 +176,7 @@ const reuse = (openRows || []).map((r: any) => r.data).find((x: any) => x && x.p
 if (reuse) return json({ success: true, transactionId: reuse.transactionId, paymentUrl: reuse.paymentUrl, returnPrefix: (Deno.env.get("FRONTEND_URL") || "https://sounsouni.pro") + "/?ligdicash=retour", reused: true, mode });
 const rand = Array.from(crypto.getRandomValues(new Uint8Array(5))).map((b) => b.toString(36).padStart(2, "0")).join("").toUpperCase();
 const transactionId = "SNS" + (kind === "boost" ? "B" : kind === "wallet" ? "W" : kind === "booking" ? "R" : kind === "gestion" ? "G" : "C") + Date.now().toString(36).toUpperCase() + rand;
-const txn: Record<string, unknown> = { transactionId, kind, refId, buyerId: callerId, amount, status: "pending", ligdicashToken: null, createdAt: Date.now(), mode, phone: phone8, walletPhone: walletPhone || undefined, days: gestionDays || undefined };
+const txn: Record<string, unknown> = { transactionId, kind, refId, extraRefs: extraRefs.length ? extraRefs : undefined, buyerId: callerId, amount, status: "pending", ligdicashToken: null, createdAt: Date.now(), mode, phone: phone8, walletPhone: walletPhone || undefined, days: gestionDays || undefined };
 const { error: insErr } = await db.from("app_data").insert({ collection: "ligdicashTransactions", id: transactionId, data: txn, updated_at: new Date().toISOString() });
 if (insErr) throw insErr;
 const back = site + "/?ligdicash=retour&txn=" + transactionId;

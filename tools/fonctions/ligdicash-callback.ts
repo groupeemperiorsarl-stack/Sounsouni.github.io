@@ -118,8 +118,12 @@ async function applyConfirmed(db: any, txn: any, conf: any): Promise<string> {
     else await notify(db, "ntf_" + txn.transactionId + "_adm", null as any, "⚠️ Boost : montant LigdiCash différent du tarif" + ref2 + ". À vérifier.", "admin");
     return status;
   }
+  // Un seul paiement peut régler plusieurs commandes liées (panier
+  // Bamako + Chine séparé en 2) : on applique le paiement à chacune.
+  const refs = [String(txn.refId), ...(Array.isArray(txn.extraRefs) ? txn.extraRefs.map(String) : [])];
+  for (const ref of refs) await (async () => {
   const o = await get("orders", ref);
-  if (!o) return status;
+  if (!o) return;
   const short = "#" + ref.slice(-5).toUpperCase();
   if (status === "completed") {
     if (o.paymentStatus === "paid" && o.paymentRef && o.paymentRef !== txn.transactionId) {
@@ -155,6 +159,7 @@ async function applyConfirmed(db: any, txn: any, conf: any): Promise<string> {
   } else {
     await notify(db, "ntf_" + txn.transactionId + "_adm", null as any, "⚠️ Commande " + short + " : montant LigdiCash différent du montant attendu" + ref2 + ". À vérifier.", "admin");
   }
+  })();
   return status;
 }
 async function cancelOrder(db: any, o: any, note: string, get: any, put: any) {
@@ -183,8 +188,10 @@ async function releaseExpired(db: any, txn: any) {
   const { data: claimed } = await db.from("app_data").update({ data: { ...txn, released: true, releasedAt: Date.now() }, updated_at: new Date().toISOString() })
     .eq("collection", "ligdicashTransactions").eq("id", txn.transactionId).eq("data->>status", "pending").select("id");
   if (!claimed || !claimed.length) return "already";
-  const o = await get("orders", String(txn.refId));
-  if (o && o.paymentStatus === "pending_payment" && o.status !== "Annulée") await cancelOrder(db, o, "Paiement non effectué à temps", get, put);
+  for (const rid of [String(txn.refId), ...(Array.isArray(txn.extraRefs) ? txn.extraRefs.map(String) : [])]) {
+    const o = await get("orders", rid);
+    if (o && o.paymentStatus === "pending_payment" && o.status !== "Annulée") await cancelOrder(db, o, "Paiement non effectué à temps", get, put);
+  }
   return "released";
 }
 // ---- fin de la partie commune ----

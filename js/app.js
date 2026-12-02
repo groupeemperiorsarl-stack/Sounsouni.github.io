@@ -7179,6 +7179,63 @@ function snsCaisseSettings() {
   return null;
 }
 
+function snsSplitDrafts(orderDraft, form, impItems) {
+  var sumOf = function(list) { return list.reduce(function(a, x) { return a + Number(x.price) * Number(x.qty); }, 0); };
+  var locItems = orderDraft.items.filter(function(x) { return impItems.indexOf(x) === -1; });
+  var gid = orderDraft.id;
+  var d1 = JSON.parse(JSON.stringify(orderDraft));
+  d1.items = locItems; d1.subtotal = sumOf(locItems); d1.total = d1.subtotal + Number(d1.deliveryFee || 0);
+  d1.groupId = gid; d1.splitPart = 1; d1.splitLabel = "Bamako";
+  var d2 = JSON.parse(JSON.stringify(orderDraft));
+  d2.id = uid(); d2.items = impItems; d2.subtotal = sumOf(impItems);
+  d2.groupId = gid; d2.splitPart = 2; d2.splitLabel = "Chine";
+  var recv = form.impRecv || "siege";
+  if (recv === "siege") {
+    d2.deliveryMode = "siege"; d2.deliveryFee = 0; d2.zone = "Siège Sounsouni — Bougouba"; d2.repere = SNS_SIEGE_LABEL; d2.quartier = "Bougouba";
+    d2.relaisShopId = null; d2.relaisShopName = null;
+  }
+  d2.total = d2.subtotal + Number(d2.deliveryFee || 0);
+  // Codes propres à chaque commande.
+  delete d2.otp; delete d2.codeDepot; delete d2.codeRetrait;
+  if (d2.deliveryMode === "relais") { d2.codeDepot = generateOTP(); d2.codeRetrait = generateOTP(); d2.commissionAmount = Math.round(d2.deliveryFee * getRelaisCommissionRate()); }
+  else { d2.otp = generateOTP(); state.otpCodes[d2.id] = d2.otp; }
+  [d1, d2].forEach(function(d) {
+    d.vendorStatuses = {}; d.items.forEach(function(x) { d.vendorStatuses[x.sellerId] = "Nouvelle"; });
+    d.statusHistory = [{ status: "Nouvelle", at: Date.now(), note: null }];
+  });
+  return [d1, d2];
+}
+function snsPlaceSplitOrder(orderDraft, form, impItems) {
+  if (state._placing) return;
+  var ds = snsSplitDrafts(orderDraft, form, impItems);
+  var wallet = form.payment === "portefeuille";
+  ds.forEach(function(d) { d.paymentStatus = wallet ? "paid" : "pending_payment"; });
+  state._placing = true;
+  var created = [];
+  var next = function(i) {
+    if (i >= ds.length) {
+      state._placing = false;
+      if (wallet) fetchMyWalletState();
+      ds.forEach(function(d, k) {
+        finalizeOrder(d, wallet ? { simulated: false, alreadyOnServer: true } : { awaitingPayment: true, alreadyOnServer: true, noPayStart: k === 0, payOrderIds: ds.map(function(x) { return x.id; }) });
+      });
+      showToast("📦 Votre panier est séparé en 2 commandes : Bamako (rapide) et Chine (" + (impItems[0] && impItems[0].impShip === "express" ? "5 à 10" : "16 à 21") + " jours).");
+      return;
+    }
+    var req = wallet ? createOrderOnServerFirst(ds[i]) : orderWriteRequest(ds[i], {});
+    req.then(function(res) {
+      if (!res || !res.success) {
+        state._placing = false;
+        showOrderCreateError(res);
+        if (created.length) showToast("⚠️ Une partie de la commande n'a pas pu être enregistrée. Contactez Sounsouni.");
+        return;
+      }
+      applyOrderServerAnswer(ds[i], res); created.push(ds[i]); next(i + 1);
+    });
+  };
+  next(0);
+}
+
 function placeOrder() {
   pushDebugLog("info", "placeOrder() appelé", "payment=" + (state.checkoutForm && state.checkoutForm.payment));
   var items = checkoutItems();
@@ -7329,6 +7386,15 @@ function placeOrder() {
     if (!seenSellerIdsInit[sidInit]) { seenSellerIdsInit[sidInit] = true; orderDraft.vendorStatuses[sidInit] = "Nouvelle"; }
   }
   
+  // Panier mélangé Bamako + Chine : un seul paiement, deux commandes
+  // séparées (livrées à des dates différentes, chacune avec son suivi).
+  var _impIt = orderDraft.items.filter(function(x) { return /^(ae|cj)_/.test(String(x.productId || "")); });
+  if (_impIt.length && _impIt.length < orderDraft.items.length) {
+    if (form.payment === "paiement_livraison") { showToast("Articles importés : le paiement se fait à la commande, pas à la livraison."); return; }
+    if (form.payment === "siege_banque") { showToast("Pour un panier mélangé (Bamako + Chine), payez par mobile money ou portefeuille."); return; }
+    snsPlaceSplitOrder(orderDraft, form, _impIt);
+    return;
+  }
   if (form.payment === "paiement_livraison" && snsCartHasImport()) {
     showToast("Articles importés : le paiement se fait à la commande, pas à la livraison.");
     return;
@@ -7568,7 +7634,7 @@ function finalizeOrder(order, opts) {
     Promise.resolve(orderSaved).then(function(okSaved) {
       if (okSaved === "rejected") return;
       if (okSaved === false) { showToast(t("ligdi_saved_offline")); return; }
-      startLigdicashPayment({ kind: "order", orderId: order.id });
+      if (!(opts && opts.noPayStart)) startLigdicashPayment({ kind: "order", orderId: order.id, orderIds: opts && opts.payOrderIds });
     });
   }
   if (contactPayload) {
@@ -9831,13 +9897,13 @@ function startLigdicashPayment(ref) {
   else if (ref.kind === "booking") { var bkk = (state.bookings || []).find(function(x) { return x.id === ref.bookingId; }); var bsp = bkk ? findProductById(bkk.productId) : null; amt = bsp && bsp.price != null ? Number(bsp.price) : (bkk ? Number(bkk.price) || 0 : 0); }
   else if (ref.kind === "gestion") amt = Number(ref.amount) || 0;
   else if (ref.kind === "boost") { var bb = (state.boosts || []).find(function(x) { return x.id === ref.boostId; }); amt = bb ? Number(bb.price) || 0 : 0; }
-  else { var oo = (state.orders || []).find(function(x) { return x.id === ref.orderId; }); amt = oo ? Number(oo.total) || 0 : 0; }
+  else { (ref.orderIds && ref.orderIds.length ? ref.orderIds : [ref.orderId]).forEach(function(oid) { var oo = (state.orders || []).find(function(x) { return x.id === oid; }); amt += oo ? Number(oo.total) || 0 : 0; }); }
   state.ligdiChoose = { ref: ref, amount: amt, op: "orange", phone: ligdiMyPhone8() };
   render();
 }
 function ligdiChooseGo() {
   var c = state.ligdiChoose; if (!c) return;
-  var ref = { kind: c.ref.kind, orderId: c.ref.orderId, boostId: c.ref.boostId, bookingId: c.ref.bookingId, companyId: c.ref.companyId, amount: c.ref.amount };
+  var ref = { kind: c.ref.kind, orderId: c.ref.orderId, orderIds: c.ref.orderIds, boostId: c.ref.boostId, bookingId: c.ref.bookingId, companyId: c.ref.companyId, amount: c.ref.amount };
   var el = document.getElementById("ligdi-phone");
   var ph = String((el && el.value) || c.phone || "").replace(/\D/g, "");
   if (ph.length === 11 && ph.indexOf("223") === 0) ph = ph.slice(3);
@@ -11146,6 +11212,9 @@ function computeDeliveryFeesFromItems(items, buyerLat, buyerLng, cityForFallback
 
 function computeRealDeliveryFees(buyerLat, buyerLng, cityForFallback, communeForFallback, quartierForFallback, cityZoneForRelaisFallback) {
   var all = checkoutItems(), dest = countryForCity(cityForFallback);
+  // Panier mélangé : la livraison 1 ne concerne que les articles de Bamako.
+  var _loc = all.filter(function (it) { return !/^(ae|cj)_/.test(String(it.id || "")); });
+  if (_loc.length && _loc.length < all.length) all = _loc;
   var foreign = all.filter(function (it) { return snsIsForeignItem(it, dest) && snsIntlRoute(snsProductCountry(it), dest); });
   if (!foreign.length) return computeDeliveryFeesFromItems(all, buyerLat, buyerLng, cityForFallback, communeForFallback, quartierForFallback, cityZoneForRelaisFallback);
   var local = all.filter(function (it) { return foreign.indexOf(it) === -1; });
@@ -17941,6 +18010,11 @@ function renderCheckout() {
   if (f.deliveryMode === "siege" && !siegeOk) f.deliveryMode = "express";
   var isSiege = f.deliveryMode === "siege";
   var fee = isSiege ? 0 : isRelais ? realFeesPreview.relaisFee : realFeesPreview.expressFee;
+  var _coItems = checkoutItems();
+  var _isImpIt = function(it) { return /^(ae|cj)_/.test(String(it.id || it.productId || "")); };
+  var mixedCart = _coItems.some(_isImpIt) && _coItems.some(function(it) { return !_isImpIt(it); });
+  var impRecv = f.impRecv || "siege";
+  var feeImp = mixedCart && impRecv !== "siege" ? fee : 0;
   var cityOptions = '';
   // Point 6 : seules les villes DU MÊME PAYS que les articles du panier
   // apparaissent au choix — impossible de sélectionner une ville d'un
@@ -17990,6 +18064,18 @@ function renderCheckout() {
   // ---- Choix du mode de livraison ----
   var previewExpressFee = realFeesPreview.expressFee;
   var previewRelaisFee = realFeesPreview.relaisFee;
+  if (mixedCart) {
+    var _locL = _coItems.filter(function(it) { return !_isImpIt(it); }), _impL = _coItems.filter(_isImpIt);
+    var _nm = function(l) { return l.map(function(it) { return esc(it.name) + ' × ' + it.qty; }).join('<br>'); };
+    var _impExp = _impL.some(function(it) { return it.impShip === "express"; });
+    html += '<div style="border:2px solid #e3b743;background:#fffbea;border-radius:14px;padding:12px;margin:4px 0 12px;font-size:13px;line-height:1.5;"><b>📦 Votre panier sera livré en 2 fois</b><br><span style="color:var(--text-dim);font-size:12px;">Un seul paiement, deux livraisons séparées.</span>';
+    html += '<div style="background:#fff;border-radius:12px;padding:10px;margin-top:8px;"><b>🇲🇱 Livraison 1 — articles de Bamako</b><br>' + _nm(_locL) + '<br><span style="font-size:12px;color:var(--text-dim);">Selon le mode choisi ci-dessous</span></div>';
+    html += '<div style="background:#fff;border-radius:12px;padding:10px;margin-top:8px;"><b>🇨🇳 Livraison 2 — articles de Chine</b><br>' + _nm(_impL) + '<br><span style="font-size:12px;color:var(--text-dim);">' + (_impExp ? '⚡ Express · 5 à 10 jours ouvrables' : '✈️ Standard · 16 à 21 jours ouvrables') + '</span>';
+    html += '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">';
+    html += '<button class="delivery-mode-card' + (impRecv === "siege" ? ' active' : '') + '" style="flex:1 1 130px;padding:8px 30px 8px 8px;" data-action="set-imp-recv" data-value="siege"><div class="dm-title">🏢 Retrait au siège</div><div class="dm-sub">0 F</div></button>';
+    html += '<button class="delivery-mode-card' + (impRecv === "same" ? ' active' : '') + '" style="flex:1 1 130px;padding:8px 30px 8px 8px;" data-action="set-imp-recv" data-value="same"><div class="dm-title">Comme la livraison 1</div><div class="dm-sub">' + money(fee) + '</div></button>';
+    html += '</div></div></div>';
+  }
   html += '<label class="field-label">' + t("checkout_delivery_mode") + '</label>';
   if (checkoutVendorCountPreview > 1) {
     var relaisSavings = previewExpressFee - previewRelaisFee;
@@ -18198,7 +18284,7 @@ function renderCheckout() {
   } else {
     html += paymentOption("paiement_livraison", t("co_pod"), "fa-money-bill-wave");
   }
-  var checkoutGrandTotal = checkoutSubtotal() + fee;
+  var checkoutGrandTotal = checkoutSubtotal() + fee + feeImp;
   var buyerWalletBalance = state.profile ? getWallet(state.profile.phone).balance : 0;
   html += paymentOption("portefeuille", t("co_wallet_balance") + money(buyerWalletBalance) + ")", "fa-wallet", buyerWalletBalance >= checkoutGrandTotal, buyerWalletBalance < checkoutGrandTotal ? t("co_insufficient_balance") : null);
   if (ligdicashEnabled(countryForCity(state.checkoutForm.city) || "Mali")) {
@@ -18211,7 +18297,7 @@ function renderCheckout() {
   var cfgCo = snsCaisseSettings();
   var minCo = cfgCo ? (Number(cfgCo.minAmount) || 25000) : 25000;
   var intlCo = checkoutItems().some(function(it) { return snsIsForeignItem(it, countryForCity(state.checkoutForm.city) || "Mali"); });
-  if (!intlCo) {
+  if (!intlCo && !mixedCart) {
     if (checkoutGrandTotal >= minCo) {
       html += paymentOption("siege_banque", "🏦 Paiement au siège ou par banque", "fa-building-columns", true);
       html += '<div style="margin:-6px 0 6px 0;font-size:11.5px;color:var(--text-dim);">Caisse au siège, dépôt ou virement bancaire — vous envoyez la photo du reçu, nous vérifions. Commande gardée 24 h.</div>';
@@ -18252,10 +18338,10 @@ function renderCheckout() {
   }
   html += '<div style="display:flex;justify-content:space-between;font-size:13.5px;color:var(--text-secondary);margin-bottom:10px">';
   var buyerAddressLabel = f.expressQuartier ? (f.expressQuartier + (f.expressCommune ? ', ' + f.expressCommune : '')) : (f.expressCommune || f.zone);
-  html += '<span>' + t("co_delivery_word") + esc(buyerAddressLabel) + (isRelais ? t("co_pickup_suffix") : t("co_express_suffix")) + '</span><span>' + money(fee) + '</span>';
+  html += '<span>' + t("co_delivery_word") + esc(buyerAddressLabel) + (isRelais ? t("co_pickup_suffix") : t("co_express_suffix")) + (mixedCart ? ' (2 livraisons : ' + money(fee) + ' + ' + money(feeImp) + ')' : '') + '</span><span>' + money(fee + feeImp) + '</span>';
   html += '</div>';
   html += '<div style="display:flex;justify-content:space-between;font-weight:800;font-size:16px;margin-bottom:18px">';
-  html += '<span>' + t("co_total") + '</span><span style="color:var(--accent)">' + money(checkoutSubtotal() + fee) + '</span>';
+  html += '<span>' + t("co_total") + '</span><span style="color:var(--accent)">' + money(checkoutSubtotal() + fee + feeImp) + '</span>';
   html += '</div>';
   html += '<button class="btn-primary" data-action="place-order">' + t("checkout_confirm") + ' <i class="fa-solid fa-arrow-right"></i></button>';
   html += '</div>';
@@ -18474,6 +18560,7 @@ function renderOrders() {
     var hasOTP = o.otp && o.status !== "Livrée" && !o.isDigital;
     var hasRetraitCode = o.deliveryMode === "relais" && o.codeRetrait && o.status !== "Livrée" && o.status !== "Annulée";
     html += '<div class="card-row" id="order-card-' + esc(o.id) + '" style="flex-direction:column;align-items:stretch' + (state.highlightOrderId === o.id ? ';border:2px solid var(--accent);box-shadow:0 0 0 3px rgba(255,121,0,0.18)' : '') + '">';
+    if (o.groupId) html += '<div style="background:#e3f4ea;color:#0b6b3a;border-radius:10px;padding:7px 10px;margin-bottom:8px;font-size:12px;font-weight:700;">🔗 Commande séparée en 2 — livrées à des dates différentes · partie ' + (o.splitPart || 1) + ' : ' + (o.splitPart === 2 ? '🇨🇳 Chine' : '🇲🇱 Bamako') + ' (#' + String(o.groupId).slice(-5).toUpperCase() + ')</div>';
     html += '<div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:8px">';
     html += '<span style="font-weight:700">#' + o.id.slice(-5).toUpperCase() + ' — ' + (o.isDigital ? '<i class="fa-solid fa-cloud-arrow-down"></i> ' + t("dig_order_label") : o.isInternational ? esc(o.country || "") : (o.city + ', ' + esc(o.zone))) + '</span>';
     html += '<div style="display:flex;align-items:center;gap:8px;">';
@@ -24115,6 +24202,7 @@ root.addEventListener("click", function(e) {
       state.checkoutForm.payment = value; render(); break;
     }
     case "app-refresh": { snsAppRefresh(); break; }
+    case "set-imp-recv": { state.checkoutForm.impRecv = value === "same" ? "same" : "siege"; render(); break; }
     case "origin-open": { state.originSheetOpen = true; render(); break; }
     case "origin-close": { state.originSheetOpen = false; render(); break; }
     case "origin-set": { state.originFilter = value || "all"; state.originSheetOpen = false; window._marketVisitSeed = Date.now(); save(); render(); window.scrollTo(0, 0); break; }
