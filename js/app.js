@@ -27432,7 +27432,18 @@ function syncProductsInitialBatch() {
       // restent tels quels.
       var freshById = {};
       res.data.forEach(function(row) { freshById[row.data.id] = row.data; });
-      var merged = state.products.map(function(p) { return freshById[p.id] || p; });
+      // Anciennes copies gardées sur le téléphone avec un nom raté
+      // (traduction « MYMEMORY WARNING… ») : on les jette et on recharge
+      // la bonne version depuis le serveur.
+      var staleIds = [];
+      var cached = state.products.filter(function(p) {
+        if (freshById[p.id]) return true;
+        var bad = false; try { bad = /mymemory|memory warning|query length limit/i.test(JSON.stringify([p.name, p.description, p.variants, p.colors])); } catch (e) {}
+        if (bad) staleIds.push(p.id);
+        return !bad;
+      });
+      var merged = cached.map(function(p) { return freshById[p.id] || p; });
+      if (staleIds.length) setTimeout(function() { try { fetchMissingProductIds(staleIds); } catch (e) {} }, 1500);
       res.data.forEach(function(row) {
         if (!merged.some(function(p) { return p.id === row.data.id; })) merged.push(row.data);
       });
