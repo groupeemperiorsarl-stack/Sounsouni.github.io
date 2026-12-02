@@ -12800,6 +12800,14 @@ function goToAppHome() {
 function syncHistoryForNav() {
   var newView = state.view;
   var newOverlay = currentOverlayKey();
+  // Fiche article (ou autre fenêtre) qui se ferme sur la même page : on
+  // revient exactement là où on était dans la liste, pas tout en haut.
+  if (lastHistoryOverlayKey === null && newOverlay !== null && newView === lastHistoryView) window._snsOverlayScroll = { view: newView, y: window.scrollY };
+  if (lastHistoryOverlayKey !== null && newOverlay === null && window._snsOverlayScroll && window._snsOverlayScroll.view === newView) {
+    var _ry = window._snsOverlayScroll.y; window._snsOverlayScroll = null;
+    var _rs = function() { window.scrollTo(0, _ry); };
+    _rs(); requestAnimationFrame(_rs); setTimeout(_rs, 80); setTimeout(_rs, 250);
+  }
   if (suppressHistoryPush) {
     // Ce rendu vient d'un retour (physique ou logiciel) déjà traité par
     // popstate — on aligne juste notre suivi interne, sans rien repousser.
@@ -26603,7 +26611,13 @@ function runStarCycle() {
 }
 // runStarCycle();
 
+try { history.scrollRestoration = "manual"; } catch (eSR) {}
 window.addEventListener("popstate", function(e) {
+  // Retour qui ferme une fiche : on revient à la même place dans la liste.
+  var _sv = window._snsOverlayScroll;
+  if (_sv && lastHistoryOverlayKey !== null) setTimeout(function() {
+    if (currentOverlayKey() === null && state.view === _sv.view) { window._snsOverlayScroll = null; [0, 60, 200].forEach(function(d) { setTimeout(function() { window.scrollTo(0, _sv.y); }, d); }); }
+  }, 0);
   if (_snsHistoryDepth > 0) _snsHistoryDepth--;
   _overlayHasOwnEntry = false;
   if (suppressHistoryPush) {
