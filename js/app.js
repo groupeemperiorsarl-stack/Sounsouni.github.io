@@ -13458,6 +13458,7 @@ function render() {
     window.scrollTo(0, pageScrollY);
   }
   var liveHeader = document.querySelector('.gems-header');
+  if (!liveHeader && window._snsLastHH) { window._snsLastHH = 0; document.documentElement.classList.remove("sns-has-header"); }
   if (liveHeader) {
     snsSyncHeaderSpace(liveHeader);
     // La pub VIP (image qui se charge, rotation…) change la hauteur de
@@ -17330,7 +17331,12 @@ function snsImpState(p) {
 function snsImpShip(p, mode) {
   var t = p.transport || {};
   if (mode === "sea") return p.sea ? Number(p.sea.ship) || 0 : 0;
-  return Number(mode === "express" ? t.exp : t.std) || 0;
+  var sh = Number(mode === "express" ? t.exp : t.std) || 0;
+  // Le prix affiché vient parfois d'une autre variante (plus légère) que celle
+  // du détail : on garde « article + transport = prix », sans article négatif.
+  var tot = Number(mode === "express" ? p.expressPrice : p.price) || 0, art = Number(t.art) || 0;
+  if (tot > 0 && art > 0 && tot - sh < art) sh = Math.max(0, tot - art);
+  return sh;
 }
 function snsImpHasSplit(p) { return !!(p.transport && Number(p.transport.std) > 0); }
 function snsImpDelay(p, mode) {
@@ -18105,7 +18111,7 @@ function renderCheckout() {
   }
 
   if (isSiege) {
-    html += '<div style="padding:12px;border-radius:12px;background:var(--bg-body);font-size:13px;line-height:1.5;margin-top:10px;"><b>🏢 ' + SNS_SIEGE_LABEL + '</b><br>Aucune adresse à remplir. Nous vous appelons dès que votre commande est prête au siège. Frais : <b>0 F</b>.</div>';
+    html += '<div style="padding:12px;border-radius:12px;background:var(--bg-body);font-size:13px;line-height:1.5;margin-top:10px;"><b>🏢 ' + SNS_SIEGE_LABEL + '</b><br>Aucune adresse à remplir. Nous vous appelons dès que votre commande est prête au siège. Frais : <b>0 F</b>.<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border-color);">📍 <b>Bougouba, face à Sotelco, Bamako</b><br>📞 <a href="tel:+22393010123" style="font-weight:800;color:var(--accent);">+223 93 01 01 23</a><br><span style="font-size:12px;color:var(--text-dim);">Pas de nouvelles après le délai annoncé ? Appelez-nous ou passez directement au siège.</span></div></div>';
   } else if (isRelais) {
     html += '<label class="field-label">' + t("checkout_city") + '</label>';
     html += '<select class="input" data-bind="checkoutForm.city" data-action-change="city-changed">' + cityOptions + '</select>';
@@ -18308,7 +18314,7 @@ function renderCheckout() {
   html += '</div>';
   html += '<div class="divider-dashed"></div>';
   html += '<div class="delivery-estimate" style="margin:0 0 14px">';
-  html += '<i class="fa-solid fa-truck-fast"></i> ' + (isSiege ? "À récupérer au siège dès que nous vous appelons" : isRelais ? relaisTimeEstimate() : (f.city === "Bamako" ? t("co_delivery_24h") : t("co_delivery_1to3")));
+  html += '<i class="fa-solid fa-truck-fast"></i> ' + (isSiege ? "À récupérer au siège dès que nous vous appelons · 📞 +223 93 01 01 23" : isRelais ? relaisTimeEstimate() : (f.city === "Bamako" ? t("co_delivery_24h") : t("co_delivery_1to3")));
   html += '</div>';
   html += '<div style="display:flex;justify-content:space-between;font-size:13.5px;color:var(--text-secondary);margin-bottom:4px">';
   html += '<span>' + t("co_subtotal") + '</span><span>' + money(checkoutSubtotal()) + '</span>';
@@ -18446,6 +18452,8 @@ function renderBuyerBookings() { return window.__lzPlus && __lzPlus.renderBuyerB
 })();
 function snsSyncHeaderSpace(h) {
   var hh = h.offsetHeight;
+  if (hh === window._snsLastHH) return; window._snsLastHH = hh;
+  document.documentElement.classList.add("sns-has-header");
   document.documentElement.style.setProperty("--sns-header-h", hh + "px");
   var mainEl = document.querySelector('main');
   if (mainEl) mainEl.style.paddingTop = (hh + 14) + 'px';
@@ -21667,7 +21675,7 @@ function observeVisibilityAnimations() {
   root.addEventListener("touchmove", function(e) {
     if (pullStartY === null || !pullSheet) return;
     var dy = e.touches[0].clientY - pullStartY;
-    if (dy <= 5) return; // pas un tirage vers le bas — on laisse faire (ex: remonte pour lire)
+    if (dy <= 14) return; // petit mouvement du doigt : on ne bouge pas la fenêtre (évite l'effet de tremblement)
     pulling = true;
     e.preventDefault(); // bloque le "tirer pour recharger" natif du navigateur
     pullSheet.style.transform = "translateY(" + Math.min(dy * 0.5, 80) + "px)";

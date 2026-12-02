@@ -5223,4 +5223,4 @@ button:active, .btn:active, .chip:active, [data-action]:active { filter: brightn
 
 /* En-tête fixe (avec pub VIP éventuelle) : le contenu commence toujours
    juste en dessous, quelle que soit sa hauteur (mesurée en continu). */
-body:has(.gems-header) main { padding-top: calc(var(--sns-header-h, 100px) + 14px) !important; }
+html.sns-has-header main { padding-top: calc(var(--sns-header-h, 100px) + 14px) !important; }

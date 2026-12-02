@@ -347,11 +347,14 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
     skus.push({ vid: v.vid, c: c1, s: s1, usd: Number(v.variantSellPrice) });
   }
   // Prix dégressif : la livraison CJ → agent est payée une fois par commande, donc partagée entre les pièces.
-  const kg0 = cjKg(cheap, d), u0 = Number(cheap.variantSellPrice); const tiers: any[] = [];
+  // Référence = la variante dont le prix affiché (article + transport) est le plus bas,
+  // pour que « prix de l'article » + « transport » = prix affiché (jamais négatif).
+  const ref = vs.slice().sort((a: any, b: any) => cjPrice(Number(a.variantSellPrice), 0, cjKg(a, d), c) - cjPrice(Number(b.variantSellPrice), 0, cjKg(b, d), c))[0] || cheap;
+  const kg0 = cjKg(ref, d), u0 = Number(ref.variantSellPrice); const tiers: any[] = [];
   // Prix dégressif : la marge baisse avec la quantité (réglable : tierCuts = points de marge retirés à 3, 5 et 10 pièces).
   const cuts = c.tierCuts || [0.03, 0.05, 0.08];
   [3, 5, 10].forEach((q, i) => { const pq = cjPrice(u0, 0, kg0, c, false, Math.max(0.05, c.margin - cuts[i]), 50); if (pq < (tiers.length ? tiers[tiers.length - 1].price : minP)) tiers.push({ minQty: q, price: pq }); });
-  const realKg0 = (Number(cheap.variantWeight) || Number(d.packingWeight) || 300) / 1000;
+  const realKg0 = (Number(ref.variantWeight) || Number(d.packingWeight) || 300) / 1000;
   const transport = { std: cjShip(kg0, c), exp: cjShip(kg0, c, true), kgReal: Math.round(realKg0 * 1000) / 1000, kgBilled: Math.round(kg0 * 1000) / 1000, art: cjArt(u0, c) };
   // 🚢 Maritime : volume × tarif au m³ + part du trajet CJ → agent (vrai prix CJ pour la quantité minimale) + marge sur l'article.
   let sea: any = undefined;
@@ -588,6 +591,7 @@ Deno.serve(async (req) => {
       }
       return json({ success: true, done });
     }
+    if (b.op === "rebuild" && opsOk && Array.isArray(b.ids)) { const c = await pricingCfg(); let ok = 0; const errs: any[] = []; const t0 = Date.now(); for (const id of b.ids.slice(0, 40)) { if (Date.now() - t0 > 100000) break; try { const cur = await getDoc("products", id); if (!cur) continue; const np = await cjBuild(String(id).slice(3), cur.category, c, cur); if (np) { np.details = cur.details; np.likes = cur.likes; np.createdAt = cur.createdAt || np.createdAt; await saveProduct(np); ok++; } } catch (e) { errs.push(String(e).slice(0, 120)); if (/cj_api/.test(String(e))) break; } } return json({ success: true, ok, errs: errs.slice(0, 5) }); }
     if (b.op === "enrich_now" && opsOk) return json({ success: true, ...(await enrichDesc(Math.min(Number(b.limit) || 5, 20))) });
     if (b.op === "refresh_now") return json({ success: true, ...(await refreshProducts(Math.min(Number(b.limit) || 20, 30), b.prefix)) });
     if (b.op === "set_texts" && opsOk && Array.isArray(b.items)) { let ok = 0; const errs: any[] = []; const c = await pricingCfg(); for (const it of b.items) { try { const cur = await getDoc("products", it.id); if (!cur) continue; const np = await cjBuild(it.id.slice(3), cur.category, c, { name: it.name, keyMap: it.keyMap || {}, descFr: it.descFr || "" }); if (np) { await saveProduct({ ...np, createdAt: cur.createdAt || np.createdAt }); ok++; } else errs.push(it.id + " indisponible"); } catch (e) { errs.push(it.id + " " + String(e)); } await sleep(400); } return json({ success: true, ok, errs }); }
