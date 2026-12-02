@@ -98,7 +98,7 @@ Deno.serve(async (req) => {
         const fcmRes = await fetch("https://fcm.googleapis.com/v1/projects/" + serviceAccount.project_id + "/messages:send", {
           method: "POST",
           headers: { Authorization: "Bearer " + accessToken, "Content-Type": "application/json" },
-          body: JSON.stringify({ message: { token: row.data.token, notification: { title: String(allowed.title || "Sounsouni").slice(0, 80), body: String(allowed.body || "").slice(0, 300) }, android: { priority: "high", notification: { channel_id: "sounsouni_messages", sound: "default", default_vibrate_timings: true, notification_priority: "PRIORITY_HIGH" } } } }),
+          body: JSON.stringify({ message: { token: row.data.token, notification: Object.assign({ title: String(allowed.title || "Sounsouni").slice(0, 80), body: String(allowed.body || "").slice(0, 300) }, (typeof input.image === "string" && /^https:\/\//.test(input.image)) ? { image: input.image } : {}), data: (() => { const d: Record<string, string> = {}; if (input.data && typeof input.data === "object") Object.entries(input.data).slice(0, 8).forEach(([k, v]) => { d[String(k).slice(0, 40)] = String(v).slice(0, 200); }); return d; })(), android: { priority: "high", notification: { channel_id: "sounsouni_messages", sound: "default", default_vibrate_timings: true, notification_priority: "PRIORITY_HIGH" } } } }),
         });
         const fcmData = await fcmRes.json();
         if (fcmRes.ok) { sent++; results.push({ tokenId: row.id, success: true }); }

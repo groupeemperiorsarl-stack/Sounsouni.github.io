@@ -5081,6 +5081,11 @@ function subscribeToFcmIfCapacitor(silent) {
     // l'affiche déjà tout seul nativement, pas besoin de code ici pour ça.
     // Toujours affiché : ce n'est jamais lié au démarrage silencieux, c'est
     // une vraie notification qui vient d'arriver.
+    PushNotifications.addListener("pushNotificationActionPerformed", function(ev) {
+      var d = (ev && ev.notification && ev.notification.data) || {};
+      if (d.sel) setTimeout(function() { snsOpenSelection(d.sel); }, 600);
+      else if (d.product) setTimeout(function() { state.detailProductId = d.product; state.view = "market"; render(); }, 600);
+    });
     PushNotifications.addListener("pushNotificationReceived", function(notification) {
       showToast("🔔 " + (notification.title || "Sounsouni") + " — " + (notification.body || ""));
     });
@@ -13657,6 +13662,9 @@ function buildHTML() {
     else if (state.view === "payment") mainHtml += renderPayment();
     else if (state.view === "orders") mainHtml += renderOrders();
     else if (state.view === "caissePay") mainHtml += renderCaissePay();
+    else if (state.view === "selection") mainHtml += renderSelectionPage();
+    if (state.profile && state.view === "market") setTimeout(function() { snsSendTaste(false); }, 4000);
+    if (state.profile && !window._selParamDone) { window._selParamDone = true; var _sm = /[?&]sel=([a-z0-9]+)/i.exec(location.search); if (_sm) setTimeout(function() { snsOpenSelection(_sm[1]); }, 300); }
     else if (state.view === "sellerProfileSetup") mainHtml += renderSellerProfileSetup();
     else if (state.view === "seller") mainHtml += renderSeller();
     else if (state.view === "livreur") mainHtml += renderLivreur();
@@ -14920,6 +14928,7 @@ function renderProfileModal() {
   html += '<button class="vendor-hub-card" data-action="open-privacy-modal" style="background:var(--bg-body);"><i class="fa-solid fa-shield-halved"></i><div><div class="vh-title">' + t("profile_privacy_policy") + '</div><div class="vh-sub">Comment nous protégeons vos données</div></div><i class="fa-solid fa-chevron-right"></i></button>';
   html += '</div>';
 
+  html += renderSelectionPrefs();
   html += '<button class="btn btn-primary" style="margin-top:18px;width:100%;" data-action="app-refresh"><i class="fa-solid fa-rotate"></i> Actualiser l\'application</button>';
   html += '<button class="link-btn" style="color:var(--danger);margin-top:18px;width:100%;text-align:center;" data-action="logout"><i class="fa-solid fa-right-from-bracket"></i> ' + t("profile_logout") + '</button>';
   html += '<button class="link-btn" style="color:var(--text-dim);margin-top:10px;width:100%;text-align:center;font-size:11.5px;" data-action="open-delete-account"><i class="fa-solid fa-trash-can"></i> ' + t("profile_delete_account") + '</button>';
@@ -18561,6 +18570,66 @@ function renderChinaAgentSection() {
   }
   html += '<button class="link-btn" style="font-size:12px;margin-top:4px;" data-action="agent-cn-refresh"><i class="fa-solid fa-rotate"></i> Actualiser</button>';
   return html + '</div>';
+}
+// ---------- « Votre sélection du jour » (notifications personnalisées) ----------
+var SNS_SEL_URL = "https://oyavnyflqnvqiysgvefl.supabase.co/functions/v1/selection-notif";
+function snsSelCall(body) {
+  return fetch(SNS_SEL_URL, { method: "POST", headers: { "Content-Type": "application/json", "X-Session-Token": state.sessionToken || "" }, body: JSON.stringify(body) })
+    .then(function(r) { return r.json(); }).catch(function() { return { success: false }; });
+}
+// Petit résumé des goûts (catégories, articles vus, gamme de prix) envoyé au
+// serveur au plus toutes les 20 minutes — il ne contient rien d'autre.
+function snsSendTaste(force) {
+  if (!state.profile || !state.sessionToken) return;
+  var last = 0; try { last = Number(localStorage.getItem("sns_taste_at") || 0); } catch (e) {}
+  if (!force && Date.now() - last < 20 * 60000) return;
+  try { localStorage.setItem("sns_taste_at", String(Date.now())); } catch (e) {}
+  var views = (state.profile.behavior && state.profile.behavior.views) || [];
+  var ids = views.map(function(v) { return typeof v === "string" ? v : v && v.productId; }).filter(Boolean);
+  (state.orders || []).forEach(function(o) { if (o.buyerId === state.profile.id) (o.items || []).forEach(function(it) { ids.push(it.productId); }); });
+  ids = ids.slice(-150);
+  var cats = {}, prices = [], seenPrices = {}, byId = {};
+  (state.products || []).forEach(function(p) { byId[p.id] = p; });
+  ids.forEach(function(id, i) { var p = byId[id]; if (!p) return; var w = 1 + i / ids.length; cats[p.category] = (cats[p.category] || 0) + w; if (p.price) { prices.push(Number(p.price)); seenPrices[id] = Number(p.price); } });
+  Object.keys(cats).forEach(function(k) { cats[k] = Math.round(cats[k] * 10) / 10; });
+  prices.sort(function(a, b) { return a - b; });
+  var q = function(f) { return prices.length ? prices[Math.min(prices.length - 1, Math.floor(prices.length * f))] : 0; };
+  var recent = ids.slice(-80), sp = {}; recent.forEach(function(id) { if (seenPrices[id]) sp[id] = seenPrices[id]; });
+  snsSelCall({ op: "taste", cats: cats, seen: recent, seenPrices: sp, priceMin: q(0.1), priceMax: q(0.9), pref: state.profile.selPref || "3w", priceDrop: state.profile.selPriceDrop !== false, firstName: String(state.profile.name || "").split(" ")[0] });
+}
+function snsOpenSelection(id) {
+  state.selectionId = id; state.selectionIds = null; state.showNotifPanel = false; state.detailProductId = null;
+  state.view = "selection"; render();
+  snsSelCall({ op: "get", id: id }).then(function(r) {
+    state.selectionIds = (r && r.success) ? r.ids : [];
+    var miss = state.selectionIds.filter(function(pid) { return !state.products.some(function(p) { return p.id === pid; }); });
+    if (miss.length) { try { fetchMissingProductIds(miss); } catch (e) {} }
+    render();
+  });
+}
+function renderSelectionPage() {
+  var html = '<div style="padding:0 2px;">';
+  html += '<button class="link-btn" style="margin-bottom:10px;" data-action="go-to-market-home"><i class="fa-solid fa-arrow-left"></i> Marché</button>';
+  html += '<div class="section-title" style="margin-bottom:4px;">✨ Votre sélection du jour</div>';
+  html += '<div style="font-size:12.5px;color:var(--text-dim);margin-bottom:12px;">Choisie d\'après ce que vous avez regardé.</div>';
+  if (!state.selectionIds) return html + '<div style="text-align:center;padding:30px;"><i class="fa-solid fa-spinner fa-spin"></i></div></div>';
+  var list = state.selectionIds.map(function(id) { return state.products.find(function(p) { return p.id === id; }); }).filter(function(p) { return p && !isProductHiddenFromPublic(p); });
+  if (!list.length) return html + '<div class="empty-state"><div class="title">Cette sélection n\'est plus disponible.</div></div><button class="btn-primary" data-action="go-to-market-home">Voir le marché</button></div>';
+  html += '<div class="product-grid">';
+  list.forEach(function(p) { html += productCard(p); });
+  html += '</div><button class="btn-primary" style="margin-top:14px;" data-action="go-to-market-home">Voir tout le marché</button></div>';
+  return html;
+}
+function renderSelectionPrefs() {
+  var pr = state.profile || {}, cur = pr.selPref || "3w";
+  var chip = function(v, l) { return '<button data-action="sel-pref" data-value="' + v + '" style="border:1.5px solid ' + (cur === v ? '#0b6b3a' : 'var(--border-color)') + ';border-radius:20px;padding:6px 11px;font-size:12px;font-weight:700;cursor:pointer;background:' + (cur === v ? '#0b6b3a' : 'transparent') + ';color:' + (cur === v ? '#fff' : 'inherit') + ';">' + l + '</button>'; };
+  var html = '<div class="glass-card" style="padding:12px;margin-top:16px;">';
+  html += '<div style="font-weight:800;font-size:14px;margin-bottom:8px;">🔔 Notifications</div>';
+  html += '<div style="font-weight:700;font-size:13px;">✨ Sélections pour moi</div><div style="font-size:12px;color:var(--text-dim);margin:2px 0 8px;">Quelques articles choisis pour vous</div>';
+  html += '<div style="display:flex;gap:6px;flex-wrap:wrap;">' + chip("3w", "3 fois / semaine") + chip("1w", "1 fois / semaine") + chip("never", "Jamais") + '</div>';
+  html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;font-size:13px;"><span>📉 <b>Baisses de prix</b> sur ce que j\'ai regardé</span><button data-action="sel-drop" style="border:none;border-radius:20px;padding:6px 12px;font-weight:800;cursor:pointer;background:' + (pr.selPriceDrop !== false ? '#0b6b3a' : 'var(--bg-body)') + ';color:' + (pr.selPriceDrop !== false ? '#fff' : 'inherit') + ';">' + (pr.selPriceDrop !== false ? 'Oui' : 'Non') + '</button></div>';
+  html += '<div style="font-size:12px;color:var(--text-dim);margin-top:10px;">📦 Mes commandes : toujours actif</div></div>';
+  return html;
 }
 function snsSyncHeaderSpace(h) {
   var hh = h.offsetHeight;
@@ -23909,6 +23978,8 @@ root.addEventListener("click", function(e) {
       if (!clickedNotif || !clickedNotif.target) break;
       state.showNotifPanel = false;
       var target = clickedNotif.target;
+      if (/^sel:/.test(target)) { snsOpenSelection(target.slice(4)); break; }
+      if (/^product:/.test(target)) { state.detailProductId = target.slice(8); state.view = "market"; render(); break; }
       if (target === "orders") {
         state.view = "orders";
       } else if (target === "seller-orders") {
@@ -24327,6 +24398,8 @@ root.addEventListener("click", function(e) {
       state.checkoutForm.payment = value; render(); break;
     }
     case "app-refresh": { snsAppRefresh(); break; }
+    case "sel-pref": { if (state.profile) { state.profile.selPref = value; save(); snsSendTaste(true); showToast(value === "never" ? "Vous ne recevrez plus de sélections." : "✅ C'est noté."); render(); } break; }
+    case "sel-drop": { if (state.profile) { state.profile.selPriceDrop = state.profile.selPriceDrop === false; save(); snsSendTaste(true); render(); } break; }
     case "agent-cn-tab": { state.agentTab = value; render(); break; }
     case "agent-cn-refresh": { snsAgentLoad(true); break; }
     case "agent-cn-receive-one": { if (confirm("Confirmer : ce colis est bien arrivé chez vous ?")) snsAgentReceive(null, value); break; }
