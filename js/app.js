@@ -13390,8 +13390,15 @@ function render() {
   }
   var liveHeader = document.querySelector('.gems-header');
   if (liveHeader) {
-    var mainEl = document.querySelector('main');
-    if (mainEl) mainEl.style.paddingTop = (liveHeader.offsetHeight + 14) + 'px';
+    snsSyncHeaderSpace(liveHeader);
+    // La pub VIP (image qui se charge, rotation…) change la hauteur de
+    // l'en-tête après coup : on suit ce changement en continu, pour que
+    // l'en-tête pousse toujours le contenu vers le bas au lieu de le cacher.
+    if (window.ResizeObserver && window._snsHeaderRO_el !== liveHeader) {
+      if (window._snsHeaderRO) window._snsHeaderRO.disconnect();
+      window._snsHeaderRO = new ResizeObserver(function() { snsSyncHeaderSpace(liveHeader); });
+      window._snsHeaderRO.observe(liveHeader); window._snsHeaderRO_el = liveHeader;
+    }
   }
   var newModalSheet = document.querySelector(".modal-sheet");
   if (newModalSheet) {
@@ -17716,7 +17723,7 @@ function productCard(p, disableImageSwipe, compactBadgeLine, marketBadges) {
     html += '<span class="origin-ribbon">' + esc(p.country) + '</span>';
   }
   if (p.video) {
-    html += '<span class="video-badge" style="position:absolute;top:8px;left:8px;background:rgba(0,0,0,0.55);color:white;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;z-index:4;"><i class="fa-solid fa-video"></i></span>';
+    html += '<span class="video-badge" style="position:absolute;bottom:22px;left:8px;z-index:3;background:rgba(0,0,0,0.55);color:white;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;z-index:4;"><i class="fa-solid fa-video"></i></span>';
   }
   if (discount) {
     html += '<span class="discount-corner">-' + discount + '%</span>';
@@ -18305,6 +18312,30 @@ function renderPayment() {
 function renderBuyerBookings() { return window.__lzPlus && __lzPlus.renderBuyerBookings ? __lzPlus.renderBuyerBookings.apply(this, arguments) : snsLazyPlus(); }
 // Bouton « Actualiser » : prend la dernière version de l'appli et recharge
 // tous les articles depuis le serveur (même dans l'appli Windows / APK).
+// Bouton « ↑ Remonter en haut » : apparaît quand on a bien défilé.
+(function() {
+  var btn = null, shown = false;
+  function upd() {
+    var want = window.scrollY > 900 && !document.querySelector(".modal-sheet");
+    if (want === shown) return; shown = want;
+    if (!btn) {
+      btn = document.createElement("button");
+      btn.type = "button"; btn.textContent = "↑ Remonter en haut";
+      btn.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);z-index:40;border:none;padding:9px 18px;border-radius:30px;background:#fff;color:#0b6b3a;font:inherit;font-weight:800;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer;transition:opacity .2s;";
+      btn.addEventListener("click", function(e) { e.stopPropagation(); window.scrollTo({ top: 0, behavior: "smooth" }); });
+      document.body.appendChild(btn);
+    }
+    btn.style.top = "calc(var(--sns-header-h, 100px) + 10px)";
+    btn.style.opacity = want ? "1" : "0"; btn.style.pointerEvents = want ? "auto" : "none";
+  }
+  window.addEventListener("scroll", upd, { passive: true });
+})();
+function snsSyncHeaderSpace(h) {
+  var hh = h.offsetHeight;
+  document.documentElement.style.setProperty("--sns-header-h", hh + "px");
+  var mainEl = document.querySelector('main');
+  if (mainEl) mainEl.style.paddingTop = (hh + 14) + 'px';
+}
 function snsAppRefresh() {
   if (window._snsRefreshing) return; window._snsRefreshing = true;
   showToast("🔄 Actualisation…");
