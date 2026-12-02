@@ -14,7 +14,7 @@ const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
 const db = () => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const num = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : Number(v) || 0);
-const DEF = { bankName: "", holder: "SOUNSOUNI", account: "", hours: "Lundi à jeudi 8 h – 17 h · vendredi et samedi 8 h – 12 h", address: "Immeuble MH Logistique, Bougouba, face à Sotelco, Bamako", minAmount: 25000, holdHours: 24, transferNote: "Virement possible tous les jours" };
+const DEF = { bankName: "", holder: "SOUNSOUNI", account: "", hours: "Lundi à jeudi 8 h – 17 h · vendredi et samedi 8 h – 12 h", address: "Immeuble MH Logistique, Sotelco, face à Bougouba, Bamako", minAmount: 25000, holdHours: 24, transferNote: "Virement possible tous les jours" };
 function b64u(s: string) { const b = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4); const t = atob(b); return Uint8Array.from(t, (c) => c.charCodeAt(0)); }
 async function verifySession(req: Request) {
   const token = req.headers.get("X-Session-Token"), secret = Deno.env.get("SESSION_SECRET");

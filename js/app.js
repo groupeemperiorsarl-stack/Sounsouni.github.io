@@ -7159,7 +7159,7 @@ function placeInternationalOrder() {
   finalizeOrder(orderDraft, { simulated: false });
 }
 
-var SNS_SIEGE_LABEL = "Retrait au siège Sounsouni (Immeuble MH Logistique, Bougouba, face à Sotelco)";
+var SNS_SIEGE_LABEL = "Retrait au siège Sounsouni (Immeuble MH Logistique, Sotelco, face à Bougouba)";
 function snsSiegeOk(items) {
   items = items || checkoutItems();
   return items.length > 0 && items.every(function(it) { return it.sellerId === "sounsouni-officiel"; });
@@ -17440,7 +17440,7 @@ function snsImportDetail(p) {
   // 5. Réception
   var rl = snsBamakoFeeRange("relais"), ex = snsBamakoFeeRange("express");
   h += '<div class="imp-label">Comment voulez-vous le recevoir ?</div><div class="imp-recv">';
-  [["base", "Retrait au siège Sounsouni (Immeuble MH Logistique, Bougouba, face à Sotelco)", "+ 0 F"], ["relais", "Point de Retrait (selon quartier)", rl ? "+ " + m(rl[0]) + " à " + m(rl[1]) : ""], ["domicile", "Livraison à domicile (selon quartier)", ex ? "+ " + m(ex[0]) + " à " + m(ex[1]) : ""]].forEach(function (o) {
+  [["base", "Retrait au siège Sounsouni (Immeuble MH Logistique, Sotelco, face à Bougouba)", "+ 0 F"], ["relais", "Point de Retrait (selon quartier)", rl ? "+ " + m(rl[0]) + " à " + m(rl[1]) : ""], ["domicile", "Livraison à domicile (selon quartier)", ex ? "+ " + m(ex[0]) + " à " + m(ex[1]) : ""]].forEach(function (o) {
     h += '<button class="imp-recv-o' + (st.recv === o[0] ? ' on' : '') + '" data-action="imp-recv" data-value="' + o[0] + '"><span>' + (st.recv === o[0] ? '◉' : '○') + ' ' + o[1] + '</span><b>' + o[2] + '</b></button>';
   });
   h += '<div class="imp-mini">Régions : envoi par car, frais au panier. 💳 Paiement à la commande.</div></div>';
@@ -18099,7 +18099,7 @@ function renderCheckout() {
   if (siegeOk) {
     html += '<button class="delivery-mode-card ' + (isSiege ? 'active' : '') + '" style="width:100%;margin-top:8px;" data-action="set-delivery-mode" data-value="siege">' +
       '<i class="fa-solid fa-building"></i><div class="dm-title">Retrait au siège Sounsouni</div>' +
-      '<div class="dm-sub">Immeuble MH Logistique, Bougouba · <b>0 F</b></div></button>';
+      '<div class="dm-sub">Immeuble MH Logistique, Sotelco · <b>0 F</b></div></button>';
   }
 
 
@@ -18111,7 +18111,7 @@ function renderCheckout() {
   }
 
   if (isSiege) {
-    html += '<div style="padding:12px;border-radius:12px;background:var(--bg-body);font-size:13px;line-height:1.5;margin-top:10px;"><b>🏢 ' + SNS_SIEGE_LABEL + '</b><br>Aucune adresse à remplir. Nous vous appelons dès que votre commande est prête au siège. Frais : <b>0 F</b>.<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border-color);">📍 <b>Immeuble MH Logistique, Bougouba, face à Sotelco, Bamako</b><br>En cas de problème, contactez-nous au 📞 <a href="tel:+22393010123" style="font-weight:800;color:var(--accent);">+223 93 01 01 23</a></div></div>';
+    html += '<div style="padding:12px;border-radius:12px;background:var(--bg-body);font-size:13px;line-height:1.5;margin-top:10px;"><b>🏢 ' + SNS_SIEGE_LABEL + '</b><br>Aucune adresse à remplir. Nous vous appelons dès que votre commande est prête au siège. Frais : <b>0 F</b>.<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border-color);">📍 <b>Immeuble MH Logistique, Sotelco, face à Bougouba, Bamako</b><br>En cas de problème, contactez-nous au 📞 <a href="tel:+22393010123" style="font-weight:800;color:var(--accent);">+223 93 01 01 23</a></div></div>';
   } else if (isRelais) {
     html += '<label class="field-label">' + t("checkout_city") + '</label>';
     html += '<select class="input" data-bind="checkoutForm.city" data-action-change="city-changed">' + cityOptions + '</select>';
