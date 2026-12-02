@@ -18111,7 +18111,7 @@ function renderCheckout() {
   }
 
   if (isSiege) {
-    html += '<div style="padding:12px;border-radius:12px;background:var(--bg-body);font-size:13px;line-height:1.5;margin-top:10px;"><b>🏢 ' + SNS_SIEGE_LABEL + '</b><br>Aucune adresse à remplir. Nous vous appelons dès que votre commande est prête au siège. Frais : <b>0 F</b>.<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border-color);">📍 <b>Immeuble MH Logistique, Sotelco, face à Bougouba, Bamako</b><br>En cas de problème, contactez-nous au 📞 <a href="tel:+22393010123" style="font-weight:800;color:var(--accent);">+223 93 01 01 23</a></div></div>';
+    html += '<div style="padding:12px;border-radius:12px;background:var(--bg-body);font-size:13px;line-height:1.5;margin-top:10px;"><b>🏢 ' + SNS_SIEGE_LABEL + '</b><br>Aucune adresse à remplir. Nous vous appelons dès que votre commande est prête au siège. Frais : <b>0 F</b>.<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border-color);">📍 <b>Immeuble MH Logistique, Sotelco, face à Bougouba, Bamako</b><br>En cas de question, contactez-nous au 📞 <a href="tel:+22393010123" style="font-weight:800;color:var(--accent);">+223 93 01 01 23</a></div></div>';
   } else if (isRelais) {
     html += '<label class="field-label">' + t("checkout_city") + '</label>';
     html += '<select class="input" data-bind="checkoutForm.city" data-action-change="city-changed">' + cityOptions + '</select>';
@@ -18314,7 +18314,7 @@ function renderCheckout() {
   html += '</div>';
   html += '<div class="divider-dashed"></div>';
   html += '<div class="delivery-estimate" style="margin:0 0 14px">';
-  html += '<i class="fa-solid fa-truck-fast"></i> ' + (isSiege ? "À récupérer au siège dès que nous vous appelons · En cas de problème : +223 93 01 01 23" : isRelais ? relaisTimeEstimate() : (f.city === "Bamako" ? t("co_delivery_24h") : t("co_delivery_1to3")));
+  html += '<i class="fa-solid fa-truck-fast"></i> ' + (isSiege ? "À récupérer au siège dès que nous vous appelons · En cas de question : +223 93 01 01 23" : isRelais ? relaisTimeEstimate() : (f.city === "Bamako" ? t("co_delivery_24h") : t("co_delivery_1to3")));
   html += '</div>';
   html += '<div style="display:flex;justify-content:space-between;font-size:13.5px;color:var(--text-secondary);margin-bottom:4px">';
   html += '<span>' + t("co_subtotal") + '</span><span>' + money(checkoutSubtotal()) + '</span>';
