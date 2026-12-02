@@ -246,8 +246,23 @@ const PROVIDERS: Record<string, any> = {
 
 // Traduction gratuite (anglais → français) pour les fiches CJ.
 async function trGoogle(t: string) {
-  const r = await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=fr&dt=t&q=" + encodeURIComponent(t.slice(0, 1800)));
-  if (!r.ok) throw new Error("google " + r.status); const j = await r.json(); const o = (j[0] || []).map((x: any) => x[0]).join(""); if (!o) throw new Error("google vide"); return o;
+  // Plusieurs adresses Google (chacune a sa propre limite) ; on passe à la suivante en cas de 429.
+  const q = encodeURIComponent(t.slice(0, 1800)); let last = "";
+  const urls = ["https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=fr&dt=t&q=" + q,
+    "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=fr&q=" + q,
+    "https://translate.google.com/translate_a/single?client=gtx&sl=en&tl=fr&dt=t&q=" + q,
+    "https://clients5.google.com/translate_a/single?client=gtx&sl=en&tl=fr&dt=t&q=" + q];
+  for (let a = 0; a < 2; a++) for (const u of urls) {
+    try {
+      const r = await fetch(u); if (!r.ok) { last = "google " + r.status; continue; }
+      const j = await r.json(); let o = "";
+      if (Array.isArray(j) && Array.isArray(j[0]) && Array.isArray(j[0][0])) o = j[0].map((x: any) => x[0]).join("");
+      else if (Array.isArray(j)) o = j.map((x: any) => Array.isArray(x) ? x[0] : x).join("");
+      if (o && typeof o === "string") return o; last = "google vide";
+    } catch (e) { last = String(e); }
+    if (a === 0) await sleep(300);
+  }
+  throw new Error(last || "google 429");
 }
 async function trFr(txt: string) { const t = String(txt || ""); if (!t.trim()) return t; return await trGoogle(t); }
 // Traduit nom + variantes + description en un seul appel. Gemini (clé gratuite GEMINI_API_KEY) en priorité, Google en secours.
