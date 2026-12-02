@@ -504,11 +504,18 @@ async function cjToken(force = false) {
   await db().from("api_secrets").upsert({ partner_id: "cj_token", api_key: JSON.stringify(n), updated_at: new Date().toISOString() });
   return n.accessToken;
 }
+let _cjLast = 0;
 async function cj(path: string, body?: any, query?: Record<string, any>) {
   const tok = await cjToken();
   const url = CJ + path + (query ? "?" + new URLSearchParams(Object.entries(query).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)])).toString() : "");
-  const r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json", "CJ-Access-Token": tok }, body: JSON.stringify(body) } : { headers: { "CJ-Access-Token": tok } });
-  return await r.json();
+  // CJ n'accepte qu'1 demande par seconde : on espace et on réessaie au lieu d'abandonner.
+  for (let i = 0; ; i++) {
+    const w = 1050 - (Date.now() - _cjLast); if (w > 0) await sleep(w); _cjLast = Date.now();
+    const r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json", "CJ-Access-Token": tok }, body: JSON.stringify(body) } : { headers: { "CJ-Access-Token": tok } });
+    const j = await r.json().catch(() => null);
+    if (i < 4 && (r.status === 429 || (j && /QPS|Too Many/i.test(String(j.message || ""))))) { await sleep(1500 * (i + 1)); continue; }
+    return j;
+  }
 }
 
 // Remise en forme des descriptions (Gemini) : courte présentation + tableau + conseils.
