@@ -3030,6 +3030,10 @@ function applyBoostOrdering(products) {
 // pertinence personnelle avec une marge de découverte mélangée dedans, et
 // le boost injecté par-dessus à un rythme contrôlé, avec un équilibre
 // ciblé/public large — tout réglable en Admin (getAlgorithmConfig).
+// Clé de « boutique » pour la règle des 2 d'affilée : les articles importés
+// sont tous dans « Sounsouni Officiel », on les répartit donc par catégorie
+// pour qu'ils puissent tous s'afficher, bien mélangés.
+function snsDivKey(p) { return snsOriginOf(p).zone === "intl" ? "imp:" + (p.category || "") : p.sellerId; }
 function sortMarketWithAlgorithm(products) {
   var cfg = getAlgorithmConfig();
   var seed = window._marketVisitSeed || 0;
@@ -3072,7 +3076,12 @@ function sortMarketWithAlgorithm(products) {
   // peu moins bien noté passe parfois devant — chaque article a sa chance,
   // sans que l'ordre change pendant qu'on fait défiler.
   var eff = {};
-  normal.forEach(function(p) { eff[p.id] = (scores[p.id] || 0) + (visitJitter(p.id) % 1000) / 250; });
+  normal.forEach(function(p) {
+    var bonus = 0;
+    // Articles importés très bon marché : un petit coup de pouce (ce que les gens achètent le plus).
+    if (snsOriginOf(p).zone === "intl" && p.price) bonus = p.price <= 5000 ? 2 : p.price <= 10000 ? 1 : 0;
+    eff[p.id] = (scores[p.id] || 0) + bonus + (visitJitter(p.id) % 1000) / 250;
+  });
   normal.sort(function(x, y) { return eff[y.id] - eff[x.id]; });
   var normalIds = interleaveDiscovery(normal.map(function(p) { return p.id; }), normal.map(function(p) { return p.id; }), cfg.marketDiscoveryRatio);
   var byId = {};
@@ -3085,9 +3094,24 @@ function sortMarketWithAlgorithm(products) {
     var pick = 0;
     for (var w = 0; w < waiting.length; w++) {
       var n1 = spread[spread.length - 1], n2 = spread[spread.length - 2];
-      if (!(n1 && n2 && n1.sellerId === waiting[w].sellerId && n2.sellerId === waiting[w].sellerId)) { pick = w; break; }
+      var kw = snsDivKey(waiting[w]);
+      if (!(n1 && n2 && snsDivKey(n1) === kw && snsDivKey(n2) === kw)) { pick = w; break; }
     }
     spread.push(waiting.splice(pick, 1)[0]);
+  }
+  // Coup de pouce au local (Mali + sous-région) : 1 article local tous les
+  // N articles tant qu'il en reste, puis la suite normalement. Réglable en Admin.
+  if (cfg.localEvery > 0 && (!state.originFilter || state.originFilter === "all")) {
+    var locs = spread.filter(function(p) { return snsOriginOf(p).zone !== "intl"; });
+    var imps = spread.filter(function(p) { return snsOriginOf(p).zone === "intl"; });
+    if (locs.length && imps.length) {
+      var mix = [], li = 0, ii = 0;
+      while (li < locs.length || ii < imps.length) {
+        if (li < locs.length && (mix.length % cfg.localEvery === 0 || ii >= imps.length)) mix.push(locs[li++]);
+        else if (ii < imps.length) mix.push(imps[ii++]); else mix.push(locs[li++]);
+      }
+      spread = mix;
+    }
   }
   // Places sponsorisées réparties régulièrement (toutes présentes à chaque visite).
   var result = spread;
@@ -4707,7 +4731,7 @@ function save() {
     // du navigateur (vers la dernière vraie page visitée avant l'app).
     if (k === "lightboxOpen" || k === "lightboxImages" || k === "lightboxIndex" ||
         k === "showDocPasswordModal" || k === "pendingDocKeyForPassword" || k === "pendingPartnerSecretRequest" || k === "pendingFilatureLogRequest" ||
-        k === "docPasswordDraft" || k === "docPasswordError") continue;
+        k === "docPasswordDraft" || k === "docPasswordError" || k === "originSheetOpen") continue;
     localCopy[k] = state[k];
   }
   // IndexedDB stocke l'objet directement (pas besoin de JSON.stringify) et
@@ -8931,12 +8955,13 @@ function getAlgorithmConfig() {
         return {
           marketDiscoveryRatio: s.marketDiscoveryRatio != null ? s.marketDiscoveryRatio : 0.3,
           boostBroadRatio: s.boostBroadRatio != null ? s.boostBroadRatio : 0.3,
-          boostInjectionRate: s.boostInjectionRate != null ? s.boostInjectionRate : 10
+          boostInjectionRate: s.boostInjectionRate != null ? s.boostInjectionRate : 10,
+          localEvery: s.localEvery != null ? s.localEvery : 5
         };
       }
     }
   }
-  return { marketDiscoveryRatio: 0.3, boostBroadRatio: 0.3, boostInjectionRate: 10 };
+  return { marketDiscoveryRatio: 0.3, boostBroadRatio: 0.3, boostInjectionRate: 10, localEvery: 5 };
 }
 
 function saveAlgorithmConfig(cfg) {
@@ -11896,6 +11921,7 @@ function filteredProducts(skipValueFilters) {
   for (var i = 0; i < state.products.length; i++) {
     var p = state.products[i];
     if (isProductHiddenFromPublic(p)) continue;
+    if (state.originFilter && state.originFilter !== "all" && !state.shopFilterSellerId && !snsOriginMatch(p, state.originFilter)) continue;
     if (snsMarketSplit() && !state.shopFilterSellerId && !state.search.trim() && p.sellerType !== "international" && snsProductCountry(p) !== snsViewerCountry() && snsViewerHasProducts()) continue;
     var matchCat = state.category === "Tout" || p.category === state.category;
     var search = state.search.trim();
@@ -13065,6 +13091,31 @@ function snsRawViewerCountry() {
 // Le marché affiché : le pays du visiteur s'il est ouvert, sinon le Mali.
 function snsViewerCountry() { var c = snsRawViewerCountry(), a = snsCountryMarkets().active; return a.indexOf(c) !== -1 ? c : "Mali"; }
 function snsProductCountry(p) { return (p && p.country) || "Mali"; }
+// Origine d'un article pour le bouton « Tous les articles » du marché.
+var SNS_SUBREGION = ["Sénégal", "Senegal", "Côte d'Ivoire", "Cote d'Ivoire", "Burkina Faso", "Burkina", "Guinée", "Niger", "Togo", "Bénin", "Benin", "Mauritanie", "Gambie", "Guinée-Bissau", "Ghana", "Nigeria"];
+function snsOriginOf(p) {
+  if (!p) return { zone: "national", country: "Mali" };
+  if (p.source === "cj" || p.source === "aliexpress" || /^(cj|ae)_/.test(String(p.id || ""))) return { zone: "intl", country: p.originCountry || "Chine" };
+  if (p.sellerType === "international") return { zone: "intl", country: p.originCountry || snsProductCountry(p) };
+  var c = snsProductCountry(p);
+  if (c === "Mali") return { zone: "national", country: "Mali" };
+  if (SNS_SUBREGION.indexOf(c) !== -1) return { zone: "subreg", country: c };
+  return { zone: "intl", country: c };
+}
+function snsOriginMatch(p, f) {
+  if (!f || f === "all") return true;
+  var o = snsOriginOf(p);
+  if (f.indexOf("intl:") === 0) return o.zone === "intl" && o.country === f.slice(5);
+  return o.zone === f;
+}
+var SNS_COUNTRY_FLAG = { "Chine": "🇨🇳", "Inde": "🇮🇳", "Turquie": "🇹🇷", "Dubaï": "🇦🇪", "Émirats arabes unis": "🇦🇪", "France": "🇫🇷", "États-Unis": "🇺🇸", "Nigeria": "🇳🇬", "Maroc": "🇲🇦" };
+function snsOriginLabel(f) {
+  if (!f || f === "all") return "🌍 Tous les articles";
+  if (f === "national") return "🇲🇱 Articles du Mali";
+  if (f === "subreg") return "🌍 Articles sous-régionaux";
+  if (f === "intl") return "✈️ Articles internationaux";
+  var c = f.slice(5); return (SNS_COUNTRY_FLAG[c] || "✈️") + " Articles de " + c;
+}
 function snsIntlRoute(from, to) {
   if (!from || !to || from === to) return null;
   var r = snsCountryMarkets().routes;
@@ -16744,13 +16795,37 @@ function getNewArrivals() {
 // touche locale et chaleureuse plutôt qu'un simple trait vide.
 function renderSougoubaBanner() {
   var sbCfg = getBrandImageConfig("market_banner_config");
-  if (!sbCfg.enabled) return '';
+  if (!sbCfg.enabled) return renderOriginPicker();
   var sbImg = sbCfg.imageUrl || SOUGOUBA_BANNER_IMG;
   var textStyle = 'color:' + sbCfg.textColor + ';text-shadow:0 0 5px rgba(' + sbCfg.glowColor + ',0.9),0 0 12px rgba(' + sbCfg.glowColor + ',0.55);';
   var html = '<div class="sougouba-banner">';
   html += '<img loading="lazy" class="brand-fx-' + sbCfg.effect + '" style="opacity:' + sbCfg.opacity + ';" src="' + sbImg + '" alt="" />';
   html += '<span class="sougouba-banner-text" style="' + textStyle + '">Allah ka Sougoudia</span>';
   html += '</div>';
+  html += renderOriginPicker();
+  return html;
+}
+
+function renderOriginPicker() {
+  var f = state.originFilter || "all";
+  var html = '<div style="display:flex;justify-content:center;margin:2px 16px 14px;">';
+  html += '<button data-action="origin-open" style="max-width:100%;border:none;border-radius:30px;padding:11px 20px;font-weight:800;font-size:15px;color:#fff;cursor:pointer;background:' + (f === "all" ? 'linear-gradient(135deg,#0b6b3a,#16a05a)' : 'linear-gradient(135deg,#b8001f,#e0263f)') + ';box-shadow:0 4px 12px rgba(11,107,58,.3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(snsOriginLabel(f)) + ' ▾</button></div>';
+  if (state.originSheetOpen) {
+    var counts = {}, zones = { national: 0, subreg: 0, intl: 0 };
+    (state.products || []).forEach(function(p) { if (isProductHiddenFromPublic(p)) return; var o = snsOriginOf(p); zones[o.zone]++; if (o.zone === "intl") counts[o.country] = (counts[o.country] || 0) + 1; });
+    var opt = function(v, label, sub) { return '<button data-action="origin-set" data-value="' + esc(v) + '" style="display:block;width:100%;text-align:left;border:none;border-radius:12px;padding:' + (sub ? '9px 12px 9px 36px' : '12px') + ';margin:3px 0;font-size:' + (sub ? 14 : 15) + 'px;cursor:pointer;background:' + (f === v ? '#e3f4ea' : 'transparent') + ';color:' + (f === v ? '#0b6b3a' : 'inherit') + ';font-weight:' + (f === v ? 800 : 500) + ';">' + label + (f === v ? ' ✓' : '') + '</button>'; };
+    html += '<div data-action="origin-close" style="position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:2000;"></div>';
+    html += '<div style="position:fixed;left:0;right:0;bottom:0;z-index:2001;background:var(--bg-card,#fff);border-radius:22px 22px 0 0;padding:14px 14px 22px;max-height:75vh;overflow:auto;box-shadow:0 -4px 16px rgba(0,0,0,.2);">';
+    html += '<div style="font-weight:800;margin:0 0 6px 4px;">Afficher :</div>';
+    html += opt("all", "🌍 Tous les articles");
+    if (zones.national) html += opt("national", "🇲🇱 Articles nationaux (Mali)");
+    if (zones.subreg) html += opt("subreg", "🌍 Articles sous-régionaux (Sénégal, Côte d'Ivoire, Burkina…)");
+    if (zones.intl) {
+      html += opt("intl", "✈️ Articles internationaux");
+      Object.keys(counts).sort(function(a, b) { return counts[b] - counts[a]; }).forEach(function(c) { html += opt("intl:" + c, (SNS_COUNTRY_FLAG[c] || "✈️") + " " + esc(c), true); });
+    }
+    html += '</div>';
+  }
   return html;
 }
 
@@ -17432,6 +17507,7 @@ function renderMarket() {
   if (mcfg.showSectorIcons && getSectionStyleConfig("sector_icons_config").visible) html += renderSectorIcons();
   if (mcfg.showNewArrivals) html += renderNewArrivals();
   if (mcfg.showNewArrivals && (window._newArrivalsSnapshot || getNewArrivals()).length > 0) html += renderSougoubaBanner();
+  else html += renderOriginPicker();
 
   if (products.length === 0) {
     html += '<div class="empty-state"><i class="fa-solid fa-hourglass-half"></i><div class="title">' + t("category_coming_soon") + '</div>' + t("category_coming_soon_hint") + '</div>';
@@ -23972,6 +24048,9 @@ root.addEventListener("click", function(e) {
       state.checkoutForm.payment = value; render(); break;
     }
     case "app-refresh": { snsAppRefresh(); break; }
+    case "origin-open": { state.originSheetOpen = true; render(); break; }
+    case "origin-close": { state.originSheetOpen = false; render(); break; }
+    case "origin-set": { state.originFilter = value || "all"; state.originSheetOpen = false; window._marketVisitSeed = Date.now(); save(); render(); window.scrollTo(0, 0); break; }
     case "caisse-open": { state.caissePayOrderId = value; state.caisseStatus = null; state.view = "caissePay"; render(); break; }
     case "caisse-back": { state.view = "orders"; render(); break; }
     case "caisse-copy": { try { navigator.clipboard.writeText(value).then(function() { showToast("✅ Copié"); }, function() { prompt("", value); }); } catch (e) { prompt("", value); } break; }
@@ -25744,11 +25823,13 @@ root.addEventListener("click", function(e) {
       var discVal = discInput ? Math.max(0, Math.min(100, parseFloat(discInput.value))) / 100 : 0.3;
       var broadVal = broadInput ? Math.max(0, Math.min(100, parseFloat(broadInput.value))) / 100 : 0.3;
       var rateVal = rateInput ? Math.max(2, parseInt(rateInput.value, 10)) : 10;
+      var locInput = document.getElementById('algo-local-every');
+      var locVal = locInput ? Math.max(0, parseInt(locInput.value, 10) || 0) : 5;
       if (isNaN(discVal) || isNaN(broadVal) || isNaN(rateVal)) {
         showToast(t("toast_enter_valid_values"));
         break;
       }
-      saveAlgorithmConfig({ marketDiscoveryRatio: discVal, boostBroadRatio: broadVal, boostInjectionRate: rateVal });
+      saveAlgorithmConfig({ marketDiscoveryRatio: discVal, boostBroadRatio: broadVal, boostInjectionRate: rateVal, localEvery: locVal });
       showToast(t("toast_algo_settings_updated"));
       render();
       break;
@@ -27469,6 +27550,17 @@ function syncProductsInitialBatch() {
       });
       state.products = merged;
       _productsFullyLoaded = res.data.length < PRODUCTS_BATCH_SIZE;
+      // Les articles des boutiques (Mali, sous-région…) sont peu nombreux :
+      // on les charge tous dès le départ, pour qu'ils ne soient jamais
+      // noyés derrière les milliers d'articles importés.
+      try {
+        sb.from("app_data").select("*").eq("collection", "products").not("id", "like", "cj\\_%").not("id", "like", "ae\\_%").limit(3000).then(function(lr) {
+          if (lr.error || !lr.data) return;
+          var have = {}; state.products.forEach(function(p) { have[p.id] = true; });
+          var added = 0; lr.data.forEach(function(row) { if (!have[row.data.id]) { state.products.push(row.data); added++; } });
+          if (added) { save(); if (_splashFinished) render(); }
+        });
+      } catch (eLoc) {}
       finishProductsBoot();
     });
 }

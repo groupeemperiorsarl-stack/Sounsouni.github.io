@@ -2562,6 +2562,8 @@ __lzPro.renderAdminBoosts = function renderAdminBoosts() {
   html += '<input class="input" type="number" id="algo-boost-broad-ratio" min="0" max="100" value="' + Math.round(algoCfg.boostBroadRatio * 100) + '" />';
   html += '<label class="field-label">Rythme d\'injection du boost — 1 article boosté tous les :</label>';
   html += '<input class="input" type="number" id="algo-boost-rate" min="2" max="50" value="' + algoCfg.boostInjectionRate + '" />';
+  html += '<label class="field-label">Articles locaux (Mali + sous-région) — 1 article local tous les : (0 = pas de coup de pouce)</label>';
+  html += '<input class="input" type="number" id="algo-local-every" min="0" max="50" value="' + (algoCfg.localEvery != null ? algoCfg.localEvery : 5) + '" />';
   html += '<button class="btn-primary" style="margin-top:12px;" data-action="save-algorithm-config"><i class="fa-solid fa-save"></i> Enregistrer</button>';
   html += '</div>';
 
