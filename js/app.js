@@ -13233,7 +13233,7 @@ function snsDeliveryMaxDays(p) {
 // --- Suivi des commandes importées (AliExpress et futurs fournisseurs) ---
 // Lu dans la collection publique « importOrders » (id = id de la commande),
 // tenue à jour par le serveur. Chargé seulement pour les commandes concernées.
-var SNS_IMPORT_STEPS = [["placed", "Commandée en Chine"], ["shipped", "Expédiée depuis la Chine"], ["arrived", "Arrivée à Bamako"]];
+var SNS_IMPORT_STEPS = [["placed", "Commandée en Chine"], ["shipped", "Expédiée par le fournisseur"], ["received", "Reçue par notre agent en Chine"], ["sent", "En route vers Bamako"], ["arrived", "Arrivée à Bamako"]];
 window._snsImp = window._snsImp || {};
 function snsOrderHasImport(o) { return !!(o && o.items || []).length && o.items.some(function(it) { return /^(ae|cj)_/.test(String(it.productId || "")); }); }
 function snsImportRec(o) {
@@ -13250,18 +13250,19 @@ function snsImportRec(o) {
 function snsImportTimeline(o, admin) {
   if (!snsOrderHasImport(o)) return "";
   var rec = snsImportRec(o), st = rec ? rec.state : "to_place";
-  var idx = st === "arrived" ? 2 : st === "shipped" ? 1 : st === "placed" ? 0 : -1;
+  var idx = ["placed", "shipped", "received", "sent", "arrived"].indexOf(st);
   var h = '<div style="margin:6px 0;padding:8px 10px;border-radius:10px;background:rgba(201,162,39,.12);font-size:12px;">';
   h += '<div style="font-weight:800;margin-bottom:4px;">🇨🇳 Article importé</div><div style="display:flex;gap:6px;flex-wrap:wrap;">';
   SNS_IMPORT_STEPS.forEach(function(s, i) { h += '<span style="padding:2px 8px;border-radius:999px;' + (i <= idx ? 'background:#1b5e20;color:#fff;' : 'background:rgba(0,0,0,.06);') + '">' + (i <= idx ? '✓ ' : '') + s[1] + '</span>'; });
   h += '</div>';
   if (idx < 0) h += '<div style="margin-top:4px;opacity:.75;">' + (o.paymentStatus === "paid" ? "Commande en cours de passage chez le fournisseur…" : "Sera commandée en Chine dès le paiement confirmé.") + '</div>';
+  if (rec && rec.batch && rec.state === "sent") h += '<div style="margin-top:4px;">✈️ Parti de Chine le ' + new Date(rec.batch.at).toLocaleDateString("fr-FR") + (rec.batch.ref ? ' · ' + esc(rec.batch.ref) : '') + '</div>';
   var so = rec && (rec.supplierOrders || []).filter(function(x) { return x.trackingNo; })[0];
   if (so) h += '<div style="margin-top:4px;">Suivi : <b>' + esc(so.trackingNo) + '</b>' + (so.lastEvent ? ' · ' + esc(so.lastEvent) : '') + '</div>';
   if (admin && rec) {
     if (rec.state === "error") h += '<div style="margin-top:4px;color:var(--danger);">⚠️ ' + esc(rec.msg || "Erreur") + '</div><button class="btn-secondary" style="margin-top:6px;" data-action="imp-retry" data-value="' + esc(o.id) + '">Réessayer</button> ';
     if (rec.state === "placed") h += '<a class="btn-secondary" style="margin-top:6px;display:inline-block;" href="' + esc(rec.payUrl || "https://www.aliexpress.com/p/order/index.html") + '" target="_blank" rel="noopener">💳 Payer sur ' + (rec.source === "cj" ? "CJdropshipping" : "AliExpress") + '</a> ';
-    if (rec.state === "placed" || rec.state === "shipped") h += '<button class="btn-primary" style="margin-top:6px;" data-action="imp-arrived" data-value="' + esc(o.id) + '">📦 Arrivé à Bamako</button>';
+    if (["placed", "shipped", "received", "sent"].indexOf(rec.state) !== -1) h += '<button class="btn-primary" style="margin-top:6px;" data-action="imp-arrived" data-value="' + esc(o.id) + '">📦 Arrivé à Bamako</button>';
     (rec.supplierOrders || []).forEach(function(x) { if (x.id) h += '<div style="opacity:.7;margin-top:2px;">N° fournisseur : ' + esc(x.id) + (x.status ? ' · ' + esc(x.status) : '') + '</div>'; });
   }
   return h + '</div>';
@@ -18476,6 +18477,91 @@ function snsServerProductTotal() {
   }
   return c ? c.n : 0;
 }
+// ---------- Espace Transitaire Chine : commandes Sounsouni importées ----------
+function snsAgentCall(body) {
+  return fetch("https://oyavnyflqnvqiysgvefl.supabase.co/functions/v1/aliexpress-callback", { method: "POST", headers: { "Content-Type": "application/json", "X-Session-Token": state.sessionToken || "" }, body: JSON.stringify(body) })
+    .then(function(r) { return r.json(); }).catch(function() { return { success: false, error: "Pas de connexion" }; });
+}
+function snsAgentLoad(force) {
+  if (window._snsAgentLoading) return;
+  if (!force && window._snsAgent && Date.now() - window._snsAgent.at < 60000) return;
+  window._snsAgentLoading = true;
+  snsAgentCall({ op: "agent_list" }).then(function(r) {
+    window._snsAgentLoading = false;
+    window._snsAgent = { at: Date.now(), list: (r && r.list) || [], error: r && !r.success ? (r.error || "Erreur") : null };
+    render();
+  });
+}
+function snsAgentReceive(code, orderId) {
+  showToast("⏳ Vérification du colis…");
+  snsAgentCall({ op: "agent_receive", code: code || "", orderId: orderId || "" }).then(function(r) {
+    if (r && r.success) { showToast(r.already ? "ℹ️ " + r.ref + " était déjà marqué reçu." : "✅ " + r.ref + " reçu. Le client est prévenu."); state.agentCode = ""; snsAgentLoad(true); }
+    else showToast("❌ " + ((r && r.error) || "Échec") + (code ? " (" + code + ")" : ""));
+  });
+}
+var SNS_MODE_TAG = { express: ['⚡ EXPRESS', '#fff1d6', '#9a5b00'], standard: ['✈️ STANDARD', '#e3f0ff', '#1d4f91'], sea: ['🚢 MARITIME', '#dff6f2', '#0d6b5e'] };
+function snsModeTag(m) { var t2 = SNS_MODE_TAG[m] || SNS_MODE_TAG.standard; return '<span style="display:inline-block;border-radius:8px;padding:2px 8px;font-size:11px;font-weight:800;background:' + t2[1] + ';color:' + t2[2] + ';">' + t2[0] + '</span>'; }
+function renderChinaAgentSection() {
+  snsAgentLoad(false);
+  var A = window._snsAgent, tab = state.agentTab || "in";
+  var html = '<div class="glass-card" style="padding:12px;margin-bottom:16px;min-width:0;border:1.5px solid var(--accent);">';
+  html += '<div style="font-weight:800;font-size:14px;margin-bottom:4px;">🇨🇳 Commandes Sounsouni (Chine → Bamako)</div>';
+  html += '<div style="font-size:11.5px;color:var(--text-dim);margin-bottom:10px;">Colis commandés par nos clients chez CJ, livrés à votre adresse.</div>';
+  if (!A) return html + '<div style="font-size:12px;"><i class="fa-solid fa-spinner fa-spin"></i> Chargement…</div></div>';
+  if (A.error) return html + '<div style="font-size:12px;color:var(--danger);">' + esc(A.error === "not_china_agent" ? "Ce compte n'est pas transitaire pour la Chine." : A.error) + '</div></div>';
+  var L = A.list;
+  var inL = L.filter(function(x) { return x.state === "placed" || x.state === "shipped"; });
+  var recL = L.filter(function(x) { return x.state === "received"; });
+  var sentL = L.filter(function(x) { return x.state === "sent" || x.state === "arrived"; });
+  var tabBtn = function(v, label) { return '<button data-action="agent-cn-tab" data-value="' + v + '" style="flex:1;border:none;border-radius:20px;padding:8px 4px;font-size:12px;font-weight:800;cursor:pointer;background:' + (tab === v ? '#0b6b3a' : 'var(--bg-body)') + ';color:' + (tab === v ? '#fff' : 'inherit') + ';">' + label + '</button>'; };
+  html += '<div style="display:flex;gap:6px;margin-bottom:10px;">' + tabBtn("in", "📥 À recevoir (" + inL.length + ")") + tabBtn("rec", "📦 Reçus (" + recL.length + ")") + tabBtn("sent", "✈️ Envoyés") + '</div>';
+  var itemsHtml = function(x) {
+    return x.items.map(function(it) { return '<div style="display:flex;gap:8px;align-items:center;margin-top:6px;min-width:0;">' + (it.image ? '<img src="' + esc(snsThumb(it.image)) + '" alt="" style="width:44px;height:44px;border-radius:8px;object-fit:cover;flex:0 0 44px;">' : '') + '<div style="min-width:0;font-size:12.5px;">' + esc(it.name || "") + (it.color ? ' · ' + esc(it.color) : '') + ' <b>× ' + it.qty + '</b></div></div>'; }).join('');
+  };
+  if (tab === "in") {
+    html += '<div style="display:flex;gap:6px;min-width:0;margin-bottom:10px;"><input class="input" id="agent-code-input" placeholder="Code du colis (n° de suivi ou SNS-…)" value="' + esc(state.agentCode || "") + '" data-bind="agentCode" style="min-width:0;flex:1;">';
+    html += '<button class="btn-secondary" style="flex:0 0 auto;width:auto;padding:8px 12px;" data-action="open-scanner" data-target="agent-code-input" data-confirm-action="agent-cn-receive" data-confirm-value=""><i class="fa-solid fa-barcode"></i></button>';
+    html += '<button class="btn-primary" style="flex:0 0 auto;width:auto;padding:8px 12px;" data-action="agent-cn-receive-code">✅ Reçu</button></div>';
+    if (!inL.length) html += '<div style="font-size:12px;color:var(--text-dim);">Aucun colis attendu pour le moment.</div>';
+    inL.forEach(function(x) {
+      var tr = x.tracking.filter(function(t2) { return t2.no; });
+      html += '<div style="background:var(--bg-body);border-radius:12px;padding:10px;margin-bottom:8px;min-width:0;">';
+      html += '<div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;"><b>' + esc(x.ref) + '</b>' + snsModeTag(x.mode) + '</div>';
+      html += itemsHtml(x);
+      html += '<div style="font-size:11.5px;color:var(--text-dim);margin-top:6px;">' + (tr.length ? 'Suivi : <b style="color:var(--text);">' + tr.map(function(t2) { return esc(t2.no) + (t2.carrier ? ' (' + esc(t2.carrier) + ')' : ''); }).join(', ') + '</b>' : (x.state === "placed" ? 'En préparation chez CJ' : 'Expédié par CJ')) + '</div>';
+      html += '<button class="btn-secondary" style="margin-top:8px;" data-action="agent-cn-receive-one" data-value="' + esc(x.orderId) + '">✅ Confirmer la réception</button></div>';
+    });
+  } else if (tab === "rec") {
+    var sel = state.agentSel || {};
+    if (!recL.length) html += '<div style="font-size:12px;color:var(--text-dim);">Aucun colis reçu à envoyer.</div>';
+    ["express", "standard", "sea"].forEach(function(m) {
+      var grp = recL.filter(function(x) { return x.mode === m; }); if (!grp.length) return;
+      html += '<div style="font-weight:800;font-size:13px;margin:10px 0 6px;">' + snsModeTag(m) + ' (' + grp.length + ')</div>';
+      grp.forEach(function(x) {
+        html += '<label style="display:block;background:var(--bg-body);border-radius:12px;padding:10px;margin-bottom:8px;min-width:0;cursor:pointer;"><input type="checkbox" data-action="agent-cn-sel" data-value="' + esc(x.orderId) + '" ' + (sel[x.orderId] ? 'checked' : '') + ' style="margin-right:6px;"><b>' + esc(x.ref) + '</b> <span style="font-size:11.5px;color:var(--text-dim);">reçu le ' + new Date(x.receivedAt || Date.now()).toLocaleDateString("fr-FR") + '</span>' + itemsHtml(x) + '</label>';
+      });
+    });
+    var chosen = recL.filter(function(x) { return sel[x.orderId]; });
+    if (chosen.length) {
+      var modes = chosen.map(function(x) { return x.mode; }).filter(function(v, i, a) { return a.indexOf(v) === i; });
+      html += '<div style="background:#fffbea;border:1.5px solid #e3b743;border-radius:12px;padding:10px;margin-top:6px;"><b>' + chosen.length + ' colis sélectionné(s)</b>' + (modes.length > 1 ? '<div style="color:var(--danger);font-size:12px;margin-top:4px;">⚠️ Modes différents dans la sélection : envoyez-les séparément.</div>' : '');
+      html += '<input class="input" type="number" step="0.1" placeholder="Poids total (kg)" data-bind="agentKg" value="' + esc(state.agentKg || "") + '" style="margin-top:8px;">';
+      html += '<input class="input" placeholder="N° de vol / lettre de transport (facultatif)" data-bind="agentRef" value="' + esc(state.agentRef || "") + '" style="margin-top:6px;">';
+      html += '<button class="btn-primary" style="margin-top:8px;" data-action="agent-cn-ship"' + (modes.length > 1 ? ' disabled' : '') + '>🚀 Confirmer l\'envoi vers Bamako</button></div>';
+    }
+  } else {
+    var batches = {};
+    sentL.forEach(function(x) { var k = x.batch ? x.batch.id : x.orderId; (batches[k] = batches[k] || { b: x.batch, list: [], arrived: true }).list.push(x); if (x.state !== "arrived") batches[k].arrived = false; });
+    var keys = Object.keys(batches).sort(function(a, b2) { return ((batches[b2].b || {}).at || 0) - ((batches[a].b || {}).at || 0); });
+    if (!keys.length) html += '<div style="font-size:12px;color:var(--text-dim);">Aucun envoi pour le moment.</div>';
+    keys.forEach(function(k) {
+      var g = batches[k], b = g.b || {};
+      html += '<div style="background:var(--bg-body);border-radius:12px;padding:10px;margin-bottom:8px;font-size:12.5px;line-height:1.5;"><b>Envoi du ' + (b.at ? new Date(b.at).toLocaleDateString("fr-FR") : "—") + '</b> ' + snsModeTag(b.mode || g.list[0].mode) + '<br>' + g.list.length + ' colis' + (b.kg ? ' · ' + b.kg + ' kg' : '') + (b.ref ? ' · ' + esc(b.ref) : '') + '<br><span style="color:var(--text-dim);">' + g.list.map(function(x) { return esc(x.ref); }).join(' · ') + '</span><br><span style="display:inline-block;margin-top:4px;border-radius:8px;padding:2px 8px;font-size:11px;font-weight:800;background:#e3f4ea;color:#0b6b3a;">' + (g.arrived ? '✅ Arrivé à Bamako' : 'En route vers Bamako') + '</span></div>';
+    });
+  }
+  html += '<button class="link-btn" style="font-size:12px;margin-top:4px;" data-action="agent-cn-refresh"><i class="fa-solid fa-rotate"></i> Actualiser</button>';
+  return html + '</div>';
+}
 function snsSyncHeaderSpace(h) {
   var hh = h.offsetHeight;
   if (hh === window._snsLastHH) return; window._snsLastHH = hh;
@@ -20493,6 +20579,11 @@ function onScanDetected(value) {
   if (state.scannerAutoConfirmAction === "confirm-external-parcel-retrieval") {
     state.showScannerModal = false;
     confirmExternalParcelRetrieval(state.scannerAutoConfirmValue, value);
+    return;
+  }
+  if (state.scannerAutoConfirmAction === "agent-cn-receive") {
+    state.showScannerModal = false;
+    snsAgentReceive(value, null);
     return;
   }
   if (state.scannerAutoConfirmAction === "reception-validate") {
@@ -24236,6 +24327,22 @@ root.addEventListener("click", function(e) {
       state.checkoutForm.payment = value; render(); break;
     }
     case "app-refresh": { snsAppRefresh(); break; }
+    case "agent-cn-tab": { state.agentTab = value; render(); break; }
+    case "agent-cn-refresh": { snsAgentLoad(true); break; }
+    case "agent-cn-receive-one": { if (confirm("Confirmer : ce colis est bien arrivé chez vous ?")) snsAgentReceive(null, value); break; }
+    case "agent-cn-receive-code": { var acEl = document.getElementById("agent-code-input"); var ac = (acEl ? acEl.value : state.agentCode || "").trim(); if (!ac) { showToast("Tapez ou scannez le code du colis."); break; } snsAgentReceive(ac, null); break; }
+    case "agent-cn-sel": { state.agentSel = state.agentSel || {}; state.agentSel[value] = !state.agentSel[value]; render(); break; }
+    case "agent-cn-ship": {
+      var sl = Object.keys(state.agentSel || {}).filter(function(k) { return state.agentSel[k]; });
+      var recs2 = ((window._snsAgent || {}).list || []).filter(function(x) { return sl.indexOf(x.orderId) !== -1 && x.state === "received"; });
+      if (!recs2.length) { showToast("Cochez les colis à envoyer."); break; }
+      if (!confirm("Confirmer l'envoi de " + recs2.length + " colis vers Bamako ? Les clients seront prévenus.")) break;
+      snsAgentCall({ op: "agent_ship", orderIds: recs2.map(function(x) { return x.orderId; }), mode: recs2[0].mode, kg: state.agentKg || "", ref: state.agentRef || "" }).then(function(r) {
+        if (r && r.success) { showToast("🚀 " + r.sent + " colis envoyés. Les clients sont prévenus."); state.agentSel = {}; state.agentKg = ""; state.agentRef = ""; state.agentTab = "sent"; snsAgentLoad(true); }
+        else showToast("❌ " + ((r && r.error) || "Échec"));
+      });
+      break;
+    }
     case "set-imp-recv": { state.checkoutForm.impRecv = value === "same" ? "same" : "siege"; render(); break; }
     case "origin-open": { state.originSheetOpen = true; render(); break; }
     case "origin-close": { state.originSheetOpen = false; render(); break; }

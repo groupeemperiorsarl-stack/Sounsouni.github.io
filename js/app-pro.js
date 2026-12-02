@@ -1798,6 +1798,7 @@ __lzPro.renderTransitaireSpace = function renderTransitaireSpace() {
   html += '<div>• Sounsouni récupère vos colis à l\'aéroport / au port de Bamako.</div>';
   if (bal.byT || bal.toT) html += '<div style="margin-top:6px;color:var(--text-dim);">Fret à vous reverser : ' + money(bal.toT) + ' · Livraisons et frais à votre charge : ' + money(bal.byT) + '</div>';
   html += '</div>';
+  if (/chine|china/i.test(String(e.country || ""))) html += renderChinaAgentSection();
   if (state.showTransitForm) html += renderTransitaireForm(e);
   else html += '<button class="btn-primary" style="margin-bottom:14px;" data-action="transit-open-form"><i class="fa-solid fa-plus"></i> Annoncer un colis</button>';
   html += '<div style="font-weight:800;font-size:13px;margin-bottom:8px;">En cours (' + ongoing.length + ')</div>';

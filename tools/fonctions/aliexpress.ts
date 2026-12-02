@@ -495,6 +495,59 @@ async function refreshProducts(limit: number, prefix?: string) {
   return { updated: upd, hidden: removed };
 }
 
+
+// ---------------- Espace Transitaire Chine ----------------
+const AG_REF = (id: string) => "SNS-" + String(id).slice(-5).toUpperCase();
+async function agentNotify(orderId: string, msg: string) {
+  const o = await getDoc("orders", orderId); if (!o || !o.buyerId) return;
+  const nid = "imp-" + orderId.slice(-6) + "-" + Date.now().toString(36);
+  await db().from("app_data").upsert({ collection: "notifications", id: nid, data: { id: nid, channel: "sms", message: msg, userId: o.buyerId, time: Date.now(), read: false, target: "orders" }, updated_at: new Date().toISOString() }, { onConflict: "collection,id" });
+  fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/send-push-fcm", { method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") }, body: JSON.stringify({ userId: o.buyerId, title: "Sounsouni", body: msg }) }).catch(() => {});
+}
+async function agentOp(b: any, who: string) {
+  const { data } = await db().from("app_data").select("id,data").eq("collection", "importOrders").limit(1000);
+  const recs = (data || []).map((r: any) => ({ id: r.id, rec: r.data })).filter((x: any) => x.rec && x.rec.source === "cj");
+  if (b.op === "agent_list") {
+    const out: any[] = [];
+    for (const x of recs) {
+      const r = x.rec; if (!["placed", "shipped", "received", "sent"].includes(r.state)) { if (!(r.state === "arrived" && Date.now() - (r.updatedAt || 0) < 15 * 86400000)) continue; }
+      const det = await getDoc("orderDetails", x.id); const items = ((det && det.items) || []).filter((it: any) => /^(cj|ae)_/.test(String(it.productId || "")));
+      const modes = [...new Set(items.map((it: any) => it.impShip || "standard"))];
+      out.push({ orderId: x.id, ref: AG_REF(x.id), state: r.state, mode: modes.includes("express") ? "express" : modes.includes("sea") ? "sea" : "standard",
+        tracking: (r.supplierOrders || []).map((so: any) => ({ no: so.trackingNo || "", carrier: so.carrier || "", status: so.status || "" })),
+        items: await Promise.all(items.map(async (it: any) => { const pr = await getDoc("products", String(it.productId)); return { name: it.name, qty: it.qty, color: [it.color, it.size].filter(Boolean).join(" · "), image: (pr && pr.images && pr.images[0]) || "" }; })),
+        receivedAt: r.receivedAt || null, batch: r.batch || null, placedAt: (r.events || [])[0] ? r.events[0].at : null });
+    }
+    return { success: true, list: out };
+  }
+  if (b.op === "agent_receive") {
+    const code = String(b.code || "").trim().toUpperCase().replace(/\s/g, "");
+    const hit = recs.find((x: any) => (b.orderId && x.id === String(b.orderId)) || (code && (AG_REF(x.id) === code || "SNS-" + x.id.toUpperCase() === code || (x.rec.supplierOrders || []).some((so: any) => so.trackingNo && String(so.trackingNo).toUpperCase() === code))));
+    if (!hit) return { success: false, error: "Colis introuvable" };
+    const r = hit.rec;
+    if (["received", "sent", "arrived"].includes(r.state)) return { success: true, already: true, ref: AG_REF(hit.id) };
+    r.state = "received"; r.receivedAt = Date.now(); r.msg = "Reçu par notre agent en Chine"; r.events = (r.events || []).concat([{ at: Date.now(), state: "received", by: who }]);
+    r.updatedAt = Date.now(); await putDoc("importOrders", hit.id, r);
+    await agentNotify(hit.id, "📦 Votre commande " + AG_REF(hit.id) + " est arrivée chez notre agent en Chine. Elle partira bientôt vers Bamako.");
+    return { success: true, ref: AG_REF(hit.id) };
+  }
+  if (b.op === "agent_ship") {
+    const ids: string[] = Array.isArray(b.orderIds) ? b.orderIds.map(String).slice(0, 200) : [];
+    if (!ids.length) return { success: false, error: "Aucun colis choisi" };
+    const mode = String(b.mode || "standard");
+    const eta = mode === "express" ? "5 à 10 jours" : mode === "sea" ? "45 à 60 jours" : "10 à 15 jours";
+    const batch = { id: "B" + Date.now().toString(36).toUpperCase(), at: Date.now(), mode, kg: Number(b.kg) || null, ref: String(b.ref || "").slice(0, 60), count: ids.length, by: who };
+    let n = 0;
+    for (const id of ids) {
+      const x = recs.find((y: any) => y.id === id); if (!x || x.rec.state !== "received") continue;
+      const r = x.rec; r.state = "sent"; r.batch = batch; r.msg = "Envoyée vers Bamako"; r.events = (r.events || []).concat([{ at: Date.now(), state: "sent", batch: batch.id }]);
+      r.updatedAt = Date.now(); await putDoc("importOrders", id, r); n++;
+      await agentNotify(id, "✈️ Votre commande " + AG_REF(id) + " a quitté la Chine vers Bamako (" + (mode === "express" ? "express" : mode === "sea" ? "bateau" : "avion standard") + "). Arrivée estimée : " + eta + ".");
+    }
+    return { success: true, sent: n, batch };
+  }
+  return { success: false, error: "op inconnue" };
+}
 // ---------------- CJdropshipping (fournisseur n°2) ----------------
 const CJ = "https://developers.cjdropshipping.com/api2.0/v1/";
 async function cjToken(force = false) {
@@ -566,6 +619,22 @@ Deno.serve(async (req) => {
     let opsOk = false;
     if (opsKey) { const { data } = await db().from("api_secrets").select("api_key").eq("partner_id", "aliexpress_ops_key").maybeSingle(); opsOk = !!data && data.api_key === opsKey; }
     const s = opsOk ? { accountId: "ops" } : await verifySession(req);
+    // ---- Espace Transitaire Chine (Dramane) : colis Sounsouni importés ----
+    {
+      const b0 = await req.clone().json().catch(() => ({}));
+      if (s && /^agent_/.test(String(b0.op || ""))) {
+        const isAdm = s.accountId === "admin_owner" || String(s.accountId).startsWith("national_admin_");
+        let agent: any = null;
+        if (!isAdm) {
+          const acc = await getDoc("accounts", String(s.accountId));
+          const nrm = (p: unknown) => String(p || "").replace(/[\s.\-()]/g, "");
+          const tr = await getDoc("settings", "transitaires");
+          agent = acc && (tr && Array.isArray(tr.list) ? tr.list : []).find((t: any) => t && t.active !== false && nrm(t.phone) === nrm(acc.phone) && /chine|china/i.test(String(t.country || "")));
+          if (!agent) return json({ success: false, error: "not_china_agent" }, 403);
+        }
+        return json(await agentOp(b0, agent ? agent.name : "Admin"));
+      }
+    }
     if (!s || !(opsOk || s.accountId === "admin_owner" || String(s.accountId).startsWith("national_admin_"))) return json({ success: false, error: "admin_only" }, 403);
     const b = await req.json().catch(() => ({}));
     // Tâche automatique (toutes les 30 min) : passer les commandes, suivre, et remettre à jour quelques articles.
