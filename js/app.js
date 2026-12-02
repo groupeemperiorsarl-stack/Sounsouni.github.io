@@ -14500,6 +14500,7 @@ function renderRoleMenuModal() {
     html += '<button class="link-btn" style="width:100%;text-align:center;margin-top:8px;font-size:12px;" data-action="open-become-relais">' + (state.profile.relaisApplicationStatus === "rejected" ? t("role_menu_become_pdr_retry") : t("role_menu_become_pdr")) + '</button>';
   }
   html += '<div class="role-menu-divider"></div>';
+  html += '<button class="role-menu-item" data-action="app-refresh"><i class="fa-solid fa-rotate"></i> Actualiser l\'application</button>';
   html += '<button class="role-menu-item role-menu-logout" data-action="logout"><i class="fa-solid fa-right-from-bracket"></i> ' + t("profile_logout") + '</button>';
   html += '</div></div>';
   return html;
@@ -14779,6 +14780,7 @@ function renderProfileModal() {
   html += '<button class="vendor-hub-card" data-action="open-privacy-modal" style="background:var(--bg-body);"><i class="fa-solid fa-shield-halved"></i><div><div class="vh-title">' + t("profile_privacy_policy") + '</div><div class="vh-sub">Comment nous protégeons vos données</div></div><i class="fa-solid fa-chevron-right"></i></button>';
   html += '</div>';
 
+  html += '<button class="btn btn-primary" style="margin-top:18px;width:100%;" data-action="app-refresh"><i class="fa-solid fa-rotate"></i> Actualiser l\'application</button>';
   html += '<button class="link-btn" style="color:var(--danger);margin-top:18px;width:100%;text-align:center;" data-action="logout"><i class="fa-solid fa-right-from-bracket"></i> ' + t("profile_logout") + '</button>';
   html += '<button class="link-btn" style="color:var(--text-dim);margin-top:10px;width:100%;text-align:center;font-size:11.5px;" data-action="open-delete-account"><i class="fa-solid fa-trash-can"></i> ' + t("profile_delete_account") + '</button>';
   html += '</div></div>';
@@ -18217,6 +18219,23 @@ function renderPayment() {
 // Réservations de services (soins, santé, hôtel…) du client : il paie en
 // ligne une fois que le prestataire a confirmé le rendez-vous.
 function renderBuyerBookings() { return window.__lzPlus && __lzPlus.renderBuyerBookings ? __lzPlus.renderBuyerBookings.apply(this, arguments) : snsLazyPlus(); }
+// Bouton « Actualiser » : prend la dernière version de l'appli et recharge
+// tous les articles depuis le serveur (même dans l'appli Windows / APK).
+function snsAppRefresh() {
+  if (window._snsRefreshing) return; window._snsRefreshing = true;
+  showToast("🔄 Actualisation…");
+  var jobs = [];
+  try { localStorage.removeItem("gems_last_sync_v2"); } catch (e) {}
+  state.products = []; _productsFullyLoaded = false;
+  try { save(); } catch (e) {}
+  jobs.push(new Promise(function(ok) { setTimeout(ok, 700); }));
+  if (window.caches && caches.keys) jobs.push(caches.keys().then(function(ks) { return Promise.all(ks.map(function(k) { return caches.delete(k); })); }).catch(function() {}));
+  if ("serviceWorker" in navigator) jobs.push(navigator.serviceWorker.getRegistrations().then(function(rs) { return Promise.all(rs.map(function(r) { return r.update().catch(function() {}); })); }).catch(function() {}));
+  var go = function() { var u = location.pathname + "?r=" + Date.now() + location.hash; location.replace(u); };
+  Promise.all(jobs).then(go, go);
+  setTimeout(go, 6000);
+}
+
 function renderCaissePay() {
   var oid = state.caissePayOrderId;
   var o = oid ? state.orders.find(function(x) { return x.id === oid; }) : null;
@@ -23952,6 +23971,7 @@ root.addEventListener("click", function(e) {
       }
       state.checkoutForm.payment = value; render(); break;
     }
+    case "app-refresh": { snsAppRefresh(); break; }
     case "caisse-open": { state.caissePayOrderId = value; state.caisseStatus = null; state.view = "caissePay"; render(); break; }
     case "caisse-back": { state.view = "orders"; render(); break; }
     case "caisse-copy": { try { navigator.clipboard.writeText(value).then(function() { showToast("✅ Copié"); }, function() { prompt("", value); }); } catch (e) { prompt("", value); } break; }
