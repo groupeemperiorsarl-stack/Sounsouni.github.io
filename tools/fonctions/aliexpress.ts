@@ -650,12 +650,12 @@ Deno.serve(async (req) => {
     if (b.op === "queue_step") {
       // Plusieurs petits mots-clés par passage (≈ 100 s max), pour aller plus vite.
       const t0 = Date.now(); const done: any[] = []; const c0 = await pricingCfg();
-      while (Date.now() - t0 < 90000) {
+      while (Date.now() - t0 < 70000) {
         const q = (await getDoc("settings", "import_queue")) || { items: [] }; const it = (q.items || []).find((x: any) => !x.done);
         if (!it) { done.push({ enrich: await enrichDesc(10) }); break; }
-        const r: any = it.source === "cj" ? await cjImport([{ kw: it.kw, cat: it.cat, n: Math.min(12, it.n - it.got), maxUsd: it.maxUsd, minUsd: it.minUsd, must: it.must, until: t0 + 100000 }], c0) : await importBatch([{ kw: it.kw, cat: it.cat, n: Math.min(8, it.n - it.got) }]);
+        const r: any = it.source === "cj" ? await cjImport([{ kw: it.kw, cat: it.cat, n: Math.min(12, it.n - it.got), maxUsd: it.maxUsd, minUsd: it.minUsd, must: it.must, until: t0 + 75000 }], c0) : await importBatch([{ kw: it.kw, cat: it.cat, n: Math.min(8, it.n - it.got) }]);
         const k = r.imported || 0; const q2 = (await getDoc("settings", "import_queue")) || q; const it2 = q2.items.find((x: any) => !x.done && x.kw === it.kw && x.cat === it.cat) || it;
-        it2.got += k; it2.tries = (it2.tries || 0) + 1; if ((k === 0 && !r.blocked && (Date.now() - t0 < 100000 || it2.tries > 3)) || it2.got >= it2.n) it2.done = true; await putDoc("settings", "import_queue", q2);
+        it2.got += k; it2.tries = (it2.tries || 0) + 1; if ((k === 0 && !r.blocked && (Date.now() - t0 < 80000 || it2.tries > 3)) || it2.got >= it2.n || (it2.tries > 5 && k < 3)) it2.done = true; await putDoc("settings", "import_queue", q2);
         done.push({ kw: it.kw, k }); if (r.blocked) break;
       }
       return json({ success: true, done });
