@@ -17169,7 +17169,43 @@ function renderMarketTopSection(compact) {
 // ---------- RENDER MARKET ----------
 // ---------- PAGE BOUTIQUE (vue dédiée, sans téléphone ni adresse) ----------
 // ---------- PAGE CATÉGORIE / SECTEUR DÉDIÉE ----------
+// Page catégorie : avant, elle ne montrait que les articles déjà chargés
+// par le marché (quelques centaines, toutes catégories mélangées) — une
+// catégorie de 500 articles n'en affichait que 9. Maintenant, elle va
+// chercher SES articles au serveur, par paquets, au fil du défilement,
+// et n'en affiche que 24 à la fois (photos économisées).
+var _catLoad = {};
+function snsCatLoad(cat) {
+  if (!cat || cat === "Tout") return null;
+  var st = _catLoad[cat] || (_catLoad[cat] = { offset: 0, done: false, busy: false, total: null });
+  if (st.total === null && !st.counting) {
+    st.counting = true;
+    sb.from("app_data").select("id", { count: "exact", head: true }).eq("collection", "products").eq("data->>category", cat)
+      .then(function (r) { st.total = r && typeof r.count === "number" ? r.count : null; if (state.view === "categoryPage") render(); });
+  }
+  if (st.done || st.busy) return st;
+  st.busy = true;
+  sb.from("app_data").select("*").eq("collection", "products").eq("data->>category", cat)
+    .order("updated_at", { ascending: false }).range(st.offset, st.offset + 119)
+    .then(function (res) {
+      st.busy = false;
+      if (res.error || !res.data) return;
+      st.offset += res.data.length; if (res.data.length < 120) st.done = true;
+      var have = {}; for (var i = 0; i < state.products.length; i++) have[state.products[i].id] = true;
+      var added = false;
+      res.data.forEach(function (row) { if (row.data && !have[row.data.id]) { state.products.push(row.data); added = true; } });
+      if (added && state.view === "categoryPage") render();
+    });
+  return st;
+}
+function snsCatMore() {
+  state.catShow = (state.catShow || 24) + 24;
+  var st = _catLoad[state.category];
+  if (st && !st.done && state.catShow + 24 > filteredProducts().length) snsCatLoad(state.category);
+  render();
+}
 function renderCategoryPage() {
+  var catSt = state.category && state.category !== "Tout" ? (_catLoad[state.category] && _catLoad[state.category].offset ? _catLoad[state.category] : snsCatLoad(state.category)) : null;
   var products = filteredProducts();
   var title = state.category !== "Tout" ? state.category : null;
   if (!title && state.sectorFilter) {
@@ -17184,13 +17220,26 @@ function renderCategoryPage() {
   html += '<button class="link-btn" data-action="toggle-filter-panel"><i class="fa-solid fa-sliders"></i> ' + t("search_filters_sort") + '</button>';
   html += '</div>';
 
-  if (products.length === 0) {
+  if (products.length === 0 && catSt && !catSt.done) {
+    html += '<div style="text-align:center;padding:40px;color:var(--text-dim);"><i class="fa-solid fa-spinner fa-spin"></i></div>';
+  } else if (products.length === 0) {
     html += '<div class="empty-state"><i class="fa-solid fa-hourglass-half"></i><div class="title">' + t("category_coming_soon") + '</div>' + t("category_coming_soon_hint") + '</div>';
   } else {
-    html += '<div style="font-size:13px;font-weight:600;color:var(--text-secondary);margin-bottom:10px;">' + products.length + ' ' + t("market_results") + '</div>';
+    var catFiltered = !!(state.marketFilters && (state.marketFilters.priceMin || state.marketFilters.priceMax || state.marketFilters.onSaleOnly || state.marketFilters.maxDelay)) || (state.originFilter && state.originFilter !== "all");
+    var shownTotal = catSt && catSt.total && !catFiltered ? Math.max(catSt.total, products.length) : products.length;
+    html += '<div style="font-size:13px;font-weight:600;color:var(--text-secondary);margin-bottom:10px;">' + shownTotal + ' ' + t("market_results") + '</div>';
+    var showN = Math.min(products.length, state.catShow || 24);
     html += '<div class="product-grid">';
-    for (var k = 0; k < products.length; k++) html += productCard(products[k]);
+    for (var k = 0; k < showN; k++) html += productCard(products[k]);
     html += '</div>';
+    if (showN < products.length || (catSt && !catSt.done)) {
+      html += '<div id="sns-cat-sentinel" style="text-align:center;padding:16px;color:var(--text-dim);font-size:13px;"><i class="fa-solid fa-spinner fa-spin"></i></div>';
+      setTimeout(function () {
+        var el = document.getElementById("sns-cat-sentinel"); if (!el || el._obs) return;
+        el._obs = new IntersectionObserver(function (en) { if (en[0].isIntersecting) { el._obs.disconnect(); snsCatMore(); } }, { rootMargin: "500px" });
+        el._obs.observe(el);
+      }, 50);
+    }
   }
   var mcfgCat = getMarketConfig();
   if (mcfgCat.showRecoCircles) {
@@ -24148,7 +24197,7 @@ root.addEventListener("click", function(e) {
       var f2 = state.marketFilters;
       var hasActiveValueFilters = f2.inStockOnly || f2.onSaleOnly || (f2.priceMin !== "" && f2.priceMin != null) || (f2.priceMax !== "" && f2.priceMax != null);
       if (hasActiveValueFilters && state.view === "market") {
-        state.view = "categoryPage";
+        state.view = "categoryPage"; state.catShow = 24;
       }
       render();
       break;
