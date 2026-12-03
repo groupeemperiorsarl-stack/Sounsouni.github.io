@@ -17516,7 +17516,9 @@ function snsImportDetail(p) {
   var split = snsImpHasSplit(p), q1 = Math.max(tot, 1);
   var h = '<div class="imp-sheet">';
   // 0. Prix de l'article + prix livré (juste sous le nom, avant la description)
-  if (split) h += '<div class="imp-top"><div>Prix de l\'article : <b>' + m(getTieredPrice(p, 1, null, "standard") - snsImpShip(p, "standard")) + '</b></div><div class="imp-top-l">Livraison à partir de : <b>' + m(snsImpShip(p, "standard")) + '</b></div><div class="imp-top-l" style="font-size:.85em;opacity:.8">Total : <b>' + m(getTieredPrice(p, 1, null, "standard")) + '</b></div></div>';
+  // Le transport et le total suivent le mode choisi (standard, express, maritime).
+  if (split) { var artP = getTieredPrice(p, 1, null, "standard") - snsImpShip(p, "standard"), shipP = snsImpShip(p, st.ship), modeL = st.ship === "express" ? " (express)" : st.ship === "sea" ? " (maritime)" : "";
+    h += '<div class="imp-top"><div>Prix de l\'article : <b>' + m(artP) + '</b></div><div class="imp-top-l">Livraison à partir de' + modeL + ' : <b>' + m(shipP) + '</b></div><div class="imp-top-l" style="font-size:.85em;opacity:.8">Total : <b>' + m(artP + shipP) + '</b></div></div>'; }
   h += snsImpDescription(p, st);
   // 1. Mode d'envoi (toujours les deux : fret aérien standard et express)
   h += '<div class="imp-label">Mode d\'envoi depuis la Chine</div><div class="imp-modes' + (p.sea && Number(p.sea.price) > 0 ? ' three' : '') + '">';
