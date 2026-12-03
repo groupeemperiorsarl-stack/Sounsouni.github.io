@@ -17200,6 +17200,20 @@ function snsCatLoad(cat) {
     }, function () { st.busy = false; if (state.view === "categoryPage") render(); });
   return st;
 }
+// Total exact quand le filtre d'origine « International / Chine » est actif
+// (sinon le haut de page n'affichait que les articles déjà chargés : 67, 196…).
+var _catCountF = {};
+function snsCatCountFiltered(cat, f) {
+  var k = cat + "|" + f;
+  if (k in _catCountF) return _catCountF[k];
+  _catCountF[k] = null;
+  var q = sb.from("app_data").select("id", { count: "exact" }).eq("collection", "products").eq("data->>category", cat);
+  if (f === "intl:Chine") q = q.or("id.like.cj_%,id.like.ae_%,data->>originCountry.eq.Chine");
+  else if (f === "intl") q = q.or("id.like.cj_%,id.like.ae_%,data->>sellerType.eq.international");
+  else return null;
+  q.limit(1).then(function (r) { _catCountF[k] = r && typeof r.count === "number" ? r.count : null; if (state.view === "categoryPage") render(); });
+  return null;
+}
 function snsCatMore() {
   state.catShow = (state.catShow || 24) + 24;
   var st = _catLoad[state.category];
@@ -17228,7 +17242,13 @@ function renderCategoryPage() {
     html += '<div class="empty-state"><i class="fa-solid fa-hourglass-half"></i><div class="title">' + t("category_coming_soon") + '</div>' + t("category_coming_soon_hint") + '</div>';
   } else {
     var catFiltered = !!(state.marketFilters && (state.marketFilters.priceMin || state.marketFilters.priceMax || state.marketFilters.onSaleOnly || state.marketFilters.maxDelay)) || (state.originFilter && state.originFilter !== "all");
-    var shownTotal = catSt && catSt.total && !catFiltered ? Math.max(catSt.total, products.length) : products.length;
+    var priceF = !!(state.marketFilters && (state.marketFilters.priceMin || state.marketFilters.priceMax || state.marketFilters.onSaleOnly || state.marketFilters.maxDelay));
+    var oF = state.originFilter && state.originFilter !== "all" ? state.originFilter : "";
+    var shownTotal;
+    if (catSt && catSt.done) shownTotal = String(products.length);
+    else if (!catFiltered && catSt && catSt.total) shownTotal = String(Math.max(catSt.total, products.length));
+    else if (!priceF && oF && snsCatCountFiltered(state.category, oF)) shownTotal = String(Math.max(_catCountF[state.category + "|" + oF], products.length));
+    else shownTotal = products.length + (catSt ? "+" : "");
     html += '<div style="font-size:13px;font-weight:600;color:var(--text-secondary);margin-bottom:10px;">' + shownTotal + ' ' + t("market_results") + '</div>';
     var showN = Math.min(products.length, state.catShow || 24);
     html += '<div class="product-grid">';
