@@ -107,7 +107,9 @@ Deno.serve(async (req) => {
       return json({ success: true, state: cp.state });
     }
 
-    if (!isAdmin(s)) return json({ success: false, error: "admin_only" }, 403);
+    // Le comptable (Espace Agents) peut aussi vérifier les reçus.
+    let okStaff = false; if (!isAdmin(s) && s) { const sf = await getDoc("staff", String(s.accountId)); okStaff = !!(sf && sf.active && sf.role === "compta"); }
+    if (!isAdmin(s) && !okStaff) return json({ success: false, error: "admin_only" }, 403);
 
     if (op === "admin_list") {
       const { data } = await db().from("app_data").select("id,data").eq("collection", "orders").eq("data->>payment", "siege_banque").in("data->>paymentStatus", ["pending_verification"]).order("updated_at", { ascending: false }).limit(100);

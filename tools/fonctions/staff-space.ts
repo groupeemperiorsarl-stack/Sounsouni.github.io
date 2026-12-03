@@ -1,0 +1,140 @@
+// Fonction serveur : staff-space — « Espace Agents » (03/12/2026, décision d'Issa).
+// Agents du bureau : comptable (« compta ») et informaticien (« info »). Chacun ne voit
+// QUE son espace ; versements, commissions, marges, fournisseurs restent réservés à l'admin.
+// Collections privées (lecture/écriture serveur seulement) : staff, staffChecks, staffLogs.
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-session-token" };
+const json = (o: unknown, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
+const db = () => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+const num = (v: unknown) => Number(v) || 0;
+const b64u = (s: string) => { const b = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4); const t = atob(b); return Uint8Array.from(t, (c) => c.charCodeAt(0)); };
+async function session(req: Request) {
+  const token = req.headers.get("X-Session-Token"), secret = Deno.env.get("SESSION_SECRET");
+  if (!token || !secret) return null; const p = token.split("."); if (p.length !== 2) return null;
+  try {
+    const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    if (!(await crypto.subtle.verify("HMAC", k, b64u(p[1]), new TextEncoder().encode(p[0])))) return null;
+    const o = JSON.parse(new TextDecoder().decode(b64u(p[0])));
+    return o.accountId && o.purpose === "session" && Date.now() < o.expiresAt ? o : null;
+  } catch { return null; }
+}
+const isAdmin = (s: any) => !!s && (s.accountId === "admin_owner" || String(s.accountId).startsWith("national_admin_"));
+async function getDoc(c: string, id: string) { const { data } = await db().from("app_data").select("data").eq("collection", c).eq("id", id).maybeSingle(); return data ? data.data : null; }
+async function putDoc(c: string, id: string, d: any) { await db().from("app_data").upsert({ collection: c, id, data: { ...d, id }, updated_at: new Date().toISOString() }, { onConflict: "collection,id" }); }
+const ROLES: Record<string, string> = { compta: "Comptable", info: "Informaticien" };
+const digits = (p: string) => String(p || "").replace(/\D/g, "").slice(-8);
+const short = (id: string) => "SN-" + String(id).slice(-5).toUpperCase();
+const dayStart = () => { const d = new Date(); d.setUTCHours(0, 0, 0, 0); return d.getTime(); };
+async function log(staff: any, kind: string, ref: string, ok: boolean, note = "") {
+  const id = "l" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  await putDoc("staffLogs", id, { at: Date.now(), by: staff.accountId, name: staff.name, role: staff.role, kind, ref, ok, note: String(note || "").slice(0, 400) });
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  try {
+    const b = await req.json().catch(() => ({}));
+    const op = String(b.op || "");
+    const s = await session(req); if (!s) return json({ success: false, error: "session_required" }, 401);
+    const uid = String(s.accountId);
+
+    // ---------- Administration (vous seul) ----------
+    if (op.startsWith("adm_")) {
+      if (!isAdmin(s)) return json({ success: false, error: "admin_only" }, 403);
+      if (op === "adm_list") {
+        const { data } = await db().from("app_data").select("data").eq("collection", "staff").limit(50);
+        return json({ success: true, items: (data || []).map((r: any) => r.data).filter((x: any) => x && x.active) });
+      }
+      if (op === "adm_add") {
+        const role = String(b.role || ""); if (!ROLES[role]) return json({ success: false, error: "bad_role" });
+        const want = digits(b.phone); if (want.length < 8) return json({ success: false, error: "bad_phone" });
+        const { data } = await db().from("app_data").select("id,data").eq("collection", "accounts").ilike("data->>phone", "%" + want.slice(-6) + "%").limit(50);
+        const acc = (data || []).map((r: any) => r.data).find((a: any) => a && digits(a.phone) === want);
+        if (!acc) return json({ success: false, error: "no_account" });
+        const name = String(acc.name || [acc.firstName, acc.lastName].filter(Boolean).join(" ") || acc.phone);
+        await putDoc("staff", String(acc.id), { accountId: String(acc.id), name, phone: acc.phone, role, active: true, since: Date.now() });
+        return json({ success: true, name });
+      }
+      if (op === "adm_remove") {
+        const st = await getDoc("staff", String(b.accountId || "")); if (st) { st.active = false; st.removedAt = Date.now(); await putDoc("staff", st.accountId, st); }
+        return json({ success: true });
+      }
+      if (op === "adm_report") {
+        const since = Date.now() - 7 * 86400000;
+        const { data } = await db().from("app_data").select("data").eq("collection", "staffLogs").gte("data->>at", String(since)).order("updated_at", { ascending: false }).limit(500);
+        const logs = (data || []).map((r: any) => r.data);
+        const t0 = dayStart(), per: Record<string, any> = {};
+        logs.filter((l: any) => l.at >= t0).forEach((l: any) => { const k = l.by; per[k] = per[k] || { name: l.name, role: l.role, n: 0, flagged: 0 }; per[k].n++; if (!l.ok) per[k].flagged++; });
+        const alerts = logs.filter((l: any) => !l.ok).slice(0, 40);
+        return json({ success: true, today: Object.values(per), alerts });
+      }
+      return json({ success: false, error: "op" }, 400);
+    }
+
+    // ---------- Agents ----------
+    const st = await getDoc("staff", uid);
+    if (op === "me") return json({ success: true, role: st && st.active ? st.role : null, name: st ? st.name : "" });
+    if (!st || !st.active) return json({ success: false, error: "not_staff" }, 403);
+
+    if (st.role === "compta") {
+      if (op === "ctrl_list") {
+        const since = Date.now() - 3 * 86400000;
+        const { data } = await db().from("app_data").select("id,data").eq("collection", "orders").eq("data->>paymentStatus", "paid").gte("data->>paidAt", String(since)).order("updated_at", { ascending: false }).limit(150);
+        const out: any[] = [];
+        for (const r of data || []) {
+          const o = r.data; if (!o) continue;
+          const ck = await getDoc("staffChecks", "ord_" + r.id);
+          out.push({ orderId: r.id, ref: short(r.id), buyerName: o.buyerName || "", paid: num(o.paidAmount || o.total), method: o.paymentOperator || o.payment || "", payRef: o.paymentRef || "", paidAt: num(o.paidAt), status: o.status || "", check: ck ? { ok: ck.ok, note: ck.note, name: ck.name } : null });
+        }
+        return json({ success: true, items: out });
+      }
+      if (op === "ctrl_mark") {
+        const id = String(b.orderId || ""); const ok = !!b.ok;
+        await putDoc("staffChecks", "ord_" + id, { ok, note: String(b.note || "").slice(0, 300), by: uid, name: st.name, at: Date.now() });
+        await log(st, "paiement", short(id), ok, b.note);
+        return json({ success: true });
+      }
+    }
+
+    if (st.role === "info") {
+      if (op === "imp_list") {
+        const { data } = await db().from("app_data").select("id,data").eq("collection", "products").like("id", "cj_%").order("updated_at", { ascending: false }).range(num(b.offset), num(b.offset) + 149);
+        const out: any[] = [];
+        const ids = (data || []).map((r: any) => "imp_" + r.id);
+        const { data: cks } = await db().from("app_data").select("id").eq("collection", "staffChecks").in("id", ids);
+        const done = new Set((cks || []).map((r: any) => r.id));
+        for (const r of data || []) {
+          if (done.has("imp_" + r.id)) continue; const p = r.data || {};
+          out.push({ id: r.id, name: p.name || "", image: (p.images || [])[0] || "", price: num(p.price), category: p.category || "" });
+          if (out.length >= 30) break;
+        }
+        return json({ success: true, items: out });
+      }
+      if (op === "imp_mark") {
+        const id = String(b.id || ""); const ok = !!b.ok;
+        await putDoc("staffChecks", "imp_" + id, { ok, note: String(b.note || "").slice(0, 300), by: uid, name: st.name, at: Date.now() });
+        await log(st, "article", id, ok, b.note);
+        return json({ success: true });
+      }
+      if (op === "prob_add") {
+        const text = String(b.text || "").trim(); if (text.length < 3) return json({ success: false, error: "empty" });
+        await log(st, "probleme", "app", false, text);
+        return json({ success: true });
+      }
+      if (op === "aide_list") {
+        const { data } = await db().from("app_data").select("id,data").eq("collection", "adminConversations").eq("data->>country", "Mali").order("updated_at", { ascending: false }).limit(40);
+        return json({ success: true, items: (data || []).map((r: any) => r.data).filter((c: any) => c && (c.messages || []).length).map((c: any) => ({ id: c.id, name: c.accountName || "", last: c.lastMessageTime || 0, unread: num(c.unreadForAdmin), messages: (c.messages || []).slice(-15) })) });
+      }
+      if (op === "aide_reply") {
+        const c = await getDoc("adminConversations", String(b.id || "")); const msg = String(b.text || "").trim().slice(0, 1000);
+        if (!c || c.country !== "Mali" || !msg) return json({ success: false, error: "not_found" });
+        const now = Date.now(); c.messages = [...(c.messages || []), { id: "m" + now.toString(36), message: msg, createdAt: now, senderRole: "admin", staffName: st.name }];
+        c.lastMessage = msg; c.lastMessageTime = now; c.unreadForUser = num(c.unreadForUser) + 1; c.unreadForAdmin = 0;
+        await putDoc("adminConversations", c.id, c);
+        await log(st, "aide", c.accountName || c.id, true, "");
+        return json({ success: true });
+      }
+    }
+    return json({ success: false, error: "op" }, 400);
+  } catch (e) { return json({ success: false, error: String((e as any).message || e) }, 500); }
+});
