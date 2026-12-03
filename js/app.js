@@ -12004,7 +12004,7 @@ function filteredProducts(skipValueFilters) {
     var search = state.search.trim();
     var matchSearch = !search || p.name.toLowerCase().indexOf(search.toLowerCase()) !== -1 || p.shopName.toLowerCase().indexOf(search.toLowerCase()) !== -1 || (p.barcode || "") === search;
     if (!matchCat || !matchSearch) continue;
-    if (state.shopFilterSellerId && p.sellerId !== state.shopFilterSellerId) continue;
+    if (state.shopFilterSellerId && (String(state.shopFilterSellerId).indexOf("cn:") === 0 ? p.cnShop !== state.shopFilterSellerId.slice(3) : p.sellerId !== state.shopFilterSellerId)) continue;
     if (state.sectorFilter) {
       if (state.sectorFilter.indexOf("entreprise:") === 0) {
         var wantedSector = state.sectorFilter.split(":")[1];
@@ -17213,6 +17213,7 @@ function renderSearchPage() {
 function renderShopCustomize() { return window.__lzPro && __lzPro.renderShopCustomize ? __lzPro.renderShopCustomize.apply(this, arguments) : snsLazyPro(); }
 
 function renderShopPage() {
+  if (String(state.shopFilterSellerId || "").indexOf("cn:") === 0) return renderCnShopPage(state.shopFilterSellerId.slice(3));
   var sellerId = state.shopFilterSellerId;
   var account = null;
   for (var i = 0; i < state.accounts.length; i++) {
@@ -18629,6 +18630,52 @@ function renderSelectionPrefs() {
   html += '<div style="display:flex;gap:6px;flex-wrap:wrap;">' + chip("3w", "3 fois / semaine") + chip("1w", "1 fois / semaine") + chip("never", "Jamais") + '</div>';
   html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;font-size:13px;"><span>📉 <b>Baisses de prix</b> sur ce que j\'ai regardé</span><button data-action="sel-drop" style="border:none;border-radius:20px;padding:6px 12px;font-weight:800;cursor:pointer;background:' + (pr.selPriceDrop !== false ? '#0b6b3a' : 'var(--bg-body)') + ';color:' + (pr.selPriceDrop !== false ? '#fff' : 'inherit') + ';">' + (pr.selPriceDrop !== false ? 'Oui' : 'Non') + '</button></div>';
   html += '<div style="font-size:12px;color:var(--text-dim);margin-top:10px;">📦 Mes commandes : toujours actif</div></div>';
+  return html;
+}
+// ---------- Boutiques « Chine » (vitrines sélectionnées par Sounsouni) ----------
+function snsCnShops() { var d = (state.settings || []).find(function(x) { return x && x.id === "china_shops"; }); return (d && d.list) || []; }
+function snsCnShopOf(p) { if (!p || !p.cnShop) return null; return snsCnShops().find(function(s) { return s.id === p.cnShop; }) || null; }
+function snsCnLogo(s, size) { size = size || 40; return '<div style="width:' + size + 'px;height:' + size + 'px;flex:0 0 ' + size + 'px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:' + Math.round(size * 0.42) + 'px;background:linear-gradient(135deg,' + esc(s.color || "#0b6b3a") + ',rgba(0,0,0,.35));box-shadow:0 3px 10px rgba(0,0,0,.2);">' + esc(s.char || "店") + '</div>'; }
+var SNS_CN_STYLE = { eco: "Petits prix", top: "Qualité", exp: "Arrivée rapide", gros: "Gros et demi-gros" };
+function renderCnShopPage(id) {
+  var s = snsCnShops().find(function(x) { return x.id === id; });
+  var html = '<button class="link-btn" style="margin-bottom:10px;" data-action="close-shop-page"><i class="fa-solid fa-arrow-left"></i> ' + t("shop_page_back") + '</button>';
+  if (!s) return html + '<div class="empty-state"><div class="title">Boutique introuvable.</div></div>';
+  window._cnLoaded = window._cnLoaded || {};
+  if (!window._cnLoaded[id] && typeof sb !== "undefined") {
+    window._cnLoaded[id] = true;
+    sb.from("app_data").select("id,data").eq("collection", "products").eq("data->>cnShop", id).limit(1000).then(function(r) {
+      if (!r || r.error || !r.data) return;
+      var have = {}; state.products.forEach(function(p, i) { have[p.id] = i; });
+      r.data.forEach(function(row) { if (have[row.id] === undefined) state.products.push(row.data); else state.products[have[row.id]] = row.data; });
+      render();
+    });
+  }
+  var prods = state.products.filter(function(p) { return p.cnShop === id && !isProductHiddenFromPublic(p); });
+  html += '<div style="border-radius:18px;overflow:hidden;background:var(--bg-card,#fff);margin-bottom:12px;">';
+  html += '<div style="height:84px;background:linear-gradient(135deg,' + esc(s.color) + ',rgba(0,0,0,.45));"></div>';
+  html += '<div style="padding:0 14px 12px;"><div style="margin-top:-32px;">' + snsCnLogo(s, 64) + '</div>';
+  html += '<div style="font-weight:900;font-size:18px;margin-top:6px;word-break:break-word;">' + esc(s.name) + '</div>';
+  html += '<div style="font-size:12.5px;color:var(--text-dim);">🇨🇳 ' + esc(s.city) + ', Chine · ' + esc(s.cat) + ' · ' + esc(SNS_CN_STYLE[s.style] || "") + '<br>' + prods.length + ' article(s) affiché(s) · livré à Bamako</div></div></div>';
+  html += '<div style="border-radius:14px;padding:11px 12px;background:linear-gradient(135deg,#0b6b3a,#16a05a);color:#fff;font-size:12.5px;line-height:1.45;margin-bottom:12px;">🧺 <b>Boutique sélectionnée par l\'équipe Sounsouni en Chine</b><br>Notre pôle Sounsouni en Chine contrôle chaque article et fait l\'expédition dans le délai convenu.<div data-action="cn-how" style="margin-top:6px;font-weight:800;text-decoration:underline;cursor:pointer;">Comment ça marche ? ›</div></div>';
+  if (prods[0]) html += '<button class="btn-secondary" style="margin-bottom:12px;" data-action="chat-seller" data-value="' + esc(prods[0].id) + '"><i class="fa-solid fa-comment"></i> Écrire à la boutique</button>';
+  if (!prods.length) html += '<div class="empty-state"><div class="title">Les articles de cette boutique arrivent bientôt.</div></div>';
+  else { html += '<div class="product-grid">'; prods.forEach(function(p) { html += productCard(p); }); html += '</div>'; }
+  if (state.showCnHow) html += renderCnHowModal();
+  return html;
+}
+function renderCnHowModal() {
+  var step = function(n, a, b) { return '<div style="display:flex;gap:10px;margin:12px 0;font-size:13px;line-height:1.4;"><div style="width:28px;height:28px;flex:0 0 28px;border-radius:50%;background:#0b6b3a;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;">' + n + '</div><div><b>' + a + '</b><br><span style="color:var(--text-dim);font-size:12px;">' + b + '</span></div></div>'; };
+  var g = ((state.settings || []).find(function(x) { return x && x.id === "china_shops"; }) || {}).guarantee || "Article différent de votre commande → échange ou remboursement.";
+  var html = '<div data-action="cn-how-close" style="position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:2000;"></div><div style="position:fixed;left:0;right:0;bottom:0;z-index:2001;background:var(--bg-card,#fff);border-radius:22px 22px 0 0;padding:16px 16px 24px;max-height:85vh;overflow:auto;">';
+  html += '<div style="font-weight:900;font-size:16px;">🧺 Sounsouni en Chine</div>';
+  html += step(1, "Nous choisissons les boutiques", "Notre équipe sélectionne des fournisseurs sérieux en Chine.");
+  html += step(2, "Vous payez en toute sécurité", "Orange Money, Moov, portefeuille… sur Sounsouni.");
+  html += step(3, "Notre pôle en Chine contrôle", "Notre pôle Sounsouni en Chine reçoit et contrôle chaque article.");
+  html += step(4, "Expédition groupée vers Bamako", "Avion standard, express ou bateau, dans le délai convenu.");
+  html += step(5, "Retrait ou livraison au Mali", "Au siège, en Point de Retrait ou chez vous.");
+  html += '<div style="background:#e3f4ea;border-radius:12px;padding:10px;font-size:12.5px;">🛡️ <b>Garantie Sounsouni :</b> ' + esc(g) + '</div>';
+  html += '<button class="btn-primary" style="margin-top:12px;" data-action="cn-how-close">J\'ai compris</button></div>';
   return html;
 }
 function snsSyncHeaderSpace(h) {
@@ -20074,9 +20121,13 @@ function renderProductModal() {
     html += '<div style="margin-top:12px;"><div class="field-label" style="margin:10px 0 6px;"><i class="fa-solid fa-video"></i> Vidéo</div><video id="product-detail-video" data-src="' + esc(p.video) + '" src="' + p.video + '" preload="none"' + ((p.images && p.images[0]) ? ' poster="' + snsThumb(p.images[0]) + '"' : '') + ' controls playsinline style="width:100%;border-radius:14px;"></video></div>';
   }
   html += '</div><div class="pd-buybox">';
+  var _cs = snsCnShopOf(p);
+  if (_cs) {
+    html += '<div data-action="view-seller-shop" data-value="cn:' + esc(_cs.id) + '" style="display:flex;gap:10px;align-items:center;background:var(--bg-body);border-radius:14px;padding:10px;margin:14px 0 8px;cursor:pointer;min-width:0;">' + snsCnLogo(_cs, 40) + '<div style="min-width:0;"><b>' + esc(_cs.name) + '</b> 🇨🇳<div style="font-size:11.5px;color:var(--text-dim);">' + esc(_cs.city) + ', Chine</div><div style="font-size:11.5px;color:#0b6b3a;font-weight:700;">✔ Sélectionnée et contrôlée par Sounsouni</div></div><i class="fa-solid fa-chevron-right" style="margin-left:auto;opacity:.5;"></i></div>';
+  } else
   html += '<div class="product-shop" style="margin:14px 0 4px;"><i class="fa-solid fa-store"></i> ' + esc(p.shopName) + (p.shopName !== p.sellerName ? ' — ' + esc(p.sellerName) : '') + '</div>';
   html += '<div style="font-size:11px;color:var(--text-dim);margin-bottom:8px;"><i class="fa-solid fa-clock"></i> ' + t("pd_published_prefix") + ' ' + (relativeTimeAgo(p.createdAt) === "Aujourd\'hui" ? t("pd_published_today") : relativeTimeAgo(p.createdAt).toLowerCase()) + '</div>';
-  html += '<button class="link-btn" style="font-size:11.5px;margin-bottom:8px;" data-action="view-seller-shop" data-value="' + p.sellerId + '"><i class="fa-solid fa-shop"></i> ' + t("pd_view_shop") + '</button>';
+  html += '<button class="link-btn" style="font-size:11.5px;margin-bottom:8px;" data-action="view-seller-shop" data-value="' + (_cs ? 'cn:' + esc(_cs.id) : p.sellerId) + '"><i class="fa-solid fa-shop"></i> ' + t("pd_view_shop") + '</button>';
   var sellerRep = computeSellerReputation(p.sellerId);
   if (sellerRep.totalOrders >= 3) {
     html += '<div class="reputation-badge"><i class="fa-solid fa-shield-heart"></i> ' + repLabelText(sellerRep.label) + ' — ' + sellerRep.stars.toFixed(1) + '/5</div>';
@@ -20453,6 +20504,10 @@ function renderChatWidget() {
         var otherPartyAcc = null;
         for (var opa = 0; opa < state.accounts.length; opa++) { if (state.accounts[opa].id === otherPartyId) { otherPartyAcc = state.accounts[opa]; break; } }
         var myConvAccLabel = otherPartyIsMine ? "Vous-même" : (otherPartyAcc ? (otherPartyId === c.sellerId ? (otherPartyAcc.shopName || otherPartyAcc.name) : otherPartyAcc.name) : '');
+        // Boutique « Chine » : le client voit le nom de la boutique ; côté
+        // Sounsouni, on sait pour quelle boutique répondre.
+        var _cvShop = product ? snsCnShopOf(product) : null;
+        if (_cvShop) myConvAccLabel = (otherPartyId === c.sellerId) ? _cvShop.name : ("🇨🇳 " + _cvShop.name + " · " + (myConvAccLabel || ""));
         html += '<div style="padding:10px;border-bottom:1px solid var(--border-color);cursor:pointer;" data-action="open-chat" data-value="' + c.id + '">';
         html += '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;"><div style="font-weight:700;font-size:13px;">' + (product ? esc(product.name) : t("chat_product_default")) + '</div>' + (myConvAccLabel ? '<div style="font-size:10px;color:var(--accent);font-weight:700;white-space:nowrap;">' + esc(myConvAccLabel) + '</div>' : '') + '</div>';
         var convLastMsg = c.lastMessage;
@@ -24398,6 +24453,8 @@ root.addEventListener("click", function(e) {
       state.checkoutForm.payment = value; render(); break;
     }
     case "app-refresh": { snsAppRefresh(); break; }
+    case "cn-how": { state.showCnHow = true; render(); break; }
+    case "cn-how-close": { state.showCnHow = false; render(); break; }
     case "sel-pref": { if (state.profile) { state.profile.selPref = value; save(); snsSendTaste(true); showToast(value === "never" ? "Vous ne recevrez plus de sélections." : "✅ C'est noté."); render(); } break; }
     case "sel-drop": { if (state.profile) { state.profile.selPriceDrop = state.profile.selPriceDrop === false; save(); snsSendTaste(true); render(); } break; }
     case "agent-cn-tab": { state.agentTab = value; render(); break; }

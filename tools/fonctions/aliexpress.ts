@@ -186,6 +186,7 @@ function sourceOf(productId: string) { const p = String(productId || ""); return
 // dans « importMeta » (illisible par le public) : la fiche publique reste légère
 // et ne montre jamais notre prix d'achat.
 async function saveProduct(p: any) {
+  if (!p.cnShop) { const cur = await getDoc("products", p.id); if (cur && cur.cnShop) { p.cnShop = cur.cnShop; p.shopName = cur.shopName; } }
   const meta: any = { id: p.id, source: p.source };
   if (p.ae) { meta.ae = p.ae; meta.ae2 = p.ae2; p.ae = { id: p.ae.id }; delete p.ae2; }
   if (p.cj) { meta.cj = p.cj; meta.express = p.express; p.cj = { pid: p.cj.pid }; }
@@ -496,6 +497,38 @@ async function refreshProducts(limit: number, prefix?: string) {
 }
 
 
+
+// ---------------- Boutiques « Chine » (vitrines Sounsouni) ----------------
+// Les articles importés sont répartis entre plusieurs boutiques par catégorie :
+// « eco » = le tiers le moins cher, « top » = le tiers le plus cher, « exp » =
+// le milieu ; les boutiques « gros » restent vides (Alibaba, plus tard).
+async function assignChinaShops(): Promise<any> {
+  const cfg = await getDoc("settings", "china_shops");
+  const list: any[] = (cfg && Array.isArray(cfg.list)) ? cfg.list : [];
+  if (!list.length) return { success: false, error: "no_shops" };
+  const { data } = await db().from("app_data").select("id,data").eq("collection", "products").or("id.like.cj_%,id.like.ae_%").limit(20000);
+  const byCat: Record<string, any[]> = {};
+  (data || []).forEach((r: any) => { const p = r.data; if (p && p.category) (byCat[p.category] = byCat[p.category] || []).push(p); });
+  let changed = 0;
+  for (const cat of Object.keys(byCat)) {
+    const shops = list.filter((s: any) => s.cat === cat && s.style !== "gros");
+    if (!shops.length) continue;
+    const st = (k: string) => shops.find((s: any) => s.style === k);
+    const prices = byCat[cat].map((p: any) => Number(p.price) || 0).sort((a, b) => a - b);
+    const q = (f: number) => prices[Math.min(prices.length - 1, Math.floor(prices.length * f))] || 0;
+    const lo = q(0.34), hi = q(0.67);
+    for (const p of byCat[cat]) {
+      const pr = Number(p.price) || 0;
+      let shop = pr <= lo ? st("eco") : pr >= hi ? st("top") : st("exp");
+      if (!shop) { let h = 0; for (const ch of String(p.id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; shop = shops[h % shops.length]; }
+      if (p.cnShop === shop.id && p.shopName === shop.name) continue;
+      p.cnShop = shop.id; p.shopName = shop.name;
+      await db().from("app_data").update({ data: p, updated_at: new Date().toISOString() }).eq("collection", "products").eq("id", p.id);
+      changed++;
+    }
+  }
+  return { success: true, changed };
+}
 // ---------------- Espace Transitaire Chine ----------------
 const AG_REF = (id: string) => "SNS-" + String(id).slice(-5).toUpperCase();
 async function agentNotify(orderId: string, msg: string) {
@@ -638,7 +671,8 @@ Deno.serve(async (req) => {
     if (!s || !(opsOk || s.accountId === "admin_owner" || String(s.accountId).startsWith("national_admin_"))) return json({ success: false, error: "admin_only" }, 403);
     const b = await req.json().catch(() => ({}));
     // Tâche automatique (toutes les 30 min) : passer les commandes, suivre, et remettre à jour quelques articles.
-    if (b.op === "cron") { const placed = await placePending(); const tracked = await syncTracking(); const refreshed = await refreshProducts(Number(b.refresh) || 15); return json({ success: true, placed, tracked, refreshed }); }
+    if (b.op === "cron") { const placed = await placePending(); const tracked = await syncTracking(); const refreshed = await refreshProducts(Number(b.refresh) || 15); const shops = await assignChinaShops().catch((e) => ({ error: String(e) })); return json({ success: true, placed, tracked, refreshed, shops }); }
+    if (b.op === "assign_shops" && opsOk) return json(await assignChinaShops());
     if (b.op === "place_now") return json({ success: true, placed: await placePending() });
     if (b.op === "arrived" && b.orderId) { const rec = await getDoc("importOrders", String(b.orderId)); if (!rec) return json({ success: false, error: "not_found" }); rec.state = "arrived"; rec.msg = "Arrivée à Bamako"; rec.events = (rec.events || []).concat([{ at: Date.now(), state: "arrived" }]); await putDoc("importOrders", String(b.orderId), rec); return json({ success: true }); }
     if (b.op === "retry" && b.orderId) { const rec = await getDoc("importOrders", String(b.orderId)); if (rec) { rec.state = "to_place"; rec.tries = 0; await putDoc("importOrders", String(b.orderId), rec); } return json({ success: true, placed: await placePending() }); }
