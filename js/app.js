@@ -17234,6 +17234,8 @@ function snsCatMore() {
 function renderCategoryPage() {
   var catSt = state.category && state.category !== "Tout" ? (_catLoad[state.category] && _catLoad[state.category].offset ? _catLoad[state.category] : snsCatLoad(state.category)) : null;
   var products = filteredProducts();
+  // Même algorithme que le marché (goûts du client, ordre gelé pendant la visite).
+  if (!state.marketFilters || !state.marketFilters.sortBy || state.marketFilters.sortBy === "boost") { try { products = sortMarketWithAlgorithm(products); } catch (eAlg) {} }
   var title = state.category !== "Tout" ? state.category : null;
   if (!title && state.sectorFilter) {
     var shortcuts = getSectorShortcuts();
