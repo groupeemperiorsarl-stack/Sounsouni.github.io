@@ -4690,7 +4690,9 @@ function mergeWithDefaults(saved) {
   merged._inlineRecoShownIds = [];
   merged._lastMarketSignature = null;
   merged.checkoutForm = { ...d.checkoutForm, ...(saved.checkoutForm || {}) };
-  merged.marketFilters = { ...d.marketFilters, ...(saved.marketFilters || {}) };
+  // Filtres de prix/délai : jamais repris d'une visite précédente (un filtre
+  // oublié cachait la plupart des articles sans que le client le sache).
+  merged.marketFilters = { ...d.marketFilters };
   merged.onboardDraft = { ...d.onboardDraft, ...(saved.onboardDraft || {}) };
   merged.productDraft = { ...d.productDraft, ...(saved.productDraft || {}) };
   merged.adminStats = { ...d.adminStats, ...(saved.adminStats || {}) };
@@ -13326,6 +13328,13 @@ snsLazyPro.loaderHtml = function () {
   return '<div style="display:flex;align-items:center;justify-content:center;gap:10px;padding:48px 16px;color:var(--text-dim);font-size:14px;"><i class="fa-solid fa-spinner fa-spin"></i> Chargement…</div>';
 }
 function render() {
+  // En revenant au marché depuis une catégorie ou une recherche, on efface
+  // les filtres de prix, de délai et de promo.
+  if (window._snsLastView && window._snsLastView !== state.view && state.view === "market" && (window._snsLastView === "categoryPage" || window._snsLastView === "searchPage") && state.marketFilters) {
+    var mf0 = state.marketFilters;
+    if (mf0.priceMin || mf0.priceMax || mf0.maxDelay || mf0.onSaleOnly || mf0.inStockOnly) { mf0.priceMin = ""; mf0.priceMax = ""; mf0.maxDelay = ""; mf0.onSaleOnly = false; mf0.inStockOnly = false; }
+  }
+  window._snsLastView = state.view;
   if (!window.__lzProReady && state && state.profile && (state.profile.role && state.profile.role !== "acheteur" || (state.profile.roles || []).some(function (r) { return r && r !== "acheteur"; }))) snsLoadPro();
   // Site vitrine : un compte connecté va droit au marché (le portail d'accueil ne s'affiche qu'aux visiteurs).
   try { var hp = state.profile ? "1" : "0"; if (window.__snsHp !== hp) { window.__snsHp = hp; localStorage.setItem("sns_has_profile", hp); } } catch (e) {}
