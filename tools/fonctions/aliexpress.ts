@@ -387,7 +387,7 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
     sellerId: "sounsouni-officiel", shopName: "Sounsouni Officiel", sellerName: "Sounsouni Officiel", sellerType: "entreprise", sellerSector: "boutique", sellerPhone: "+22393010123",
     moderationStatus: "approved", moderationReason: null, reportedBy: [], reportReasons: [], reportCount: 0, isQuantifiable: true,
     tieredPricing: tiers.length ? tiers : undefined,
-    createdAt: now, updatedAt: now, postedBy: "cj", originCountry: "Chine", deliveryMaxDays: maxD, importDelay: delayTxt,
+    createdAt: now, updatedAt: now, postedBy: "cj", video: (() => { const v: any = d.productVideo; const u = Array.isArray(v) ? v.find((x: any) => typeof x === "string" ? /^https?:/.test(x) : x && (x.videoUrl || x.url)) : v; const url = typeof u === "string" ? u : u && (u.videoUrl || u.url); return url && /^https?:\/\//.test(url) ? String(url).replace(/^http:/, "https:") : undefined; })(), originCountry: "Chine", deliveryMaxDays: maxD, importDelay: delayTxt,
     express: { price: minE, delay: c.cnExpMinD + " à " + c.cnExpMaxD + " jours" }, source: "cj", cj: { pid, skus: skus.slice(0, 200), dom: dom.name, domUsd: dom.usd, syncedAt: now },
   };
 }
