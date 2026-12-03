@@ -17186,14 +17186,16 @@ function snsCatLoad(cat) {
   if (st.done || st.busy) return st;
   st.busy = true;
   sb.from("app_data").select("*").eq("collection", "products").eq("data->>category", cat)
-    .order("updated_at", { ascending: false }).range(st.offset, st.offset + 119)
+    .order("id", { ascending: true }).range(st.offset, st.offset + 119)
     .then(function (res) {
       st.busy = false;
       if (res.error || !res.data) return;
       st.offset += res.data.length; if (res.data.length < 120) st.done = true;
-      var have = {}; for (var i = 0; i < state.products.length; i++) have[state.products[i].id] = true;
-      var added = false;
-      res.data.forEach(function (row) { if (row.data && !have[row.data.id]) { state.products.push(row.data); added = true; } });
+      // Remplacer les copies déjà en mémoire par la version du serveur : le
+      // téléphone gardait d'anciennes copies (ancienne catégorie) et ces
+      // articles n'apparaissaient pas dans leur nouvelle catégorie.
+      var have = {}; for (var i = 0; i < state.products.length; i++) have[state.products[i].id] = i;
+      res.data.forEach(function (row) { if (!row.data) return; if (have[row.data.id] != null) state.products[have[row.data.id]] = row.data; else state.products.push(row.data); });
       // Toujours redessiner : sinon, quand le paquet n'apportait rien de
       // nouveau à afficher, la roue de chargement restait bloquée.
       if (state.view === "categoryPage") render();
