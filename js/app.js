@@ -12103,6 +12103,10 @@ function computeRelevanceScores(profile) {
   }
   var viewedRaw = profile.behavior ? profile.behavior.views || [] : [];
   var viewedIds = viewedRaw.map(function(v) { return typeof v === "string" ? v : v.productId; });
+  // Photos glissées sur une carte = intérêt léger (moins fort qu'une ouverture).
+  var peekIds = (profile.behavior && Array.isArray(profile.behavior.peeks) ? profile.behavior.peeks : []).slice(-60).map(function(v) { return v.productId; });
+  var peekCats = {};
+  peekIds.forEach(function(id) { var pp = (state.products || []).find(function(x) { return x.id === id; }); if (pp && pp.category) peekCats[pp.category] = 1; });
   var searches = profile.behavior ? profile.behavior.searches || [] : [];
   // Ventes par article : calculées une seule fois (pas une fois par article).
   var salesMapLocal = null;
@@ -12146,6 +12150,8 @@ function computeRelevanceScores(profile) {
     // tête ce qu'il avait déjà acheté, au lieu de découvrir autre chose).
     if (purchased.indexOf(p.id) !== -1) score += 2;
     if (viewedIds.indexOf(p.id) !== -1) score += 3;
+    else if (peekIds.indexOf(p.id) !== -1) score += 1;
+    if (peekCats[p.category]) score += 1;
     // Recherches : chaque mot cherché compte (avant, toutes les recherches
     // étaient collées en une seule phrase, qui ne correspondait jamais).
     var pName = String(p.name || "").toLowerCase(), pCat = String(p.category || "").toLowerCase();
@@ -18592,6 +18598,8 @@ function snsSendTaste(force) {
   var cats = {}, prices = [], seenPrices = {}, byId = {};
   (state.products || []).forEach(function(p) { byId[p.id] = p; });
   ids.forEach(function(id, i) { var p = byId[id]; if (!p) return; var w = 1 + i / ids.length; cats[p.category] = (cats[p.category] || 0) + w; if (p.price) { prices.push(Number(p.price)); seenPrices[id] = Number(p.price); } });
+  // Coups d'œil (photos glissées) : comptent pour un tiers d'une ouverture.
+  ((state.profile.behavior && state.profile.behavior.peeks) || []).slice(-60).forEach(function(v) { var p = byId[v && v.productId]; if (p && p.category) cats[p.category] = (cats[p.category] || 0) + 0.35; });
   Object.keys(cats).forEach(function(k) { cats[k] = Math.round(cats[k] * 10) / 10; });
   prices.sort(function(a, b) { return a - b; });
   var q = function(f) { return prices.length ? prices[Math.min(prices.length - 1, Math.floor(prices.length * f))] : 0; };
@@ -21710,7 +21718,15 @@ root.addEventListener("touchstart", function(e) {
     var dots = d.el.querySelectorAll(".carousel-dots span");
     for (var i = 0; i < dots.length; i++) dots[i].classList.toggle("active", i === newIndex);
     d.el.dataset.index = newIndex;
-    if (d.moved) window._imageCarouselSwiped = true;
+    if (d.moved) window._imageCarouselSwiped = Date.now();
+    // Glisser les photos d'une carte du marché = petit intérêt (« coup d'œil »).
+    if (d.moved && newIndex !== d.startIndex && !d.el.classList.contains("modal-image")) {
+      try { var pidPk = d.el.dataset.value; if (pidPk && state.profile && state.profile.behavior) {
+        var bh = state.profile.behavior; if (!Array.isArray(bh.peeks)) bh.peeks = [];
+        var lastPk = bh.peeks[bh.peeks.length - 1];
+        if (!lastPk || lastPk.productId !== pidPk) { bh.peeks.push({ productId: pidPk, at: Date.now() }); if (bh.peeks.length > 200) bh.peeks = bh.peeks.slice(-200); }
+      } } catch (ePk) {}
+    }
     // La fiche produit garde son propre index en mémoire côté app (les
     // vignettes et la visionneuse plein écran en dépendent) — les cartes du
     // marché, elles, n'en ont pas besoin, tout reste local au DOM.
@@ -22003,8 +22019,9 @@ root.addEventListener("click", function(e) {
   // après avoir fait défiler les photos ouvrirait la fiche produit par
   // accident.
   if (window._imageCarouselSwiped) {
+    var swAge = Date.now() - Number(window._imageCarouselSwiped);
     window._imageCarouselSwiped = false;
-    return;
+    if (swAge < 400) return;
   }
   var btn = e.target.closest("[data-action]");
   if (!btn) return;
