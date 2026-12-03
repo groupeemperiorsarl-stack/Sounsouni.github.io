@@ -2140,7 +2140,7 @@ __lzPro.renderAdmin = function renderAdmin() {
   }
 
   // ---- Modules valides pour ce rôle (Groupe 1 complet, Groupe 2 restreint) ----
-  var validTabsOwner = ["dashboard","pays","comptes","vendeurs","disputes","relaisapplications","livreurapplications","quartiers","messagerie","tarifs","pub","apparence","partenaires","international","security","reviews","moderation","versements","gestion","documents","filature","test","claude"];
+  var validTabsOwner = ["dashboard","pays","comptes","vendeurs","disputes","relaisapplications","livreurapplications","quartiers","messagerie","tarifs","pub","apparence","partenaires","international","security","reviews","moderation","versements","gestion","documents","filature","test","claude","agents"];
   var validTabsEmployee = ["dashboard","comptes","vendeurs","disputes","relaisapplications","livreurapplications","quartiers","messagerie","pub","reviews","moderation","versements","partenaires"];
   var validTabs = isOwner ? validTabsOwner : validTabsEmployee;
   if (validTabs.indexOf(state.adminTab) === -1) state.adminTab = "dashboard";
@@ -2188,6 +2188,7 @@ __lzPro.renderAdmin = function renderAdmin() {
   else if (state.adminTab === "documents") html += renderAdminDocuments();
   else if (state.adminTab === "test") html += renderAdminTest();
   else if (state.adminTab === "claude") html += renderAdminClaude();
+  else if (state.adminTab === "agents") html += stfAdminHtml();
 
   html += '</div></div>';
   return html;
@@ -3751,7 +3752,7 @@ __lzPro.renderAdminDashboard = function renderAdminDashboard(stats) {
 
   // ---- Grille des modules — cœur de la navigation du centre de contrôle ----
   var tileList = state.adminIsOwner
-    ? ["comptes","vendeurs","versements","pays","gestion","documents","disputes","moderation","relaisapplications","livreurapplications","quartiers","messagerie","tarifs","pub","apparence","partenaires","international","security","reviews","claude","test"]
+    ? ["agents","comptes","vendeurs","versements","pays","gestion","documents","disputes","moderation","relaisapplications","livreurapplications","quartiers","messagerie","tarifs","pub","apparence","partenaires","international","security","reviews","claude","test"]
     : ["comptes","vendeurs","versements","disputes","moderation","relaisapplications","livreurapplications","quartiers","messagerie","pub","reviews","partenaires"];
   html += '<div class="section-head" style="display:flex;align-items:baseline;justify-content:space-between;margin:20px 0 12px;"><h2 style="font-size:11px;text-transform:uppercase;letter-spacing:2px;color:var(--mc-dim);font-weight:700;margin:0;">' + t("ad_modules_title") + '</h2></div>';
   html += renderAdminTileGrid(tileList);
@@ -8102,4 +8103,141 @@ function admPaysAction(e, btn, action, value) {
   if (action === "adm-pays-save") { cfg = admPaysReadRoutes(cfg); var bad = cfg.routes.find(function (r) { return r.from === r.to; }); if (bad) { showToast("Une route doit relier deux pays différents"); return; } var seenR = {}, dup = cfg.routes.find(function (r) { var k = r.from + ">" + r.to; if (seenR[k]) return true; seenR[k] = 1; return false; }); if (dup) { showToast("La route " + dup.from + " → " + dup.to + " existe deux fois"); return; } admPaysSave(cfg, "Réglages des pays enregistrés"); return; }
 }
 (function () { var base = __lzPro.handleAction; __lzPro.handleAction = function (e, btn, action, value) { if (String(action).indexOf("adm-pays-") === 0) return admPaysAction(e, btn, action, value); return base.apply(this, arguments); }; })();
+// ============================================================
+// ESPACE AGENTS (03/12/2026) — comptable et informaticien du bureau.
+// Tout passe par la fonction serveur « staff-space » : chaque agent ne reçoit
+// que ce qui le concerne (jamais versements, marges, fournisseurs, réglages).
+// ============================================================
+function stfCall(body) {
+  return fetch("https://oyavnyflqnvqiysgvefl.supabase.co/functions/v1/staff-space", { method: "POST", headers: { "Content-Type": "application/json", "X-Session-Token": state.sessionToken || "" }, body: JSON.stringify(body) }).then(function (r) { return r.json(); }).catch(function () { return { success: false }; });
+}
+var STF = window._stf = window._stf || {};
+function stfLoad(key, body, map) { if (STF[key] !== undefined) return STF[key]; STF[key] = null; stfCall(body).then(function (j) { STF[key] = j && j.success ? (map ? map(j) : j.items) : []; render(); }); return null; }
+function stfAgo(t) { if (!t) return ""; var m = Math.round((Date.now() - t) / 60000); return m < 60 ? "il y a " + m + " min" : m < 1440 ? "il y a " + Math.round(m / 60) + " h" : new Date(t).toLocaleDateString("fr-FR"); }
+function stfHead(title, sub) {
+  var h = '<div class="mc-admin"><div class="mc-topbar"><div class="mc-brand"><div class="mc-dot"></div><div><h1>Sounsouni</h1><span>' + esc(title) + '</span></div></div>';
+  h += '<div class="mc-clock mono" id="mc-clock">--:--:--</div><div class="mc-role">' + esc(state.staffName || "") + '</div>';
+  h += '<button class="link-btn" style="color:var(--danger);" data-action="stf-exit" title="Quitter"><i class="fa-solid fa-right-from-bracket"></i></button></div>';
+  h += '<div class="mc-body">' + (sub ? '<div class="mc-module-sub" style="margin-bottom:12px;">' + esc(sub) + '</div>' : '');
+  return h;
+}
+function stfTabs(tabs) {
+  var cur = state.staffTab && tabs.some(function (t) { return t[0] === state.staffTab; }) ? state.staffTab : tabs[0][0];
+  state.staffTab = cur;
+  var h = '<div class="mc-filter-row">';
+  tabs.forEach(function (t) { h += '<div class="mc-filter-chip' + (t[0] === cur ? ' active' : '') + '" data-action="stf-tab" data-value="' + t[0] + '">' + t[1] + '</div>'; });
+  return h + '</div>';
+}
+function stfCard(inner, extra) { return '<div class="card-row" style="flex-direction:column;align-items:stretch;gap:6px;' + (extra || '') + '">' + inner + '</div>'; }
+function stfBtns(okAct, koAct, val, okLabel, koLabel) {
+  return '<div style="display:flex;gap:6px;flex-wrap:wrap;"><button class="btn-primary" style="flex:1 1 110px;" data-action="' + okAct + '" data-value="' + esc(val) + '">' + okLabel + '</button><button class="btn-secondary" style="flex:1 1 110px;color:#b42318;" data-action="' + koAct + '" data-value="' + esc(val) + '">' + koLabel + '</button></div>';
+}
+__lzPro.renderStaffSpace = function () {
+  if (!state.staffRole) return stfHead("Espace Agent") + '<div class="card-row">Votre accès agent n\'est pas actif. Demandez à la direction.</div></div></div>';
+  var h, cur;
+  if (state.staffRole === "compta") {
+    h = stfHead("Espace Comptable", "Vérifier que chaque commande payée a bien reçu son argent.");
+    h += stfTabs([["caisse", "🏦 Caisse du siège"], ["ctrl", "✅ Contrôle des paiements"]]);
+    cur = state.staffTab;
+    if (cur === "caisse") {
+      var C = STF.caisse;
+      if (C === undefined) { STF.caisse = null; fetch("https://oyavnyflqnvqiysgvefl.supabase.co/functions/v1/caisse-paiement", { method: "POST", headers: { "Content-Type": "application/json", "X-Session-Token": state.sessionToken || "" }, body: '{"op":"admin_list"}' }).then(function (r) { return r.json(); }).then(function (j) { STF.caisse = j && j.items || []; render(); }).catch(function () { STF.caisse = []; render(); }); }
+      if (!C) h += '<div class="card-row">Chargement…</div>';
+      else if (!C.length) h += stfCard('<div style="font-size:13px;color:var(--text-dim);">Aucun reçu en attente. 👍</div>');
+      else C.forEach(function (it) {
+        var x = '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><b>SN-' + esc(String(it.orderId).slice(-5).toUpperCase()) + ' · ' + money(it.total) + '</b><span style="font-size:11.5px;">' + (it.state === "submitted" ? "📩 Reçu envoyé" : "⏳ En attente du reçu") + '</span></div>';
+        x += '<div style="font-size:12.5px;">' + esc(it.buyerName || "") + (it.phone ? ' · <a href="tel:' + esc(it.phone) + '">📞 ' + esc(it.phone) + '</a>' : '') + '</div>';
+        if (it.receiptUrl) x += it.receiptType === "application/pdf" ? '<a class="btn-secondary" style="display:block;text-align:center;" target="_blank" rel="noopener" href="' + esc(it.receiptUrl) + '">📄 Ouvrir le reçu</a>' : '<a target="_blank" rel="noopener" href="' + esc(it.receiptUrl) + '"><img src="' + esc(it.receiptUrl) + '" alt="Reçu" style="width:100%;max-height:320px;object-fit:contain;border-radius:10px;background:#0001;"></a>';
+        if (it.state === "submitted") x += '<div style="display:flex;gap:6px;flex-wrap:wrap;"><button class="btn-primary" style="flex:1 1 110px;" data-action="stf-cp-ok" data-value="' + esc(it.orderId) + '|caisse">✅ Payé caisse</button><button class="btn-primary" style="flex:1 1 110px;" data-action="stf-cp-ok" data-value="' + esc(it.orderId) + '|banque">✅ Payé banque</button><button class="btn-secondary" style="flex:1 1 90px;color:#b42318;" data-action="stf-cp-no" data-value="' + esc(it.orderId) + '">❌ Refuser</button></div>';
+        h += stfCard(x);
+      });
+    } else {
+      var L = stfLoad("ctrl", { op: "ctrl_list" });
+      if (!L) h += '<div class="card-row">Chargement…</div>';
+      else {
+        var todo = L.filter(function (i) { return !i.check; }), bad = L.filter(function (i) { return i.check && !i.check.ok; });
+        h += '<div class="mc-strip"><div class="mc-sys"><div class="mc-led green"></div><div><div class="mc-sys-label">Payées (3 jours)</div><div class="mc-sys-value">' + L.length + '</div></div></div><div class="mc-sys"><div class="mc-led ' + (todo.length ? 'amber' : 'green') + '"></div><div><div class="mc-sys-label">À vérifier</div><div class="mc-sys-value">' + todo.length + '</div></div></div><div class="mc-sys"><div class="mc-led ' + (bad.length ? 'red' : 'green') + '"></div><div><div class="mc-sys-label">Signalées</div><div class="mc-sys-value">' + bad.length + '</div></div></div></div>';
+        L.forEach(function (i) {
+          var x = '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><b>' + esc(i.ref) + ' · ' + money(i.paid) + '</b><span style="font-size:11.5px;color:var(--text-dim);">' + stfAgo(i.paidAt) + '</span></div>';
+          x += '<div style="font-size:12.5px;">' + esc(i.buyerName) + ' · ' + esc(i.method) + (i.payRef ? ' · réf. ' + esc(i.payRef) : '') + '</div>';
+          if (i.check) x += '<div style="font-size:12.5px;font-weight:700;color:' + (i.check.ok ? '#1a7f37' : '#b42318') + ';">' + (i.check.ok ? '✅ Vérifié' : '⚠️ Signalé' + (i.check.note ? ' : ' + esc(i.check.note) : '')) + '</div>';
+          else x += stfBtns("stf-ctrl-ok", "stf-ctrl-ko", i.orderId, "✓ Argent bien reçu", "⚠️ Signaler");
+          h += stfCard(x, i.check ? '' : 'border-left:3px solid #f0a500;');
+        });
+      }
+    }
+  } else {
+    h = stfHead("Espace Informaticien", "Contrôler les articles, signaler les problèmes, aider les clients.");
+    h += stfTabs([["imp", "📦 Articles"], ["prob", "🐞 Problèmes"], ["aide", "💬 Aide"]]);
+    cur = state.staffTab;
+    if (cur === "imp") {
+      var P = stfLoad("imp", { op: "imp_list" });
+      h += '<div class="mc-module-sub">Vérifiez : la photo correspond au nom ? la catégorie est juste ? le nom est clair ?</div>';
+      if (!P) h += '<div class="card-row">Chargement…</div>';
+      else if (!P.length) h += stfCard('<div style="font-size:13px;">Tous les articles récents sont contrôlés. 👍</div>');
+      else P.forEach(function (p) {
+        var x = '<div style="display:flex;gap:10px;align-items:flex-start;"><img src="' + esc(p.image) + '" loading="lazy" alt="" style="width:76px;height:76px;object-fit:cover;border-radius:10px;flex:0 0 76px;background:#0001;"><div style="min-width:0;flex:1;"><div style="font-weight:700;font-size:13px;overflow-wrap:anywhere;">' + esc(p.name) + '</div><div style="font-size:12px;color:var(--text-dim);">' + esc(p.category) + '</div><div style="font-size:12.5px;font-weight:800;">' + money(p.price) + '</div></div></div>';
+        x += stfBtns("stf-imp-ok", "stf-imp-ko", p.id, "✓ Correct", "⚠️ Erreur");
+        h += stfCard(x);
+      });
+    } else if (cur === "prob") {
+      h += stfCard('<div style="font-weight:800;">Signaler un problème de l\'application</div><div style="font-size:12px;color:var(--text-dim);">Écrivez ce qui ne marche pas : quel écran, quel bouton, sur quel téléphone.</div><textarea id="stf-prob-text" class="input" rows="4" style="width:100%;box-sizing:border-box;"></textarea><button class="btn-primary" data-action="stf-prob-send"><i class="fa-solid fa-paper-plane"></i> Envoyer à la direction</button>');
+    } else {
+      var A = stfLoad("aide", { op: "aide_list" });
+      if (!A) h += '<div class="card-row">Chargement…</div>';
+      else if (!A.length) h += stfCard('<div style="font-size:13px;">Aucune demande d\'aide.</div>');
+      else A.forEach(function (c) {
+        var open = state.staffConv === c.id;
+        var x = '<div style="display:flex;justify-content:space-between;gap:8px;cursor:pointer;" data-action="stf-aide-open" data-value="' + esc(c.id) + '"><b>' + esc(c.name || "Client") + '</b><span style="font-size:11.5px;color:var(--text-dim);">' + (c.unread ? '🔴 ' : '') + stfAgo(c.last) + '</span></div>';
+        if (open) {
+          c.messages.forEach(function (m) { var me = m.senderRole === "admin"; x += '<div style="align-self:' + (me ? 'flex-end' : 'flex-start') + ';max-width:85%;background:' + (me ? 'var(--accent)' : 'var(--bg-secondary,#eee)') + ';color:' + (me ? '#fff' : 'inherit') + ';padding:6px 10px;border-radius:12px;font-size:12.5px;overflow-wrap:anywhere;">' + esc(m.message) + '</div>'; });
+          x += '<textarea id="stf-aide-text" class="input" rows="2" placeholder="Votre réponse…" style="width:100%;box-sizing:border-box;"></textarea><button class="btn-primary" data-action="stf-aide-send" data-value="' + esc(c.id) + '"><i class="fa-solid fa-paper-plane"></i> Répondre</button>';
+        }
+        h += stfCard(x);
+      });
+    }
+  }
+  h += '<button class="btn-secondary" style="margin-top:10px;width:100%;" data-action="stf-reload"><i class="fa-solid fa-rotate"></i> Actualiser</button>';
+  return h + '</div></div>';
+};
+function stfAdminHtml() {
+  var L = stfLoad("admList", { op: "adm_list" }), R = stfLoad("admRep", { op: "adm_report" }, function (j) { return j; });
+  var h = stfCard('<div style="font-weight:800;">👥 Mes agents</div><div style="font-size:12px;color:var(--text-dim);">L\'agent crée d\'abord un compte normal dans l\'application, puis vous l\'ajoutez ici avec son numéro. Il ne voit que son espace : jamais les versements, les marges, les fournisseurs ni les réglages.</div>'
+    + (L === null ? '<div>Chargement…</div>' : (L.length ? L.map(function (a) { return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--border-color);padding-top:6px;"><div><b>' + esc(a.name) + '</b><div style="font-size:12px;color:var(--text-dim);">' + (a.role === "compta" ? "Comptable" : "Informaticien") + ' · ' + esc(a.phone || "") + '</div></div><button class="btn-secondary" style="color:#b42318;flex:0 0 auto;" data-action="stf-adm-remove" data-value="' + esc(a.accountId) + '">Retirer</button></div>'; }).join("") : '<div style="font-size:12.5px;">Aucun agent pour le moment.</div>'))
+    + '<input id="stf-adm-phone" class="input" type="tel" placeholder="Numéro de téléphone de l\'agent" style="width:100%;box-sizing:border-box;"><select id="stf-adm-role" class="input" style="width:100%;box-sizing:border-box;"><option value="compta">Comptable</option><option value="info">Informaticien</option></select><button class="btn-primary" data-action="stf-adm-add"><i class="fa-solid fa-user-plus"></i> Ajouter l\'agent</button>');
+  h += stfCard('<div style="font-weight:800;">📋 Travail du jour</div>' + (!R ? '<div>Chargement…</div>' : (R.today && R.today.length ? R.today.map(function (p) { return '<div style="font-size:13px;">' + esc(p.name) + ' (' + (p.role === "compta" ? "Comptable" : "Informaticien") + ') : <b>' + p.n + '</b> vérifications' + (p.flagged ? ' · ⚠️ ' + p.flagged + ' signalement(s)' : '') + '</div>'; }).join("") : '<div style="font-size:12.5px;color:var(--text-dim);">Rien aujourd\'hui pour le moment.</div>')));
+  if (R && R.alerts && R.alerts.length) h += stfCard('<div style="font-weight:800;">⚠️ Signalements (7 jours)</div>' + R.alerts.map(function (a) { return '<div style="border-top:1px solid var(--border-color);padding-top:5px;font-size:12.5px;"><b>' + esc(a.kind === "probleme" ? "Problème appli" : a.kind === "article" ? "Article " + a.ref : "Paiement " + a.ref) + '</b> · ' + esc(a.name) + ' · ' + stfAgo(a.at) + (a.note ? '<div style="overflow-wrap:anywhere;">' + esc(a.note) + '</div>' : '') + '</div>'; }).join(""));
+  h += '<button class="btn-secondary" style="width:100%;" data-action="stf-adm-reload"><i class="fa-solid fa-rotate"></i> Actualiser</button>';
+  return h;
+}
+function stfAction(e, btn, action, value) {
+  var drop = function (k) { delete STF[k]; render(); };
+  if (action === "stf-exit") { state.view = "market"; render(); return; }
+  if (action === "stf-tab") { state.staffTab = value; render(); return; }
+  if (action === "stf-reload") { ["caisse", "ctrl", "imp", "aide"].forEach(function (k) { delete STF[k]; }); render(); return; }
+  if (action === "stf-cp-ok") { var pa = String(value).split("|"); if (!confirm("Confirmer que la commande SN-" + pa[0].slice(-5).toUpperCase() + " est payée (" + pa[1] + ") ?")) return; admCaisseCall({ op: "admin_decide", orderId: pa[0], decision: "approve", channel: pa[1] }).then(function (j) { showToast(j && j.success ? "✅ Paiement confirmé" : "Échec"); drop("caisse"); }); return; }
+  if (action === "stf-cp-no") { var nt = prompt("Pourquoi refuser ce reçu ?", "Reçu illisible ou montant incorrect"); if (nt === null) return; admCaisseCall({ op: "admin_decide", orderId: value, decision: "reject", note: nt }).then(function () { showToast("Reçu refusé, client prévenu"); drop("caisse"); }); return; }
+  if (action === "stf-ctrl-ok") { stfCall({ op: "ctrl_mark", orderId: value, ok: true }).then(function () { drop("ctrl"); }); return; }
+  if (action === "stf-ctrl-ko") { var n1 = prompt("Quel est le problème ? (ex. argent non retrouvé, montant différent)"); if (!n1) return; stfCall({ op: "ctrl_mark", orderId: value, ok: false, note: n1 }).then(function () { showToast("Signalé à la direction"); drop("ctrl"); }); return; }
+  if (action === "stf-imp-ok" || action === "stf-imp-ko") {
+    var ok = action === "stf-imp-ok", n2 = "";
+    if (!ok) { n2 = prompt("Quelle erreur ? (ex. mauvaise photo, mauvaise catégorie, nom incompréhensible)"); if (!n2) return; }
+    if (STF.imp) STF.imp = STF.imp.filter(function (p) { return p.id !== value; }); render();
+    stfCall({ op: "imp_mark", id: value, ok: ok, note: n2 }).then(function () { if (STF.imp && STF.imp.length < 5) drop("imp"); });
+    return;
+  }
+  if (action === "stf-prob-send") { var el = document.getElementById("stf-prob-text"), tx = el ? el.value.trim() : ""; if (tx.length < 3) { showToast("Écrivez le problème"); return; } stfCall({ op: "prob_add", text: tx }).then(function (j) { showToast(j && j.success ? "✅ Envoyé à la direction" : "Échec"); if (el) el.value = ""; }); return; }
+  if (action === "stf-aide-open") { state.staffConv = state.staffConv === value ? null : value; render(); return; }
+  if (action === "stf-aide-send") { var ea = document.getElementById("stf-aide-text"), ta = ea ? ea.value.trim() : ""; if (!ta) return; stfCall({ op: "aide_reply", id: value, text: ta }).then(function (j) { showToast(j && j.success ? "✅ Réponse envoyée" : "Échec"); drop("aide"); }); return; }
+  if (action === "stf-adm-reload") { delete STF.admList; delete STF.admRep; render(); return; }
+  if (action === "stf-adm-add") {
+    var ph = (document.getElementById("stf-adm-phone") || {}).value || "", rl = (document.getElementById("stf-adm-role") || {}).value || "compta";
+    stfCall({ op: "adm_add", phone: ph, role: rl }).then(function (j) {
+      if (j && j.success) { showToast("✅ " + j.name + " ajouté(e)"); delete STF.admList; render(); }
+      else showToast(j && j.error === "no_account" ? "Aucun compte avec ce numéro : l'agent doit d'abord s'inscrire" : j && j.error === "bad_phone" ? "Numéro invalide" : "Échec");
+    }); return;
+  }
+  if (action === "stf-adm-remove") { if (!confirm("Retirer l'accès de cet agent ?")) return; stfCall({ op: "adm_remove", accountId: value }).then(function () { showToast("Accès retiré"); delete STF.admList; render(); }); return; }
+}
+(function () { var base = __lzPro.handleAction; __lzPro.handleAction = function (e, btn, action, value) { if (String(action).indexOf("stf-") === 0) return stfAction(e, btn, action, value); return base.apply(this, arguments); }; })();
 window.__lzProReady = true;

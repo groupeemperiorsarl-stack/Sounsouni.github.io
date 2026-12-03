@@ -13395,7 +13395,7 @@ function render() {
   // ça, s'il y a moins de contenu qu'un écran plein, le fond clair de
   // l'app apparaît en dessous (le conteneur ne recouvre alors pas toute
   // la hauteur réelle de la page).
-  document.body.classList.toggle("mc-admin-active", state.view === "admin" && state.adminUnlocked);
+  document.body.classList.toggle("mc-admin-active", (state.view === "admin" && state.adminUnlocked) || state.view === "staff");
   applyBgPattern();
   applyScaleMotif();
   var active = document.activeElement;
@@ -13656,7 +13656,7 @@ function buildHTML() {
   // Le centre de contrôle admin a sa propre barre supérieure dédiée
   // (SOUNSOUNI · CENTRE DE CONTRÔLE) — l'en-tête classique de l'app
   // (bannière, menu, notifications...) ne doit jamais s'afficher par-dessus.
-  var html = state.view === "admin" ? '' : renderHeader();
+  var html = (state.view === "admin" || state.view === "staff") ? '' : renderHeader();
   if (state.pendingSyncQueue && state.pendingSyncQueue.length > 0 && state.view !== "admin") {
     html += '<div style="background:#fff3cd;color:#856404;font-size:11.5px;font-weight:700;text-align:center;padding:6px 12px;"><i class="fa-solid fa-cloud-arrow-up"></i> ' + state.pendingSyncQueue.length + ' modification(s) en attente de connexion — seront envoyées automatiquement.</div>';
   }
@@ -13685,7 +13685,7 @@ function buildHTML() {
     else if (state.view === "orders") mainHtml += renderOrders();
     else if (state.view === "caissePay") mainHtml += renderCaissePay();
     else if (state.view === "selection") mainHtml += renderSelectionPage();
-    if (state.profile && state.view === "market") setTimeout(function() { snsSendTaste(false); }, 4000);
+    if (state.profile && state.view === "market") setTimeout(function() { snsSendTaste(false); snsStaffCheck(); }, 4000);
     if (state.profile && !window._selParamDone) { window._selParamDone = true; var _sm = /[?&]sel=([a-z0-9]+)/i.exec(location.search); if (_sm) setTimeout(function() { snsOpenSelection(_sm[1]); }, 300); }
     else if (state.view === "sellerProfileSetup") mainHtml += renderSellerProfileSetup();
     else if (state.view === "seller") mainHtml += renderSeller();
@@ -13701,11 +13701,12 @@ function buildHTML() {
     else if (state.view === "sellerPolicyView") mainHtml += renderSellerPolicyStandalone();
     else if (state.view === "becomeRelais") mainHtml += renderBecomeRelais();
     else if (state.view === "admin") mainHtml += renderAdmin();
+    else if (state.view === "staff") mainHtml += renderStaffSpace();
     state._lastMainHTML = mainHtml;
     html += mainHtml;
   }
   html += '</main>';
-  if (state.profile.role === "acheteur" && state.view !== "searchPage" && state.view !== "admin") html += renderBottomNav();
+  if (state.profile.role === "acheteur" && state.view !== "searchPage" && state.view !== "admin" && state.view !== "staff") html += renderBottomNav();
   if (state.detailProductId) html += renderProductModal();
   if (state.adminOrderDetailId) html += renderAdminOrderModal();
   if (state.showAdminGate) html += renderAdminGateModal();
@@ -14621,6 +14622,7 @@ function renderRoleMenuModal() {
   // invisible ici, texte blanc sur ce fond clair) pour rester lisible dans
   // cette fenêtre claire.
   html += '<button type="button" class="glass-card" style="display:flex;align-items:center;gap:10px;padding:11px 12px;width:100%;text-align:left;margin-bottom:14px;color:var(--text-primary);font-weight:700;font-size:13.5px;" data-action="switch-role" data-value="admin"><i class="fa-solid fa-shield-halved" style="color:var(--accent);width:20px;text-align:center;"></i> ' + t("chat_administration") + '</button>';
+  if (state.staffRole) html += '<button type="button" class="glass-card" style="display:flex;align-items:center;gap:10px;padding:11px 12px;width:100%;text-align:left;margin-bottom:14px;color:var(--text-primary);font-weight:700;font-size:13.5px;" data-action="stf-open"><i class="fa-solid fa-id-badge" style="color:var(--accent);width:20px;text-align:center;"></i> Espace Agent · ' + (state.staffRole === "compta" ? "Comptable" : "Informaticien") + '</button>';
   var linkedActivityAccount2 = findLinkedAccountWithActivity(state.profile);
   if (linkedActivityAccount2) {
     html += '<button type="button" class="glass-card" style="display:flex;align-items:center;gap:10px;padding:10px 12px;width:100%;text-align:left;margin-bottom:14px;border:1.5px solid var(--danger);" data-action="switch-to-linked-account" data-value="' + linkedActivityAccount2.id + '">';
@@ -19316,6 +19318,7 @@ var ADMIN_MODULES_META = {
   versements:         { icon: "fa-money-bill-transfer",   name: "Versements", sub: "Vendeurs : chaque jour à 17 h · Points de retrait : le mardi" },
   documents:          { icon: "fa-folder-open",            name: "Documents", sub: "Grilles tarifaires, contrats et bases de devis : consulter, modifier, télécharger" },
   test:               { icon: "fa-bug",                    name: "Test", sub: "Journaux d'erreurs et diagnostics" },
+  agents:             { icon: "fa-id-badge",               name: "Mes agents", sub: "Comptable et informaticien du bureau : accès, travail du jour, alertes" },
   claude:             { icon: "fa-robot",                  name: "Accès Claude", sub: "Ce que l'assistant Claude peut faire, et tout ce qu'il a fait" }
 };
 
@@ -19781,6 +19784,14 @@ function gestionAdminLoad() {
 }
 function renderAdminGestion() { return window.__lzPro && __lzPro.renderAdminGestion ? __lzPro.renderAdminGestion.apply(this, arguments) : snsLazyPro(); }
 
+function renderStaffSpace() { return window.__lzPro && __lzPro.renderStaffSpace ? __lzPro.renderStaffSpace() : snsLazyPro(); }
+// Espace Agents : savoir si le compte connecté est un agent du bureau (une fois par session).
+function snsStaffCheck() {
+  if (!state.profile || !state.sessionToken || window._staffChecked === state.profile.id) return;
+  window._staffChecked = state.profile.id;
+  fetch("https://oyavnyflqnvqiysgvefl.supabase.co/functions/v1/staff-space", { method: "POST", headers: { "Content-Type": "application/json", "X-Session-Token": state.sessionToken }, body: '{"op":"me"}' })
+    .then(function (r) { return r.json(); }).then(function (j) { var was = state.staffRole; state.staffRole = j && j.role || null; state.staffName = j && j.name || ""; if (was !== state.staffRole) render(); }).catch(function () {});
+}
 function renderAdminDashboard() { return window.__lzPro && __lzPro.renderAdminDashboard ? __lzPro.renderAdminDashboard.apply(this, arguments) : snsLazyPro(); }
 
 function renderAdminSellers() { return window.__lzPro && __lzPro.renderAdminSellers ? __lzPro.renderAdminSellers.apply(this, arguments) : snsLazyPro(); }
@@ -22258,7 +22269,8 @@ root.addEventListener("click", function(e) {
   }
   if (action === "close-chat") { state.currentConversationId = null; state.currentAdminConvId = null; render(); return; }
   
-  if (SNS_PRO_ACTIONS[action] || String(action).indexOf("adm-pays-") === 0) snsRunProAction(e, btn, action, value, gdl, guestCartBefore, gNudgeShown, actionLabel);
+  if (action === "stf-open") { state.showRoleMenu = false; state.view = "staff"; state.staffTab = state.staffTab || ""; window.scrollTo(0, 0); render(); return; }
+  if (SNS_PRO_ACTIONS[action] || String(action).indexOf("adm-pays-") === 0 || String(action).indexOf("stf-") === 0) snsRunProAction(e, btn, action, value, gdl, guestCartBefore, gNudgeShown, actionLabel);
   else switch (action) {
     case "imp-arrived": { if (confirm("Confirmer : le colis est arrivé à Bamako ?")) snsImpOp("arrived", value); return; }
     case "imp-retry": { snsImpOp("retry", value); return; }
