@@ -3034,7 +3034,23 @@ function applyBoostOrdering(products) {
 // sont tous dans « Sounsouni Officiel », on les répartit donc par catégorie
 // pour qu'ils puissent tous s'afficher, bien mélangés.
 function snsDivKey(p) { return snsOriginOf(p).zone === "intl" ? "imp:" + (p.category || "") : p.sellerId; }
+// Ordre du marché GELÉ pendant toute la visite : avant, quand de nouveaux
+// articles arrivaient en arrière-plan (import, synchro) ou qu'une vue/un
+// coup d'œil changeait les scores, tout le marché se re-triait pendant
+// qu'on défilait — l'article repéré changeait de place. Maintenant, chaque
+// article garde sa place jusqu'à la prochaine visite ; les nouveaux
+// arrivent à la suite.
 function sortMarketWithAlgorithm(products) {
+  var seed = window._marketVisitSeed || 0;
+  var fr = window._marketFrozen;
+  if (!fr || fr.seed !== seed) fr = window._marketFrozen = { seed: seed, rank: {}, next: 0 };
+  var fresh = products.filter(function(p) { return fr.rank[p.id] == null; });
+  if (fresh.length) {
+    sortMarketWithAlgorithmRaw(fresh).forEach(function(p) { fr.rank[p.id] = fr.next++; });
+  }
+  return products.slice().sort(function(x, y) { return fr.rank[x.id] - fr.rank[y.id]; });
+}
+function sortMarketWithAlgorithmRaw(products) {
   var cfg = getAlgorithmConfig();
   var seed = window._marketVisitSeed || 0;
   // Petit nombre pseudo-aléatoire stable pour CETTE visite (même ordre tant
@@ -17411,7 +17427,7 @@ function snsImportDetail(p) {
   var split = snsImpHasSplit(p), q1 = Math.max(tot, 1);
   var h = '<div class="imp-sheet">';
   // 0. Prix de l'article + prix livré (juste sous le nom, avant la description)
-  if (split) h += '<div class="imp-top"><div>Prix de l\'article : <b>' + m(getTieredPrice(p, 1, null, "standard") - snsImpShip(p, "standard")) + '</b></div><div class="imp-top-l">Livré à Bamako : <b>à partir de ' + m(getTieredPrice(p, 1, null, "standard")) + '</b> <small>(transport compris)</small></div></div>';
+  if (split) h += '<div class="imp-top"><div>Prix de l\'article : <b>' + m(getTieredPrice(p, 1, null, "standard") - snsImpShip(p, "standard")) + '</b></div><div class="imp-top-l">Livraison à partir de : <b>' + m(snsImpShip(p, "standard")) + '</b></div><div class="imp-top-l" style="font-size:.85em;opacity:.8">Total : <b>' + m(getTieredPrice(p, 1, null, "standard")) + '</b></div></div>';
   h += snsImpDescription(p, st);
   // 1. Mode d'envoi (toujours les deux : fret aérien standard et express)
   h += '<div class="imp-label">Mode d\'envoi depuis la Chine</div><div class="imp-modes' + (p.sea && Number(p.sea.price) > 0 ? ' three' : '') + '">';
