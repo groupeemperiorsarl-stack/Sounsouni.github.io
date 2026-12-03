@@ -17194,14 +17194,16 @@ function snsCatLoad(cat) {
       var have = {}; for (var i = 0; i < state.products.length; i++) have[state.products[i].id] = true;
       var added = false;
       res.data.forEach(function (row) { if (row.data && !have[row.data.id]) { state.products.push(row.data); added = true; } });
-      if (added && state.view === "categoryPage") render();
-    });
+      // Toujours redessiner : sinon, quand le paquet n'apportait rien de
+      // nouveau à afficher, la roue de chargement restait bloquée.
+      if (state.view === "categoryPage") render();
+    }, function () { st.busy = false; if (state.view === "categoryPage") render(); });
   return st;
 }
 function snsCatMore() {
   state.catShow = (state.catShow || 24) + 24;
   var st = _catLoad[state.category];
-  if (st && !st.done && state.catShow + 24 > filteredProducts().length) snsCatLoad(state.category);
+  if (st && !st.done && !st.busy && state.catShow + 24 > filteredProducts().length) snsCatLoad(state.category);
   render();
 }
 function renderCategoryPage() {
