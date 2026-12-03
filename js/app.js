@@ -17180,8 +17180,8 @@ function snsCatLoad(cat) {
   var st = _catLoad[cat] || (_catLoad[cat] = { offset: 0, done: false, busy: false, total: null });
   if (st.total === null && !st.counting) {
     st.counting = true;
-    sb.from("app_data").select("id", { count: "exact", head: true }).eq("collection", "products").eq("data->>category", cat)
-      .then(function (r) { st.total = r && typeof r.count === "number" ? r.count : null; if (state.view === "categoryPage") render(); });
+    sb.from("app_data").select("id", { count: "exact" }).eq("collection", "products").eq("data->>category", cat).limit(1)
+      .then(function (r) { st.counting = !(r && typeof r.count === "number"); st.total = r && typeof r.count === "number" ? r.count : null; if (state.view === "categoryPage") render(); });
   }
   if (st.done || st.busy) return st;
   st.busy = true;
@@ -17237,9 +17237,12 @@ function renderCategoryPage() {
     if (showN < products.length || (catSt && !catSt.done)) {
       html += '<div id="sns-cat-sentinel" style="text-align:center;padding:16px;color:var(--text-dim);font-size:13px;"><i class="fa-solid fa-spinner fa-spin"></i></div>';
       setTimeout(function () {
-        var el = document.getElementById("sns-cat-sentinel"); if (!el || el._obs) return;
-        el._obs = new IntersectionObserver(function (en) { if (en[0].isIntersecting) { el._obs.disconnect(); snsCatMore(); } }, { rootMargin: "500px" });
-        el._obs.observe(el);
+        // Un seul observateur, rebranché à chaque affichage : avant, l'écran
+        // gardait parfois l'ancien repère déjà « débranché » → roue bloquée.
+        var el = document.getElementById("sns-cat-sentinel"); if (!el) return;
+        if (window._catObs) window._catObs.disconnect();
+        window._catObs = new IntersectionObserver(function (en) { if (en[0].isIntersecting) { window._catObs.disconnect(); snsCatMore(); } }, { rootMargin: "500px" });
+        window._catObs.observe(el);
       }, 50);
     }
   }
