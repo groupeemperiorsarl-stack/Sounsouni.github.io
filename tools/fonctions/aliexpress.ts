@@ -378,6 +378,9 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
       await sleep(300);
     }
   } catch (_e) { /* pas de maritime pour cet article */ }
+  const dl = Number(ref.variantLength) || 0, dw = Number(ref.variantWidth) || 0, dh = Number(ref.variantHeight) || 0;
+  const dimsCm = dl && dw && dh ? [Math.round(dl / 10), Math.round(dw / 10), Math.round(dh / 10)] : null;
+  const expNo = kg0 > 32 ? { why: "kg", kg: Math.round(kg0 * 10) / 10 } : dimsCm && (dimsCm[0] + dimsCm[1] + dimsCm[2] > 158 || Math.max(...dimsCm) > 80) ? { why: "size", dims: dimsCm } : null;
   const nameFr = String(tr.name).replace(/\s+/g, " ").trim();
   const name = nameFr.length > 90 ? nameFr.slice(0, 87).replace(/\s+\S*$/, "") + "…" : nameFr;
   const descFr = tr.desc;
@@ -388,9 +391,9 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
   return {
     id: "cj_" + pid, name, price: minP, stock: 999, images: imgs, colors: colors.length > 1 ? colors.slice(0, 30) : [], sizes: sizes.length > 1 ? sizes.slice(0, 30) : [],
     colorPrices: colors.length > 1 ? colorPrices : undefined, colorImages: colors.length > 1 && Object.keys(colorImages).length ? colorImages : undefined, category: cat, country: "Mali",
-    sea, transport, kg: Math.round(kg0 * 1000) / 1000,
-    // Express aérien limité à 32 kg (transitaire, 04/12/2026) : au-delà, standard ou bateau seulement.
-    expressPrice: kg0 > 32 ? undefined : minE, expressPrices: kg0 > 32 ? undefined : (colors.length > 1 ? expPrices : undefined), expressDelay: c.cnExpMinD + " à " + c.cnExpMaxD + " jours ouvrables",
+    sea, transport, kg: Math.round(kg0 * 1000) / 1000, dims: dimsCm || undefined, expNo: expNo || undefined,
+    // Express = bagages de passagers (transitaire, 04/12/2026) : 32 kg max, L+l+H ≤ 158 cm, plus grand côté ≤ 80 cm.
+    expressPrice: expNo ? undefined : minE, expressPrices: expNo ? undefined : (colors.length > 1 ? expPrices : undefined), expressDelay: c.cnExpMinD + " à " + c.cnExpMaxD + " jours ouvrables",
     variants: (colors.length > 1 || sizes.length > 1) ? pubVars.slice(0, 120).map((v: any) => ({ c: colors.length > 1 ? v.c : "", s: sizes.length > 1 ? v.s : "" })) : undefined,
     description: old && !old.keyMap ? old.description : name + "\n\n" + (descFr ? "📋 CARACTÉRISTIQUES\n" + descFr + "\n\n" : "") + (colors.length > 1 ? "🎨 Choix : " + colors.slice(0, 15).join(", ") + "\n" : "") + (sizes.length > 1 ? "📏 Taille : " + sizes.slice(0, 15).join(", ") + "\n\n" : "\n") + "✈️ IMPORTÉ DE CHINE PAR SOUNSOUNI\nPrix tout compris jusqu'à Bamako (achat et transport). Délai : " + delayTxt + ". Livraison à domicile ou en Point de Retrait.\n\n📍 Sounsouni — Bamako, Mali",
     sellerId: "sounsouni-officiel", shopName: "Sounsouni Officiel", sellerName: "Sounsouni Officiel", sellerType: "entreprise", sellerSector: "boutique", sellerPhone: "+22393010123",

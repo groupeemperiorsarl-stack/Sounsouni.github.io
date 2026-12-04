@@ -17453,6 +17453,17 @@ function seededShuffle(arr, seed) {
 // ============ FICHE « ARTICLE IMPORTÉ » (maquette validée par Issa, 01/12/2026) ============
 // Envoi Standard/Express · prix tout compris · paliers selon la quantité TOTALE ·
 // une ligne par modèle avec quantité tapable · réception + total · description repliable.
+// Express = bagages de passagers : 32 kg max, L+l+H ≤ 158 cm, plus grand côté ≤ 80 cm,
+// et pour plusieurs pièces : 32 kg et le volume d'une valise (75 × 50 × 30 cm) au total.
+function snsExpBlock(p, qty) {
+  if (!p) return "";
+  var n = Math.max(1, Number(qty) || 1), kg = Number(p.kg) || (p.transport && Number(p.transport.kgBilled)) || 0, d = Array.isArray(p.dims) ? p.dims : null;
+  if (p.expNo && p.expNo.why === "kg") return "L'Express voyage dans les bagages de passagers, limités à 32 kg. Cet article pèse environ " + p.expNo.kg + " kg : choisissez le Standard aérien ou le bateau.";
+  if (p.expNo && p.expNo.why === "size") return "L'Express voyage dans les bagages de passagers : l'article doit entrer dans une valise (158 cm au total, 80 cm maximum par côté). Cet article mesure environ " + p.expNo.dims.join(" × ") + " cm : choisissez le Standard aérien ou le bateau.";
+  if (n > 1 && kg && n * kg > 32) return "L'Express est limité à 32 kg par envoi. Votre quantité fait environ " + Math.round(n * kg) + " kg : réduisez la quantité ou choisissez le Standard aérien ou le bateau.";
+  if (n > 1 && d && n * d[0] * d[1] * d[2] > 112500) return "L'Express est limité au volume d'une valise. Votre quantité est trop encombrante : réduisez la quantité ou choisissez le Standard aérien ou le bateau.";
+  return "";
+}
 function snsImpState(p) {
   if (!state.impD || state.impD.pid !== p.id) state.impD = { pid: p.id, ship: "standard", qty: {}, recv: "base", all: false, desc: false };
   if (state.impD.ship === "express" && !(Number(p.expressPrice) > 0)) state.impD.ship = "standard";
@@ -17513,6 +17524,9 @@ function snsBamakoFeeRange(mode) {
 function snsImportDetail(p) {
   var st = snsImpState(p), cur = state.profile ? state.profile.country : null, m = function (v) { return money(v, p.country, cur); };
   var hasExp = Number(p.expressPrice) > 0, tot = snsImpTotalQty(st);
+  var expBlock = snsExpBlock(p, tot);
+  if (expBlock && st.ship === "express") { st.ship = "standard"; st.expMsg = expBlock; }
+  if (!expBlock && st.expMsg) st.expMsg = "";
   var split = snsImpHasSplit(p), q1 = Math.max(tot, 1);
   var h = '<div class="imp-sheet">';
   // 0. Prix de l'article + prix livré (juste sous le nom, avant la description)
@@ -17523,10 +17537,11 @@ function snsImportDetail(p) {
   // 1. Mode d'envoi (toujours les deux : fret aérien standard et express)
   h += '<div class="imp-label">Mode d\'envoi depuis la Chine</div><div class="imp-modes' + (p.sea && Number(p.sea.price) > 0 ? ' three' : '') + '">';
   h += '<button class="imp-mode' + (st.ship === "standard" ? ' on' : '') + '" data-action="imp-ship" data-value="standard"><b>✈️ Standard aérien</b><span>Fret aérien · ' + esc(snsImpDelay(p, "standard")) + '</span>' + (split ? '<i>Transport + ' + m(snsImpShip(p, "standard")) + '</i>' : '') + '<em>' + m(getTieredPrice(p, 1, null, "standard")) + '</em></button>';
-  h += '<button class="imp-mode' + (st.ship === "express" ? ' on' : '') + (hasExp ? '' : ' off') + '" data-action="imp-ship" data-value="express"><b>⚡ Express aérien</b><span>Fret aérien rapide · ' + esc(snsImpDelay(p, "express")) + '</span>' + (split && hasExp ? '<i>Transport + ' + m(snsImpShip(p, "express")) + '</i>' : '') + '<em>' + (hasExp ? m(getTieredPrice(p, 1, null, "express")) : 'Bientôt') + '</em></button>';
+  h += '<button class="imp-mode' + (st.ship === "express" ? ' on' : '') + (hasExp && !expBlock ? '' : ' off') + '" data-action="imp-ship" data-value="express"><b>⚡ Express aérien</b><span>Fret aérien rapide · ' + esc(snsImpDelay(p, "express")) + '</span>' + (split && hasExp ? '<i>Transport + ' + m(snsImpShip(p, "express")) + '</i>' : '') + '<em>' + (expBlock ? 'Indisponible' : hasExp ? m(getTieredPrice(p, 1, null, "express")) : 'Bientôt') + '</em></button>';
   var sea = p.sea && Number(p.sea.price) > 0 ? p.sea : null, seaOk = sea && tot >= Number(sea.minQty);
   if (sea) h += '<button class="imp-mode' + (st.ship === "sea" ? ' on' : '') + (seaOk ? '' : ' off') + '" data-action="imp-ship" data-value="sea"><b>🚢 Maritime</b><span>Bateau · ' + esc(sea.delay || "45 à 60 jours") + '</span>' + (split && sea.ship ? '<i>Transport + ' + m(sea.ship) + '</i>' : '') + '<em>' + m(getTieredPrice(p, 1, null, "sea")) + '</em></button>';
   h += '</div>';
+  if (st.expMsg) h += '<div class="imp-note warn">⚡ <b>Express indisponible pour cet article.</b> ' + esc(st.expMsg) + '</div>';
   if (sea && !seaOk) h += '<div class="imp-note warn">🚢 <b>Maritime à partir de ' + sea.minQty + ' pièces</b> (1 m³ minimum).' + (tot ? ' Vous en avez choisi ' + tot + ' : ajoutez-en ' + (sea.minQty - tot) + ' pour débloquer le bateau.' : '') + '</div>';
   else if (sea && st.ship === "sea") h += '<div class="imp-note ok">🚢 <b>Maritime choisi</b> · ' + tot + ' pièces ≈ ' + (Math.round(tot * (Number(sea.m3) || 0) * 100) / 100) + ' m³ (minimum 1 m³ atteint ✓).</div>';
   h += '<div class="imp-mini">Jours ouvrables = du lundi au vendredi. Les prix suivent le mode choisi.</div>';
@@ -24536,7 +24551,7 @@ root.addEventListener("click", function(e) {
       requirePasswordSetup("buyNow", { productId: value, qty: state.selectedQty, color: state.selectedColor, size: state.selectedSize });
       break;
     }
-    case "imp-ship": { var ipr = findProductById(state.impD && state.impD.pid); if (value === "express" && !(ipr && Number(ipr.expressPrice) > 0)) { showToast("L'envoi Express sera disponible pour cet article d'ici quelques heures."); break; } if (value === "sea" && !(ipr && ipr.sea && Number(ipr.sea.price) > 0)) break; if (state.impD) state.impD.ship = value === "express" ? "express" : value === "sea" ? "sea" : "standard"; render(); break; }
+    case "imp-ship": { var ipr = findProductById(state.impD && state.impD.pid); if (state.impD) state.impD.expMsg = ""; if (value === "express" && ipr) { var eb = snsExpBlock(ipr, snsImpTotalQty(state.impD)); if (eb || (ipr.expNo)) { state.impD.expMsg = eb || snsExpBlock(ipr, 1); render(); break; } } if (value === "express" && !(ipr && Number(ipr.expressPrice) > 0)) { showToast("L'envoi Express sera disponible pour cet article d'ici quelques heures."); break; } if (value === "sea" && !(ipr && ipr.sea && Number(ipr.sea.price) > 0)) break; if (state.impD) state.impD.ship = value === "express" ? "express" : value === "sea" ? "sea" : "standard"; render(); break; }
     case "imp-recv": if (state.impD) state.impD.recv = value; render(); break;
     case "imp-all": if (state.impD) state.impD.all = !state.impD.all; render(); break;
     case "imp-desc": if (state.impD) state.impD.desc = !state.impD.desc; render(); break;
