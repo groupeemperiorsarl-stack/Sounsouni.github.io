@@ -698,7 +698,7 @@ Deno.serve(async (req) => {
         const r: any = it.source === "cj" ? await cjImport([{ kw: it.kw, cat: it.cat, n: Math.min(12, it.n - it.got), maxUsd: it.maxUsd, minUsd: it.minUsd, must: it.must, page: it.page || 1, until: t0 + 75000 }], c0) : await importBatch([{ kw: it.kw, cat: it.cat, n: Math.min(8, it.n - it.got) }]);
         const k = r.imported || 0; const q2 = (await getDoc("settings", "import_queue")) || q; const it2 = q2.items.find((x: any) => !x.done && x.kw === it.kw && x.cat === it.cat) || it;
         it2.got += k; it2.tries = (it2.tries || 0) + 1; if (r.page) it2.page = r.page + (k === 0 ? 1 : 0); if (r.end) it2.done = true; if ((k === 0 && !r.blocked && (Date.now() - t0 < 30000 || it2.tries > 4)) || it2.got >= it2.n || (it2.tries > 5 && k < 3)) it2.done = true; await putDoc("settings", "import_queue", q2);
-        done.push({ kw: it.kw, k }); if (r.blocked) break;
+        done.push({ kw: it.kw, k, pg: r.page, b: r.blocked ? 1 : 0, e: (r.errors || [])[0] ? String(r.errors[0]).slice(0, 160) : undefined }); if (r.blocked) break;
       }
       return json({ success: true, done });
     }
