@@ -4,6 +4,10 @@
 // - POST {op}      : réservé à l'Admin (auth_url, status, product).
 // Les clés (ALIEXPRESS_APP_KEY / ALIEXPRESS_APP_SECRET) et les jetons ne sortent jamais du serveur.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+// Délai maximum de 25 s pour chaque appel extérieur (CJ, traduction, Gemini) : un serveur
+// qui ne répond plus bloquait toute l'étape d'import pendant 150 s (04/12/2026).
+const _rawFetch = globalThis.fetch;
+globalThis.fetch = ((u: any, o: any = {}) => _rawFetch(u, o && o.signal ? o : { ...(o || {}), signal: AbortSignal.timeout(25000) })) as any;
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-session-token" };
 const json = (o: unknown, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
 const GW = "https://api-sg.aliexpress.com";
