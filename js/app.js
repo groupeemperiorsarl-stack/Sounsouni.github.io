@@ -17458,10 +17458,10 @@ function seededShuffle(arr, seed) {
 function snsExpBlock(p, qty) {
   if (!p) return "";
   var n = Math.max(1, Number(qty) || 1), kg = Number(p.kg) || (p.transport && Number(p.transport.kgBilled)) || 0, d = Array.isArray(p.dims) ? p.dims : null;
-  if (p.expNo && p.expNo.why === "kg") return "L'Express voyage dans les bagages de passagers, limités à 32 kg. Cet article pèse environ " + p.expNo.kg + " kg : choisissez le Standard aérien ou le bateau.";
-  if (p.expNo && p.expNo.why === "size") return "L'Express voyage dans les bagages de passagers : l'article doit entrer dans une valise (158 cm au total, 80 cm maximum par côté). Cet article mesure environ " + p.expNo.dims.join(" × ") + " cm : choisissez le Standard aérien ou le bateau.";
-  if (n > 1 && kg && n * kg > 32) return "L'Express est limité à 32 kg par envoi. Votre quantité fait environ " + Math.round(n * kg) + " kg : réduisez la quantité ou choisissez le Standard aérien ou le bateau.";
-  if (n > 1 && d && n * d[0] * d[1] * d[2] > 112500) return "L'Express est limité au volume d'une valise. Votre quantité est trop encombrante : réduisez la quantité ou choisissez le Standard aérien ou le bateau.";
+  if (p.expNo && p.expNo.why === "kg") return "Cet article est trop lourd pour l'envoi Express. Choisissez le Standard aérien ou le bateau.";
+  if (p.expNo && p.expNo.why === "size") return "Cet article est trop volumineux pour l'envoi Express. Choisissez le Standard aérien ou le bateau.";
+  if (n > 1 && kg && n * kg > 32) return "Cette quantité est trop lourde pour l'envoi Express. Réduisez la quantité ou choisissez le Standard aérien ou le bateau.";
+  if (n > 1 && d && n * d[0] * d[1] * d[2] > 112500) return "Cette quantité est trop volumineuse pour l'envoi Express. Réduisez la quantité ou choisissez le Standard aérien ou le bateau.";
   return "";
 }
 function snsImpState(p) {
@@ -17541,7 +17541,7 @@ function snsImportDetail(p) {
   var sea = p.sea && Number(p.sea.price) > 0 ? p.sea : null, seaOk = sea && tot >= Number(sea.minQty);
   if (sea) h += '<button class="imp-mode' + (st.ship === "sea" ? ' on' : '') + (seaOk ? '' : ' off') + '" data-action="imp-ship" data-value="sea"><b>🚢 Maritime</b><span>Bateau · ' + esc(sea.delay || "45 à 60 jours") + '</span>' + (split && sea.ship ? '<i>Transport + ' + m(sea.ship) + '</i>' : '') + '<em>' + m(getTieredPrice(p, 1, null, "sea")) + '</em></button>';
   h += '</div>';
-  if (st.expMsg) h += '<div class="imp-note warn">⚡ <b>Express indisponible pour cet article.</b> ' + esc(st.expMsg) + '</div>';
+  if (st.expMsg) h += '<div class="imp-note warn">⚡ <b>Express indisponible.</b> ' + esc(st.expMsg) + '</div>';
   if (sea && !seaOk) h += '<div class="imp-note warn">🚢 <b>Maritime à partir de ' + sea.minQty + ' pièces</b> (1 m³ minimum).' + (tot ? ' Vous en avez choisi ' + tot + ' : ajoutez-en ' + (sea.minQty - tot) + ' pour débloquer le bateau.' : '') + '</div>';
   else if (sea && st.ship === "sea") h += '<div class="imp-note ok">🚢 <b>Maritime choisi</b> · ' + tot + ' pièces ≈ ' + (Math.round(tot * (Number(sea.m3) || 0) * 100) / 100) + ' m³ (minimum 1 m³ atteint ✓).</div>';
   h += '<div class="imp-mini">Jours ouvrables = du lundi au vendredi. Les prix suivent le mode choisi.</div>';
