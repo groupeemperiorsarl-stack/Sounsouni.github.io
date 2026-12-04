@@ -399,10 +399,13 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
 async function cjImport(plan: any[], c: any) {
   const out: any[] = [], errors: any[] = [];
   for (const pl of plan) {
-    let got = 0, page = 1;
-    while (got < pl.n && page <= (pl.maxUsd ? 25 : 12) && !(pl.until && Date.now() > pl.until)) {
-      const r = await cj("product/listV2", undefined, { keyWord: pl.kw, page, size: 20 }); page++; if (!r || r.success === false) return { imported: out.length, items: out, errors: [String(r && r.message)], blocked: true };
-      const list = (((r && r.data && r.data.content) || [])[0] || {}).productList || []; if (!list.length) break;
+    // Reprendre à la page où le passage précédent s'était arrêté : avant, chaque passage
+    // relisait les premières pages, pleines d'articles déjà importés (04/12/2026).
+    let got = 0, page = Number(pl.page) || 1; const maxPage = (pl.maxUsd ? 25 : 12) + (Number(pl.page) || 1) - 1;
+    while (got < pl.n && page <= maxPage && !(pl.until && Date.now() > pl.until)) {
+      const r = await cj("product/listV2", undefined, { keyWord: pl.kw, page, size: 20 }); page++; if (!r || r.success === false) return { imported: out.length, items: out, errors: [String(r && r.message)], blocked: true, page: page - 1 };
+      const list = (((r && r.data && r.data.content) || [])[0] || {}).productList || []; if (!list.length) { pl._end = true; break; }
+      pl._next = page - 1;
       for (const it of list) {
         if (got >= pl.n || (pl.until && Date.now() > pl.until)) break;
         if (pl.must && !new RegExp(pl.must, "i").test(it.nameEn || "")) continue;
@@ -416,7 +419,8 @@ async function cjImport(plan: any[], c: any) {
       }
     }
   }
-  return { imported: out.length, items: out, errors: errors.slice(0, 20) };
+  const lp = plan.length === 1 ? plan[0] : null;
+  return { imported: out.length, items: out, errors: errors.slice(0, 20), page: lp ? lp._next : undefined, end: lp ? !!lp._end : false };
 }
 PROVIDERS.cj = {
   label: "CJdropshipping", payUrl: "https://cjdropshipping.com/my.html#/myCJ/orders",
@@ -691,9 +695,9 @@ Deno.serve(async (req) => {
       while (Date.now() - t0 < 70000) {
         const q = (await getDoc("settings", "import_queue")) || { items: [] }; const it = (q.items || []).find((x: any) => !x.done);
         if (!it) { done.push({ enrich: await enrichDesc(10) }); break; }
-        const r: any = it.source === "cj" ? await cjImport([{ kw: it.kw, cat: it.cat, n: Math.min(12, it.n - it.got), maxUsd: it.maxUsd, minUsd: it.minUsd, must: it.must, until: t0 + 75000 }], c0) : await importBatch([{ kw: it.kw, cat: it.cat, n: Math.min(8, it.n - it.got) }]);
+        const r: any = it.source === "cj" ? await cjImport([{ kw: it.kw, cat: it.cat, n: Math.min(12, it.n - it.got), maxUsd: it.maxUsd, minUsd: it.minUsd, must: it.must, page: it.page || 1, until: t0 + 75000 }], c0) : await importBatch([{ kw: it.kw, cat: it.cat, n: Math.min(8, it.n - it.got) }]);
         const k = r.imported || 0; const q2 = (await getDoc("settings", "import_queue")) || q; const it2 = q2.items.find((x: any) => !x.done && x.kw === it.kw && x.cat === it.cat) || it;
-        it2.got += k; it2.tries = (it2.tries || 0) + 1; if ((k === 0 && !r.blocked && (Date.now() - t0 < 80000 || it2.tries >= 2)) || it2.got >= it2.n || (it2.tries > 5 && k < 3)) it2.done = true; await putDoc("settings", "import_queue", q2);
+        it2.got += k; it2.tries = (it2.tries || 0) + 1; if (r.page) it2.page = r.page + (k === 0 ? 1 : 0); if (r.end) it2.done = true; if ((k === 0 && !r.blocked && (Date.now() - t0 < 80000 || it2.tries >= 2)) || it2.got >= it2.n || (it2.tries > 5 && k < 3)) it2.done = true; await putDoc("settings", "import_queue", q2);
         done.push({ kw: it.kw, k }); if (r.blocked) break;
       }
       return json({ success: true, done });
