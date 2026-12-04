@@ -135,7 +135,9 @@ function toSounsouni(id: string, d: any, cat: string, c: any, ship: any) {
   };
 }
 // Mots interdits (public malien, règles Sounsouni) et filtre « le titre doit contenir… » par rayon.
-const BAN = /power ?bank|mobile power|power supply|power source|charging unit|\d{4,5} ?ma(h)?\b|batterie externe|battery pack|lithium battery|18650|sexy|lingerie|r[ée]sille|corset|string|[ée]rotique|sex|alcool|vin |bi[èe]re|tabac|cigar|vape|chicha/i;
+// 04/12/2026 : on ne bloque plus « 5000 mAh » ni « power supply » — ça excluait les téléphones,
+// tablettes et alimentations PC. Restent bloquées les batteries externes seules (interdites en avion).
+const BAN = /power ?bank|mobile power|charging unit|batterie externe|battery pack|lithium battery|18650|sexy|lingerie|r[ée]sille|corset|string|[ée]rotique|sex|alcool|vin |bi[èe]re|tabac|cigar|vape|chicha/i;
 async function searchIds(kw: string, n: number, must?: string, not?: string) {
   const at = await accessToken();
   const r = await call(null, { method: "aliexpress.ds.text.search", access_token: at || "", keyWord: kw, local: "fr_FR", countryCode: "ML", currency: "USD", pageSize: String(Math.min(50, n * 6)), pageIndex: "1", sortBy: "orders,desc" });
