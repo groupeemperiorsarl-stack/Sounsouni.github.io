@@ -388,7 +388,9 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
   return {
     id: "cj_" + pid, name, price: minP, stock: 999, images: imgs, colors: colors.length > 1 ? colors.slice(0, 30) : [], sizes: sizes.length > 1 ? sizes.slice(0, 30) : [],
     colorPrices: colors.length > 1 ? colorPrices : undefined, colorImages: colors.length > 1 && Object.keys(colorImages).length ? colorImages : undefined, category: cat, country: "Mali",
-    sea, transport, expressPrice: minE, expressPrices: colors.length > 1 ? expPrices : undefined, expressDelay: c.cnExpMinD + " à " + c.cnExpMaxD + " jours ouvrables",
+    sea, transport, kg: Math.round(kg0 * 1000) / 1000,
+    // Express aérien limité à 32 kg (transitaire, 04/12/2026) : au-delà, standard ou bateau seulement.
+    expressPrice: kg0 > 32 ? undefined : minE, expressPrices: kg0 > 32 ? undefined : (colors.length > 1 ? expPrices : undefined), expressDelay: c.cnExpMinD + " à " + c.cnExpMaxD + " jours ouvrables",
     variants: (colors.length > 1 || sizes.length > 1) ? pubVars.slice(0, 120).map((v: any) => ({ c: colors.length > 1 ? v.c : "", s: sizes.length > 1 ? v.s : "" })) : undefined,
     description: old && !old.keyMap ? old.description : name + "\n\n" + (descFr ? "📋 CARACTÉRISTIQUES\n" + descFr + "\n\n" : "") + (colors.length > 1 ? "🎨 Choix : " + colors.slice(0, 15).join(", ") + "\n" : "") + (sizes.length > 1 ? "📏 Taille : " + sizes.slice(0, 15).join(", ") + "\n\n" : "\n") + "✈️ IMPORTÉ DE CHINE PAR SOUNSOUNI\nPrix tout compris jusqu'à Bamako (achat et transport). Délai : " + delayTxt + ". Livraison à domicile ou en Point de Retrait.\n\n📍 Sounsouni — Bamako, Mali",
     sellerId: "sounsouni-officiel", shopName: "Sounsouni Officiel", sellerName: "Sounsouni Officiel", sellerType: "entreprise", sellerSector: "boutique", sellerPhone: "+22393010123",
