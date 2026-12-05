@@ -5228,3 +5228,16 @@ button:active, .btn:active, .chip:active, [data-action]:active { filter: brightn
 /* En-tête fixe (avec pub VIP éventuelle) : le contenu commence toujours
    juste en dessous, quelle que soit sa hauteur (mesurée en continu). */
 html.sns-has-header main { padding-top: calc(var(--sns-header-h, 100px) + 14px) !important; }
+
+/* ---------- Sous-catégories (05/12/2026) : barre collée sous l'en-tête ---------- */
+.sns-subbar { position: sticky; top: var(--sns-headh, 0px); z-index: 20; margin: 0 -16px 12px; padding: 8px 0 10px;
+  background: linear-gradient(180deg, var(--bg-primary, #f3f8ee) 70%, rgba(243,248,238,0)); }
+.sns-subbar-in { display: flex; gap: 8px; overflow-x: auto; padding: 2px 16px 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity; }
+.sns-subbar-in::-webkit-scrollbar { display: none; }
+.sns-sub { flex: 0 0 auto; scroll-snap-align: start; display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px 8px 10px; border-radius: 999px;
+  border: 1px solid rgba(46,125,50,.18); background: rgba(255,255,255,.92); color: #22401c; font-weight: 700; font-size: 13px; white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(30,60,15,.08); transition: transform .15s ease, background .2s ease, box-shadow .2s ease; cursor: pointer; }
+.sns-sub .e { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #eef6e8; font-size: 14px; line-height: 1; }
+.sns-sub:active { transform: scale(.95); }
+.sns-sub.on { background: linear-gradient(135deg, #43a047, #1b5e20); color: #fff; border-color: transparent; box-shadow: 0 6px 16px rgba(27,94,32,.35); }
+.sns-sub.on .e { background: rgba(255,255,255,.22); }

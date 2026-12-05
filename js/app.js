@@ -11871,6 +11871,7 @@ function cartOwnerId() {
 // se connecter, pour qu'aucun écran prévu pour un compte connecté ne
 // s'ouvre avec un visiteur.
 var GUEST_ALLOWED_ACTIONS = {
+  "cat-sub": 1,
   "open-product": 1, "close-product": 1, "vt-back-shop": 1, "vt-go-market": 1, "modal-qty": 1, "select-color": 1, "select-size": 1,
   "imp-ship": 1, "imp-recv": 1, "imp-all": 1, "imp-desc": 1, "imp-step": 1, "imp-add": 1, "imp-buy": 1,
   "set-active-image": 1, "open-lightbox": 1, "close-lightbox": 1, "lightbox-next": 1, "lightbox-prev": 1,
@@ -13330,6 +13331,8 @@ snsLazyPro.loaderHtml = function () {
 function render() {
   // En revenant au marché depuis une catégorie ou une recherche, on efface
   // les filtres de prix, de délai et de promo.
+  if (window._snsLastView === "categoryPage" && state.view !== "categoryPage") state.catSub = "";
+  if (window._snsLastCat !== state.category) { state.catSub = ""; window._snsLastCat = state.category; }
   if (window._snsLastView && window._snsLastView !== state.view && state.view === "market" && (window._snsLastView === "categoryPage" || window._snsLastView === "searchPage") && state.marketFilters) {
     var mf0 = state.marketFilters;
     if (mf0.priceMin || mf0.priceMax || mf0.maxDelay || mf0.onSaleOnly || mf0.inStockOnly) { mf0.priceMin = ""; mf0.priceMax = ""; mf0.maxDelay = ""; mf0.onSaleOnly = false; mf0.inStockOnly = false; }
@@ -17225,15 +17228,65 @@ function snsCatCountFiltered(cat, f) {
   q.limit(1).then(function (r) { _catCountF[k] = r && typeof r.count === "number" ? r.count : null; if (state.view === "categoryPage") render(); });
   return null;
 }
+// ---------- SOUS-CATÉGORIES (05/12/2026) ----------
+// Barre de boutons en haut de chaque page catégorie. C'est un filtre : il est
+// effacé dès qu'on quitte la page, qu'on change de catégorie ou qu'on rouvre l'appli.
+// [nom, emoji, mots du nom de l'article (français)] — le 1er qui correspond gagne.
+var SNS_SUBS = {
+  "Mode Femme": [["Ensembles", "👚", "ensemble|tailleur|deux pi|2 pi|trois pi|3 pi|costume|tenue"], ["Robes", "👗", "(^|[^-\\w])robes?\\y|\\ydress"], ["Combinaisons", "🩱", "combinaison|jumpsuit|salopette"], ["Hauts & chemises", "👕", "chemise|chemisier|blouse|t-shirt|\\yhaut|\\ytop|débardeur|pull|sweat|tunique|crop|camisole"], ["Pantalons & jeans", "👖", "pantalon|jean|legging|short|palazzo"], ["Jupes", "🩰", "jupe"], ["Vestes & blazers", "🧥", "blazer|veste|manteau|cardigan|kimono|gilet|trench"], ["Abayas & voiles", "🧕", "abaya|kaftan|caftan|boubou|hijab|foulard|voile|djellaba"], ["Lingerie", "👙", "lingerie|soutien|culotte|string|nuisette|\\ybody|gaine|corset|sous-vêtement"], ["Nuit & bain", "🌙", "pyjama|nuit|maillot de bain|bikini"], ["Sacs & accessoires", "👜", "\\ysac|pochette|ceinture|chapeau|écharpe|perruque"]],
+  "Mode Homme": [["Chemises", "👔", "chemise"], ["T-shirts & polos", "👕", "t-shirt|polo|tee|débardeur"], ["Pantalons & jeans", "👖", "pantalon|jean|cargo|chino"], ["Shorts", "🩳", "short|bermuda"], ["Costumes & vestes", "🤵", "costume|blazer|veste|manteau|gilet|smoking"], ["Survêtements & sweats", "🏃", "survêtement|jogging|sweat|capuche|hoodie"], ["Tenues africaines", "🌍", "kaftan|boubou|africain|pagne|bazin|wax|abacost"], ["Sous-vêtements", "🩲", "caleçon|boxer|slip|chaussette|pyjama"], ["Accessoires", "🧢", "ceinture|portefeuille|casquette|cravate|montre|chapeau"]],
+  "Chaussures": [["Baskets", "👟", "basket|sneaker|running|course|sport"], ["Sandales & tongs", "🩴", "sandale|tong|claquette|mule|pantoufle|chausson|sabot"], ["Chaussures de ville", "👞", "mocassin|richelieu|derby|ville|cuir|habill"], ["Talons", "👠", "talon|escarpin|compens"], ["Bottes", "🥾", "botte|bottine|randonnée|sécurité|travail"], ["Enfants", "🧒", "enfant|bébé|garçon|fille|école"]],
+  "Bijoux & Accessoires": [["Colliers", "📿", "collier|pendentif|chaîne"], ["Bracelets", "💫", "bracelet|chevillère|bracelet de cheville"], ["Bagues", "💍", "\\ybagues?\\y"], ["Boucles d'oreilles", "✨", "boucle|créole|oreille"], ["Montres", "⌚", "montre"], ["Lunettes", "🕶️", "lunette"], ["Sacs & portefeuilles", "👜", "\\ysac|portefeuille|porte-carte|pochette|sacoche"], ["Cheveux", "🎀", "barrette|pince|bandeau|chouchou|cheveux|serre-tête"]],
+  "Beauté & Cosmétiques": [["Maquillage", "💄", "maquillage|rouge à lèvres|gloss|mascara|fond de teint|fard|eye-liner|crayon|pinceau|éponge|palette"], ["Soins du visage", "🧴", "visage|sérum|masque|nettoyant"], ["Soins du corps", "🛁", "corps|lotion|gommage|savon|crème|solaire"], ["Cheveux & perruques", "💇‍♀️", "perruque|mèche|cheveux|extension|tresse|bonnet"], ["Ongles", "💅", "ongle|vernis|manucure"], ["Cils", "👁️", "\\ycils"], ["Parfums", "🌸", "parfum"], ["Appareils", "🔌", "sèche|lisseur|fer à|boucleur|tondeuse|rasoir|brosse soufflante"]],
+  "Électronique & Téléphones": [["Téléphones", "📱", "smartphone|téléphone portable|téléphone mobile|téléphone 4g|téléphone 5g|téléphone robuste|téléphone pour senior"], ["Tablettes", "📲", "tablette|liseuse"], ["Écouteurs & audio", "🎧", "écouteur|casque|enceinte|haut-parleur|barre de son|micro|karaoké|radio"], ["Montres connectées", "⌚", "montre connect|bracelet connect|montre intelligente"], ["Chargeurs & câbles", "🔌", "chargeur|câble|adaptateur"], ["Coques & protections", "🛡️", "coque|étui|protection d'écran|verre trempé|film"], ["Caméras & sécurité", "📷", "caméra|surveillance|appareil photo|traceur|gps"], ["TV & vidéo", "📺", "télé|\\ytv\\y|projecteur|décodeur|home cinéma"], ["Énergie solaire", "☀️", "solaire|onduleur|station d'énergie|batterie"], ["Drones & gadgets", "🚁", "drone|stabilisateur|perche|anneau lumineux|lampe"]],
+  "Informatique": [["Ordinateurs", "💻", "ordinateur|laptop|\\ypc\\y|notebook"], ["Écrans", "🖥️", "écran|moniteur"], ["Composants", "🧩", "carte graphique|processeur|mémoire|\\yram|ssd|carte mère|alimentation|boîtier|ventilateur|refroidi"], ["Claviers & souris", "⌨️", "clavier|souris|tapis de souris"], ["Réseau & internet", "📡", "routeur|wi-?fi|switch|réseau|ethernet|4g"], ["Impression", "🖨️", "imprimante|cartouche|toner|scanner"], ["Stockage", "💾", "clé usb|carte sd|carte mémoire|disque|lecteur"], ["Accessoires", "🎒", "sacoche|support|hub|webcam|câble"]],
+  "Électroménager": [["Boulangerie & pâtisserie", "🥖", "pain|pizza|pétrin|pâte|gaufre|donut|pop-corn|barbe à papa|batteur|boulang|pâtiss"], ["Cuisine", "🍳", "mixeur|blender|bouilloire|cuiseur|friteuse|grill|cafeti|café|robot|presse|four|micro-ondes|plaque|induction|hachoir|centrifugeuse|yaourt|grille-pain|réchaud"], ["Froid & glace", "🧊", "réfrigér|congél|frigo|glaçon|glace"], ["Climatisation & ventilation", "🌀", "climatis|ventilateur|humidificateur|chauffage|radiateur"], ["Lavage & entretien", "🧺", "aspirateur|fer à repasser|lave|sèche-linge|vapeur"], ["Soins & beauté", "💈", "sèche-cheveux|tondeuse|rasoir"], ["Énergie & pompes", "⚡", "générateur|groupe|pompe|chauffe-eau"], ["Couture", "🧵", "machine à coudre|couture"]],
+  "Cuisine & Ustensiles": [["Casseroles & poêles", "🍳", "casserole|poêle|marmite|cocotte|autocuiseur|wok|faitout"], ["Couteaux & découpe", "🔪", "couteau|planche|ciseaux|hachoir|mandoline"], ["Vaisselle", "🍽️", "assiette|\\ybol|tasse|verre|service|plat|couvert|gobelet|mug"], ["Rangement", "🫙", "boîte|bocal|\\ypot|étagère|égouttoir|conservation|lunch"], ["Pâtisserie", "🧁", "moule|pâtisserie|fouet|rouleau"], ["Ustensiles", "🥄", "spatule|louche|cuillère|râpe|éplucheur|ouvre|passoire|pince"], ["Bouteilles & thermos", "🥤", "bouteille|thermos|gourde|isotherme"]],
+  "Maison & Décoration": [["Linge de lit", "🛏️", "drap|couette|oreiller|matelas|couverture|housse de couette|parure"], ["Rideaux & tapis", "🪟", "rideau|tapis|paillasson|moustiquaire"], ["Éclairage", "💡", "lampe|lumière|\\yled|lustre|veilleuse|ampoule|guirlande"], ["Décoration", "🖼️", "vase|cadre|fleur|horloge|sticker|bougie|miroir|déco|tableau"], ["Rangement", "📦", "rangement|boîte|panier|cintre|organisateur|étagère à chaussures"], ["Salle de bain", "🚿", "salle de bain|douche|serviette|toilette"], ["Meubles", "🪑", "armoire|étagère|table|chaise|canapé|meuble|tabouret"]],
+  "Bébé & Puériculture": [["Vêtements bébé", "👶", "grenouillère|body|robe|vêtement|chaussette|chapeau|bonnet|chaussure|bavoir"], ["Repas", "🍼", "biberon|cuillère|tétine|chauffe|stérilis|repas|chaise haute|gobelet"], ["Sommeil", "😴", "\\ylit|berceau|couverture|gigoteuse|moustiquaire|mobile|lange|emmaillot"], ["Sorties & transport", "🚼", "poussette|porte-bébé|siège auto|écharpe|landau|sac à langer"], ["Bain & soins", "🛁", "bain|baignoire|serviette|thermomètre|mouche|ongle|pot\\y|toilette"], ["Jouets & éveil", "🧸", "jouet|hochet|anneau|éveil|parc|balancelle|transat|trotteur|draisienne|vélo"], ["Maman", "🤱", "allaitement|tire-lait|grossesse|maternité"]],
+  "Jouets & Jeux": [["Consoles & jeux vidéo", "🎮", "console|manette|jeu vidéo|gaming|réalité virtuelle|\\yvr\\y|arcade|joystick|volant"], ["Téléguidés", "🚗", "télécommand|\\yrc\\y|drone"], ["Jeux de société", "♟️", "échecs|poker|cartes|mahjong|fléchettes|baby-foot|billard|dominos|société|puzzle"], ["Peluches & poupées", "🧸", "peluche|poupée"], ["Construction", "🧱", "blocs|construction|lego|briques"], ["Éducatifs", "📚", "éducatif|apprentissage|tablette|montessori"], ["Plein air", "🛴", "trottinette|hoverboard|skate|piscine|ballon|pistolet à eau"]],
+  "Sport & Loisirs": [["Football", "⚽", "football|crampon|but|gardien|protège-tibia|gazon"], ["Basket", "🏀", "basket"], ["Raquettes", "🏓", "tennis|badminton|ping|raquette"], ["Sports de combat", "🥊", "boxe|karaté|judo|taekwondo|mma|arts martiaux|frappe|protège-dents"], ["Musculation & fitness", "🏋️", "haltère|banc|tapis de course|vélo d'appartement|kettlebell|fitness|yoga|élastique|corde|traction|rameur|abdominal|musculation"], ["Vélos", "🚲", "vélo|bicyclette|bmx|vtt"], ["Natation", "🏊", "natation|nage|maillot de bain"], ["Camping & pêche", "🏕️", "camping|tente|pêche|sac de couchage|chasse|randonnée"], ["Tenues de sport", "👕", "maillot|short|survêtement|chaussette|tenue"]],
+  "Automobile & Moto": [["Motos & véhicules", "🏍️", "moto électrique|quad|scooter|vélo électrique|tricycle|kart|voiture électrique|cyclomoteur|moto 125|moto tout-terrain|pit bike|moto à essence|voiturette"], ["Pneus & jantes", "🛞", "pneu|jante|chambre à air"], ["Pièces moto", "🔧", "moto"], ["Pièces auto", "⚙️", "frein|bougie|filtre|amortisseur|batterie|phare|rétroviseur|pare-choc|moteur|embrayage|essuie-glace|carburateur|klaxon"], ["Audio & électronique", "📻", "autoradio|ampli|haut-parleur|caméra|alarme|gps|dashcam|enregistreur"], ["Accessoires intérieur", "🚘", "housse|siège|tapis|support|désodorisant|organisateur|volant|pare-soleil|coussin"], ["Entretien & outils", "🧽", "lavage|cric|gonfleur|outil|nettoyage|cire|pistolet"], ["Casques & équipement", "🪖", "casque|gant|blouson|gilet"]],
+  "Bricolage & Outillage": [["Élevage", "🐔", "volaille|poulet|poussin|couveuse|incubateur|mangeoire|abreuvoir|bétail|ruche|traite|mouton|animal|élevage"], ["Agriculture", "🌾", "pulvérisateur|semoir|semis|serre|irrigation|goutte|pompe|agricole|culture|engrais"], ["Jardin", "🌱", "jardin|tuyau|arros|pelle|râteau|sécateur|tondeuse|débroussailleuse|taille-haie|tronçonneuse|houe|brouette"], ["Outils électriques", "🔌", "perceuse|meuleuse|visseuse|ponceuse|souder|soudure|compresseur|nettoyeur|pistolet à colle|pistolet thermique"], ["Électricité & éclairage", "💡", "câble|disjoncteur|projecteur|interrupteur|prise|électrique"], ["Mesure", "📏", "niveau|mètre|multimètre|laser|jauge"], ["Outils à main", "🔨", "marteau|tournevis|pince|clé|scie|cutter|outil|établi"], ["Quincaillerie", "🔩", "serrure|cadenas|vis|crochet|collier|colle|ruban"]],
+  "Bureautique & Fournitures": [["Meubles de bureau", "🪑", "bureau|chaise|fauteuil|armoire|étagère|table|bibliothèque|casier|coffre"], ["Machines de bureau", "🖨️", "imprimante|calculatrice|plastifi|destructeur|relieuse|massicot|compteuse|détecteur|caisse|scanner|pointeuse|étiquet"], ["Papeterie", "✏️", "stylo|crayon|cahier|carnet|marqueur|surligneur|gomme|règle|trousse|feutre|papier|enveloppe"], ["Classement", "🗂️", "classeur|dossier|trieur|chemise|porte-document|bac"], ["Scolaire", "🎒", "école|scolaire|cartable|sac à dos"], ["Tableaux", "📋", "tableau|écran de projection|post-it|notes"]],
+  "Santé & Bien-être": [["Massage", "💆", "massage|masseur"], ["Mesure & contrôle", "🩺", "tensiomètre|thermomètre|balance|glucomètre|oxymètre|pèse"], ["Soutien & orthèses", "🦵", "genouillère|ceinture|attelle|orthèse|correcteur|contention|lombaire|chevillère"], ["Soins dentaires", "🦷", "dent|hydropulseur"], ["Mobilité", "♿", "fauteuil roulant|béquille|déambulateur|canne"], ["Bien-être", "🌿", "chauffant|bouillotte|électrostim|tens|auditi|lunettes de lecture|pilulier|nébuliseur"]]
+};
+var _snsSubRx = {};
+function snsSubsFor(cat) { return SNS_SUBS[cat] || null; }
+function snsSubOf(p, cat) {
+  var list = SNS_SUBS[cat]; if (!list) return "";
+  var n = String(p && p.name || "");
+  for (var i = 0; i < list.length; i++) {
+    var rx = _snsSubRx[cat + i] || (_snsSubRx[cat + i] = new RegExp(list[i][2].replace(/\\y/g, "\\b"), "i"));
+    if (rx.test(n)) return list[i][0];
+  }
+  return "Autres";
+}
+function renderSubBar(cat, products) {
+  var list = SNS_SUBS[cat]; if (!list) return "";
+  var cur = state.catSub || "", counts = {};
+  for (var i = 0; i < products.length; i++) { var s = snsSubOf(products[i], cat); counts[s] = (counts[s] || 0) + 1; }
+  var h = '<div class="sns-subbar"><div class="sns-subbar-in">';
+  h += '<button class="sns-sub' + (!cur ? ' on' : '') + '" data-action="cat-sub" data-value=""><span class="e">✨</span>Tout</button>';
+  list.forEach(function (s) { h += '<button class="sns-sub' + (cur === s[0] ? ' on' : '') + '" data-action="cat-sub" data-value="' + esc(s[0]) + '"><span class="e">' + s[1] + '</span>' + esc(s[0]) + '</button>'; });
+  if (counts.Autres) h += '<button class="sns-sub' + (cur === "Autres" ? ' on' : '') + '" data-action="cat-sub" data-value="Autres"><span class="e">🔹</span>Autres</button>';
+  return h + '</div></div>';
+}
+function snsCatProducts() {
+  var pr = filteredProducts();
+  if (state.catSub && SNS_SUBS[state.category]) { var c = state.category, sb0 = state.catSub; pr = pr.filter(function (p) { return snsSubOf(p, c) === sb0; }); }
+  return pr;
+}
 function snsCatMore() {
   state.catShow = (state.catShow || 24) + 24;
   var st = _catLoad[state.category];
-  if (st && !st.done && !st.busy && state.catShow + 24 > filteredProducts().length) snsCatLoad(state.category);
+  if (st && !st.done && !st.busy && state.catShow + 24 > snsCatProducts().length) snsCatLoad(state.category);
   render();
 }
 function renderCategoryPage() {
   var catSt = state.category && state.category !== "Tout" ? (_catLoad[state.category] && _catLoad[state.category].offset ? _catLoad[state.category] : snsCatLoad(state.category)) : null;
-  var products = filteredProducts();
+  var allCat = filteredProducts();
+  var products = state.catSub && SNS_SUBS[state.category] ? allCat.filter(function (p) { return snsSubOf(p, state.category) === state.catSub; }) : allCat;
   // Même algorithme que le marché (goûts du client, ordre gelé pendant la visite).
   if (!state.marketFilters || !state.marketFilters.sortBy || state.marketFilters.sortBy === "boost") { try { products = sortMarketWithAlgorithm(products); } catch (eAlg) {} }
   var title = state.category !== "Tout" ? state.category : null;
@@ -17248,6 +17301,8 @@ function renderCategoryPage() {
   html += '<div style="font-weight:800;font-size:17px;">' + esc(title) + '</div>';
   html += '<button class="link-btn" data-action="toggle-filter-panel"><i class="fa-solid fa-sliders"></i> ' + t("search_filters_sort") + '</button>';
   html += '</div>';
+  html += renderSubBar(state.category, allCat);
+  setTimeout(function () { try { var hd = document.querySelector(".gems-header"); if (!hd) { var el0 = document.elementFromPoint(window.innerWidth / 2, 4); while (el0 && el0 !== document.body) { var ps = getComputedStyle(el0).position; if (ps === "fixed" || ps === "sticky") { hd = el0; break; } el0 = el0.parentElement; } } document.documentElement.style.setProperty("--sns-headh", (hd ? Math.max(0, Math.round(hd.getBoundingClientRect().bottom)) : 0) + "px"); } catch (e) {} }, 30);
 
   if (products.length === 0 && catSt && !catSt.done) {
     html += '<div style="text-align:center;padding:40px;color:var(--text-dim);"><i class="fa-solid fa-spinner fa-spin"></i></div>';
@@ -17258,7 +17313,8 @@ function renderCategoryPage() {
     var priceF = !!(state.marketFilters && (state.marketFilters.priceMin || state.marketFilters.priceMax || state.marketFilters.onSaleOnly || state.marketFilters.maxDelay));
     var oF = state.originFilter && state.originFilter !== "all" ? state.originFilter : "";
     var shownTotal;
-    if (catSt && catSt.done) shownTotal = String(products.length);
+    if (state.catSub) shownTotal = products.length + (catSt && !catSt.done ? "+" : "");
+    else if (catSt && catSt.done) shownTotal = String(products.length);
     else if (!catFiltered && catSt && catSt.total) shownTotal = String(Math.max(catSt.total, products.length));
     else if (!priceF && oF && snsCatCountFiltered(state.category, oF)) shownTotal = String(Math.max(_catCountF[state.category + "|" + oF], products.length));
     else shownTotal = products.length + (catSt ? "+" : "");
@@ -22373,6 +22429,7 @@ root.addEventListener("click", function(e) {
   }
   if (action === "close-chat") { state.currentConversationId = null; state.currentAdminConvId = null; render(); return; }
   
+  if (action === "cat-sub") { state.catSub = value || ""; state.catShow = 24; var stc = _catLoad[state.category]; if (stc && !stc.done && !stc.busy) snsCatLoad(state.category); render(); try { var bar = document.querySelector(".sns-subbar"); if (bar) { var r0 = bar.getBoundingClientRect(); if (r0.top < 0) window.scrollBy(0, r0.top - 70); } } catch (e) {} return; }
   if (action === "stf-open") { state.showRoleMenu = false; state.view = "staff"; state.staffTab = state.staffTab || ""; window.scrollTo(0, 0); render(); return; }
   if (SNS_PRO_ACTIONS[action] || String(action).indexOf("adm-pays-") === 0 || String(action).indexOf("stf-") === 0) snsRunProAction(e, btn, action, value, gdl, guestCartBefore, gNudgeShown, actionLabel);
   else switch (action) {
