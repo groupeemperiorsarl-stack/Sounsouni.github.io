@@ -13375,6 +13375,9 @@ function render() {
     var mf0 = state.marketFilters;
     if (mf0.priceMin || mf0.priceMax || mf0.maxDelay || mf0.onSaleOnly || mf0.inStockOnly) { mf0.priceMin = ""; mf0.priceMax = ""; mf0.maxDelay = ""; mf0.onSaleOnly = false; mf0.inStockOnly = false; }
   }
+  // Retour au marché depuis une page catégorie, ou ouverture de l'appli :
+  // le marché redevient « Tout » (avant, le bandeau « Catégorie : … » restait).
+  if (state.view === "market" && state.category !== "Tout" && !state.sectorFilter && (!window._snsLastView || window._snsLastView === "categoryPage")) state.category = "Tout";
   window._snsLastView = state.view;
   if (!window.__lzProReady && state && state.profile && (state.profile.role && state.profile.role !== "acheteur" || (state.profile.roles || []).some(function (r) { return r && r !== "acheteur"; }))) snsLoadPro();
   // Site vitrine : un compte connecté va droit au marché (le portail d'accueil ne s'affiche qu'aux visiteurs).
@@ -22061,7 +22064,7 @@ root.addEventListener("touchstart", function(e) {
   setInterval(function () {
     if (document.hidden) return;
     var cells = [];
-    document.querySelectorAll(".brand-fx-glint .na-shuffle-slot, .brand-fx-glint .rb-item").forEach(function (c) {
+    document.querySelectorAll(".na-shuffle-grid .na-shuffle-slot, .brand-fx-glint .rb-item").forEach(function (c) {
       var r = c.getBoundingClientRect(); if (r.bottom > 0 && r.top < innerHeight && r.width) cells.push(c);
     });
     if (!cells.length) return;
