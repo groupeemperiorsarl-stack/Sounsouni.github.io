@@ -5101,7 +5101,10 @@ function subscribeToFcmIfCapacitor(silent) {
     // une vraie notification qui vient d'arriver.
     PushNotifications.addListener("pushNotificationActionPerformed", function(ev) {
       var d = (ev && ev.notification && ev.notification.data) || {};
-      if (d.sel) setTimeout(function() { snsOpenSelection(d.sel); }, 600);
+      // Appui sur une notification de message (05/12/2026) : on ouvre
+      // directement la conversation (ou la page visée), plus seulement l'appli.
+      if (d.target) setTimeout(function() { snsOpenPushTarget(d.target); }, 700);
+      else if (d.sel) setTimeout(function() { snsOpenSelection(d.sel); }, 600);
       else if (d.product) setTimeout(function() { state.detailProductId = d.product; state.view = "market"; render(); }, 600);
     });
     PushNotifications.addListener("pushNotificationReceived", function(notification) {
@@ -5249,7 +5252,7 @@ function addNotification(channel, message, userId, target) {
   state.notifications.unshift(notif);
   save();
   secureSocialWrite({ operation: "create_notification", notification: notif }, function() { queuePendingSync("notifications", notif); })
-    .then(function(res) { if (res && res.success) triggerPushNotification(userId, message, notif.id); });
+    .then(function(res) { if (res && res.success) triggerPushNotification(userId, message, notif.id, notif.target); });
 }
 
 // Déclenche une VRAIE notification (même app fermée) pour ce compte, en
@@ -5259,7 +5262,18 @@ function addNotification(channel, message, userId, target) {
 // Audit 30/10/2026 (ADM-2) : le serveur n'envoie plus une notification
 // anonyme ; on lui donne l'identifiant de la notification déjà enregistrée,
 // et il envoie SON texte à elle.
-function triggerPushNotification(userId, message, notificationId) {
+function snsOpenPushTarget(target, tries) {
+  if (!state.profile) { if ((tries || 0) < 20) setTimeout(function () { snsOpenPushTarget(target, (tries || 0) + 1); }, 1000); return; }
+  var id = "push_" + Date.now();
+  state.notifications.push({ id: id, target: target, read: true, time: Date.now(), userId: state.profile.id, message: "" });
+  var b = document.createElement("button"); b.style.display = "none";
+  b.setAttribute("data-action", "open-notif-target"); b.setAttribute("data-value", id);
+  root.appendChild(b); b.click(); b.remove();
+  state.notifications = state.notifications.filter(function (n) { return n.id !== id; });
+  if (/^chat:/.test(target)) { try { fetchConversationMessages(target.slice(5)); } catch (e) {} }
+}
+
+function triggerPushNotification(userId, message, notificationId, target) {
   if (!userId || !FIREBASE_ENABLED) return;
   // Envoie sur les deux systèmes à la fois — chaque compte peut avoir des
   // appareils des deux types (navigateur classique + app Capacitor), best-
@@ -5272,7 +5286,7 @@ function triggerPushNotification(userId, message, notificationId) {
   fetch(supabaseConfig.url + "/functions/v1/send-push-fcm", {
     method: "POST",
     headers: authHeaders(),
-    body: JSON.stringify({ userId: userId, title: "Sounsouni", body: message, notificationId: notificationId || null })
+    body: JSON.stringify({ userId: userId, title: "Sounsouni", body: message, notificationId: notificationId || null, data: target ? { target: String(target) } : undefined })
   }).catch(function() { /* échec silencieux, best-effort */ });
 }
 
@@ -11485,7 +11499,7 @@ function sendMessage(conversationId, message) {
     else conv.unreadForSeller = (conv.unreadForSeller || 0) + 1;
     save();
     if (res.recipientId && res.recipientId !== res.senderId) {
-      addNotification("whatsapp", "💬 Nouveau message de " + res.senderName + ".", res.recipientId, "chat");
+      addNotification("whatsapp", "💬 Nouveau message de " + res.senderName + ".", res.recipientId, "chat:" + conv.id);
     }
     render();
   });
@@ -11541,7 +11555,7 @@ function sendVoiceMessage(conversationId, audioUrl, digitGroups) {
     else conv.unreadForSeller = (conv.unreadForSeller || 0) + 1;
     save();
     if (res.recipientId && res.recipientId !== res.senderId) {
-      addNotification("whatsapp", "🎤 Nouveau message vocal de " + res.senderName + ".", res.recipientId, "chat");
+      addNotification("whatsapp", "🎤 Nouveau message vocal de " + res.senderName + ".", res.recipientId, "chat:" + conv.id);
     }
     render();
   });

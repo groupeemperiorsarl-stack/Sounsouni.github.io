@@ -425,7 +425,7 @@ async function shopBotStep() {
     await putDoc("conversations", d.row.id, c);
     d.st.sent = 0; d.st.forMsg = "done:" + d.st.forMsg; await putDoc("shopBot", d.row.id, d.st);
     if (o.alert) await putDoc("staffLogs", "b" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), { at: Date.now(), by: "bot", name: d.shop.name, role: "boutique", kind: "boutique", ref: d.row.id, ok: false, note: "Message client à reprendre : " + String(o.alert).slice(0, 200) });
-    fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/send-push-fcm", { method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") }, body: JSON.stringify({ userId: d.conv.buyerId, title: d.shop.name, body: String(o.fr || o.en).slice(0, 120) }) }).catch(() => {});
+    fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/send-push-fcm", { method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") }, body: JSON.stringify({ userId: d.conv.buyerId, title: d.shop.name, body: String(o.fr || o.en).slice(0, 120), data: { target: "chat:" + d.row.id } }) }).catch(() => {});
     sent++;
   }
   return { success: true, due: due.length, sent };
