@@ -315,7 +315,7 @@ async function classifyStep(limit = 100) {
   const { data } = await db().from("app_data").select("id,data").eq("collection", "products").is("data->ckv", null).order("id").limit(limit);
   const rows = (data || []).filter((r: any) => r.data && r.data.name);
   if (!rows.length) return { success: true, done: true, n: 0 };
-  const list = rows.map((r: any, i: number) => i + "|" + (r.id.startsWith("cj_") ? "*" : "") + String(r.data.category || "") + "|" + String(r.data.name).slice(0, 140)).join("\n");
+  const list = rows.map((r: any, i: number) => i + "|" + ((r.id.startsWith("cj_") || r.id.startsWith("ae_")) ? "*" : "") + String(r.data.category || "") + "|" + String(r.data.name).slice(0, 140)).join("\n");
   const prompt = "Tu ranges les articles d'une boutique en ligne au Mali. Voici les catégories et leurs sous-catégories (JSON) : " + JSON.stringify(SNS_TAX) +
     "\nPour CHAQUE ligne « numéro|catégorie actuelle|nom », lis le nom en entier et comprends ce qu'est vraiment l'objet (ne te fie pas à un seul mot : « coussinet de garde-robe » n'est pas une robe, « haut-parleur » n'est pas un haut). " +
     "Donne la catégorie la plus juste (exactement un nom de la liste), la sous-catégorie (exactement un nom de sa liste, ou \"Autres\"), et 3 à 5 autres noms courants en français que les gens au Mali utilisent pour cet objet (synonymes, ex. stabilisateur → trépied, support ; pas de répétition du nom). " +
@@ -333,7 +333,7 @@ async function classifyStep(limit = 100) {
   let moved = 0, ok = 0;
   for (const o of out) {
     const r = rows[Number(o.i)]; if (!r) continue;
-    const p = r.data; const isCj = r.id.startsWith("cj_");
+    const p = r.data; const isCj = r.id.startsWith("cj_") || r.id.startsWith("ae_");
     let cat = String(o.c || ""); if (!SNS_TAX[cat]) cat = p.category;
     if (isCj && cat && cat !== p.category && SNS_TAX[cat]) { p.category = cat; moved++; }
     const subs = SNS_TAX[p.category] || []; const sub = String(o.s || "");
