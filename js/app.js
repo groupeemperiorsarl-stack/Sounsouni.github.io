@@ -11886,7 +11886,7 @@ var GUEST_ALLOWED_ACTIONS = {
   "open-product": 1, "close-product": 1, "vt-back-shop": 1, "vt-go-market": 1, "modal-qty": 1, "select-color": 1, "select-size": 1,
   "imp-ship": 1, "imp-recv": 1, "imp-all": 1, "imp-desc": 1, "imp-step": 1, "imp-add": 1, "imp-buy": 1,
   "set-active-image": 1, "open-lightbox": 1, "close-lightbox": 1, "lightbox-next": 1, "lightbox-prev": 1,
-  "download-lightbox-image": 1, "share-product": 1, "view-cart-from-product": 1, "view-seller-shop": 1,
+  "download-lightbox-image": 1, "lb-zoom": 1, "share-product": 1, "view-cart-from-product": 1, "view-seller-shop": 1,
   "close-shop-page": 1, "cart-qty": 1, "remove-cart-item": 1, "continue-shopping": 1,
   "toggle-filter-panel": 1, "close-filter-panel": 1, "apply-filter-panel": 1, "reset-market-filters": 1,
   "set-category": 1, "set-market-sort": 1, "set-market-delay": 1, "set-sector-filter": 1, "toggle-market-filter": 1,
@@ -17664,7 +17664,7 @@ function snsImportDetail(p) {
   // 6. Total + boutons
   h += '<div id="imp-sum">' + snsImpSummary(p) + '</div>';
   var nModels = Object.keys(st.qty).filter(function (k) { return Number(st.qty[k]) > 0; }).length;
-  h += '<button class="btn-primary" style="margin-top:10px;" data-action="imp-add" data-value="' + p.id + '"' + (p.stock <= 0 ? ' disabled' : '') + '><i class="fa-solid fa-plus"></i> ' + (nModels > 1 ? 'Ajouter les ' + nModels + ' modèles au panier' : 'Ajouter au panier') + '</button>';
+  h += '<div style="display:flex;gap:8px;margin-top:10px;"><button class="btn-primary" style="flex:1;min-width:0;" data-action="imp-add" data-value="' + p.id + '"' + (p.stock <= 0 ? ' disabled' : '') + '><i class="fa-solid fa-plus"></i> ' + (nModels > 1 ? 'Ajouter les ' + nModels + ' modèles' : 'Ajouter au panier') + '</button><button class="pd-share" data-action="share-product" data-value="' + p.id + '"><i class="fa-solid fa-share-nodes"></i> Partager</button></div>';
   h += '<button class="btn-secondary" style="margin-top:8px;" data-action="imp-buy" data-value="' + p.id + '"' + (p.stock <= 0 ? ' disabled' : '') + '><i class="fa-solid fa-bolt"></i> Commander maintenant</button>';
   return h + '</div>';
 }
@@ -20288,7 +20288,6 @@ function renderProductModal() {
     html += '</div>';
   }
   html += '<button class="modal-close" data-action="close-product"><i class="fa-solid fa-xmark"></i></button>';
-  html += '<button class="modal-close" style="right:56px" data-action="share-product" data-value="' + p.id + '"><i class="fa-solid fa-share-nodes"></i></button>';
   html += '<div class="pd-layout"><div class="pd-media">';
   html += '<div class="modal-image swipeable-carousel" data-action="open-lightbox" data-value="' + p.id + '" data-index="' + state.activeImageIndex + '">';
   if (hasImages && p.images.length > 1) {
@@ -20452,6 +20451,7 @@ function renderProductModal() {
     html += '<div class="delivery-estimate"><i class="fa-solid fa-truck-fast"></i><span>' + t("pd_delivery_estimate") + '</span></div>';
     html += '<div style="display:flex;gap:8px;">';
     html += '<button class="btn-primary" style="flex:1;" data-action="add-cart" data-value="' + p.id + '" ' + (p.stock <= 0 ? 'disabled' : '') + '><i class="fa-solid fa-plus"></i> ' + t("pd_add_to_cart") + '</button>';
+    html += '<button class="pd-share" data-action="share-product" data-value="' + p.id + '"><i class="fa-solid fa-share-nodes"></i> Partager</button>';
     html += '<button class="btn-view-cart" data-action="view-cart-from-product">' + renderCartIcon(20) + (cartCount() > 0 ? '<span class="btn-view-cart-badge">' + cartCount() + '</span>' : '') + '</button>';
     html += '</div>';
     html += '<button class="btn-secondary" style="margin-top:10px;" data-action="buy-now" data-value="' + p.id + '" ' + (p.stock <= 0 ? 'disabled' : '') + '><i class="fa-solid fa-bolt"></i> ' + t("pd_buy_now") + '</button>';
@@ -20581,7 +20581,9 @@ function renderLightbox() {
   html += '<div class="lightbox-content">';
   html += '<button class="lightbox-close" data-action="close-lightbox"><i class="fa-solid fa-xmark"></i></button>';
   html += '<button class="lightbox-close" style="right:56px;padding:6px;min-width:28px;min-height:28px;" data-action="download-lightbox-image" data-value="' + esc(images[idx]) + '" title="Télécharger cette photo"><i class="fa-solid fa-download"></i></button>';
-  html += '<img loading="lazy" src="' + images[idx] + '" alt="' + esc(altLabel) + '" />';
+  html += '<div class="lb-stage" id="lb-stage"><img id="lb-img" src="' + images[idx] + '" alt="' + esc(altLabel) + '" draggable="false" /></div>';
+  html += '<div class="lb-zoom"><button data-action="lb-zoom" data-value="-1" aria-label="Dézoomer"><i class="fa-solid fa-minus"></i></button><span id="lb-zlab">×1</span><button data-action="lb-zoom" data-value="1" aria-label="Zoomer"><i class="fa-solid fa-plus"></i></button></div>';
+  setTimeout(snsLbApply, 0);
   if (images.length > 1) {
     html += '<button class="lightbox-nav prev" data-action="lightbox-prev"><i class="fa-solid fa-chevron-left"></i></button>';
     html += '<button class="lightbox-nav next" data-action="lightbox-next"><i class="fa-solid fa-chevron-right"></i></button>';
@@ -20590,6 +20592,51 @@ function renderLightbox() {
   html += '</div></div>';
   return html;
 }
+
+// ---------- ZOOM DE LA PHOTO (05/12/2026) ----------
+// Plein écran : écarter 2 doigts, double toucher, boutons ➕ ➖ ; glisser pour
+// déplacer. Limite ×4 (au-delà la photo devient floue). Le zoom est remis à ×1
+// à chaque changement de photo.
+var _lbZ = { s: 1, x: 0, y: 0, src: "" };
+function snsLbClamp() {
+  var st = document.getElementById("lb-stage"); if (!st) return;
+  _lbZ.s = Math.max(1, Math.min(4, _lbZ.s));
+  if (_lbZ.s === 1) { _lbZ.x = 0; _lbZ.y = 0; return; }
+  var mx = st.clientWidth * (_lbZ.s - 1) / 2, my = st.clientHeight * (_lbZ.s - 1) / 2;
+  _lbZ.x = Math.max(-mx, Math.min(mx, _lbZ.x)); _lbZ.y = Math.max(-my, Math.min(my, _lbZ.y));
+}
+function snsLbApply() {
+  var im = document.getElementById("lb-img"); if (!im) return;
+  if (im.getAttribute("src") !== _lbZ.src) { _lbZ = { s: 1, x: 0, y: 0, src: im.getAttribute("src") }; }
+  snsLbClamp();
+  im.style.transform = "translate(" + _lbZ.x + "px," + _lbZ.y + "px) scale(" + _lbZ.s + ")";
+  var l = document.getElementById("lb-zlab"); if (l) l.textContent = "×" + (Math.round(_lbZ.s * 10) / 10);
+}
+function snsLbZoom(d) { _lbZ.s = d > 0 ? Math.min(4, _lbZ.s + 1) : Math.max(1, _lbZ.s - 1); snsLbApply(); }
+(function () {
+  var t0 = null, lastTap = 0;
+  root.addEventListener("touchstart", function (e) {
+    if (!e.target.closest("#lb-stage")) return;
+    var a = e.touches[0], b = e.touches[1];
+    if (b) t0 = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), s: _lbZ.s };
+    else {
+      t0 = { px: a.clientX, py: a.clientY, x: _lbZ.x, y: _lbZ.y };
+      var now = Date.now();
+      if (now - lastTap < 300) { _lbZ.s = _lbZ.s > 1 ? 1 : 2.5; snsLbApply(); lastTap = 0; } else lastTap = now;
+    }
+  }, { passive: true });
+  root.addEventListener("touchmove", function (e) {
+    if (!t0 || !e.target.closest("#lb-stage")) return;
+    var a = e.touches[0], b = e.touches[1];
+    if (b && t0.d) { _lbZ.s = t0.s * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / t0.d; }
+    else if (!b && t0.px != null && _lbZ.s > 1) { _lbZ.x = t0.x + a.clientX - t0.px; _lbZ.y = t0.y + a.clientY - t0.py; }
+    else return;
+    if (e.cancelable) e.preventDefault();
+    snsLbApply();
+  }, { passive: false });
+  root.addEventListener("touchend", function (e) { if (!e.touches.length) t0 = null; else if (e.touches.length === 1) t0 = { px: e.touches[0].clientX, py: e.touches[0].clientY, x: _lbZ.x, y: _lbZ.y }; }, { passive: true });
+  root.addEventListener("wheel", function (e) { if (!e.target.closest("#lb-stage")) return; e.preventDefault(); _lbZ.s *= e.deltaY < 0 ? 1.15 : 0.87; snsLbApply(); }, { passive: false });
+})();
 
 // ---------- RENDER CHAT ----------
 function renderChatToggle() {
@@ -21740,7 +21787,7 @@ function removeTieredPricing(index) {
     touchStartY = e.touches[0].clientY;
   }, { passive: true });
   root.addEventListener("touchend", function(e) {
-    if (touchStartX === null || !state.lightboxImages || state.lightboxImages.length < 2) { touchStartX = null; return; }
+    if (touchStartX === null || _lbZ.s > 1 || e.touches.length || !state.lightboxImages || state.lightboxImages.length < 2) { touchStartX = null; return; }
     var dx = e.changedTouches[0].clientX - touchStartX;
     var dy = e.changedTouches[0].clientY - touchStartY;
     touchStartX = null;
@@ -24619,6 +24666,7 @@ root.addEventListener("click", function(e) {
       render(); break;
     }
     case "share-product": shareProduct(value); break;
+    case "lb-zoom": snsLbZoom(Number(value)); break;
     case "buy-now": {
       requirePasswordSetup("buyNow", { productId: value, qty: state.selectedQty, color: state.selectedColor, size: state.selectedSize });
       break;
