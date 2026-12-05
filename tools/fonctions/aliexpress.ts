@@ -322,10 +322,10 @@ async function classifyStep(limit = 100) {
     "Donne la catégorie la plus juste (exactement un nom de la liste), la sous-catégorie (exactement un nom de sa liste, ou \"Autres\"), et 3 à 5 autres noms courants en français que les gens au Mali utilisent pour cet objet (synonymes, ex. stabilisateur → trépied, support ; pas de répétition du nom). " +
     "Réponds UNIQUEMENT en JSON : [{\"i\":0,\"c\":\"catégorie\",\"s\":\"sous-catégorie\",\"k\":[\"mot\",...]}] pour toutes les lignes.\n" + list;
   let out: any[] | null = null, used = "";
-  const gms = await geminiModels(gk); const order = gms.filter((m: string) => !/lite/.test(m)).concat(gms.filter((m: string) => /lite/.test(m)));
+  const gms = await geminiModels(gk); const order = gms.filter((m: string) => !/lite/.test(m)); // jamais les modèles « lite » : ils sont réservés à l'import et aux vendeurs
   for (const model of order) {
     try {
-      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": gk }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.1, thinkingConfig: { thinkingBudget: 0 } } }), signal: AbortSignal.timeout(100000) });
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": gk }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: /lite/.test(model) ? { responseMimeType: "application/json", temperature: 0.1 } : { responseMimeType: "application/json", temperature: 0.1, thinkingConfig: { thinkingBudget: 0 } } }), signal: AbortSignal.timeout(100000) });
       if (!r.ok) { console.log("classify", model, r.status); continue; }
       const j = await r.json(); const o = JSON.parse(j.candidates[0].content.parts[0].text);
       if (Array.isArray(o) && o.length) { out = o; used = model; break; }
