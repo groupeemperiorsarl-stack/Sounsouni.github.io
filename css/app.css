@@ -5269,3 +5269,7 @@ html.sns-has-header main { padding-top: calc(var(--sns-header-h, 100px) + 14px) 
 .new-arrivals-scroll .product-image::before{animation:none!important;display:none!important}
 /* Recommandations : le nom et le prix restent au-dessus de la photo qui défile */
 .rb-shade{z-index:3}.rb-over,.rb-badge{z-index:4}
+/* Chaussures : Tous / Femme / Homme (option B) */
+.sns-gender{display:flex;background:#fff;border-radius:14px;padding:3px;margin:0 12px 8px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.sns-gender button{flex:1;border:0;background:none;padding:8px 4px;font-size:13px;font-weight:700;border-radius:11px;color:#2b3a2b;cursor:pointer;white-space:nowrap}
+.sns-gender button.on{background:linear-gradient(#2e7d32,#1b5e20);color:#fff}

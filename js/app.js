@@ -11940,7 +11940,7 @@ function cartOwnerId() {
 // se connecter, pour qu'aucun écran prévu pour un compte connecté ne
 // s'ouvre avec un visiteur.
 var GUEST_ALLOWED_ACTIONS = {
-  "cat-sub": 1,
+  "cat-sub": 1, "cat-gender": 1,
   "open-product": 1, "close-product": 1, "vt-back-shop": 1, "vt-go-market": 1, "modal-qty": 1, "select-color": 1, "select-size": 1,
   "imp-ship": 1, "imp-recv": 1, "imp-all": 1, "imp-desc": 1, "imp-step": 1, "imp-add": 1, "imp-buy": 1,
   "set-active-image": 1, "open-lightbox": 1, "close-lightbox": 1, "lightbox-next": 1, "lightbox-prev": 1,
@@ -13401,8 +13401,8 @@ snsLazyPro.loaderHtml = function () {
 function render() {
   // En revenant au marché depuis une catégorie ou une recherche, on efface
   // les filtres de prix, de délai et de promo.
-  if (window._snsLastView === "categoryPage" && state.view !== "categoryPage") state.catSub = "";
-  if (window._snsLastCat !== state.category) { state.catSub = ""; window._snsLastCat = state.category; }
+  if (window._snsLastView === "categoryPage" && state.view !== "categoryPage") { state.catSub = ""; state.catGender = ""; }
+  if (window._snsLastCat !== state.category) { state.catSub = ""; state.catGender = ""; window._snsLastCat = state.category; }
   if (window._snsLastView && window._snsLastView !== state.view && state.view === "market" && (window._snsLastView === "categoryPage" || window._snsLastView === "searchPage") && state.marketFilters) {
     var mf0 = state.marketFilters;
     if (mf0.priceMin || mf0.priceMax || mf0.maxDelay || mf0.onSaleOnly || mf0.inStockOnly) { mf0.priceMin = ""; mf0.priceMax = ""; mf0.maxDelay = ""; mf0.onSaleOnly = false; mf0.inStockOnly = false; }
@@ -17338,18 +17338,38 @@ function snsSubOf(p, cat) {
   }
   return "Autres";
 }
+// Chaussures : Tous / Femme / Homme, à combiner avec le type (option B, 05/12/2026).
+// Unisexe ou sans indication = dans les deux. Enfants = seulement « Tous ».
+var SNS_GENDER_CATS = { "Chaussures": 1 };
+function snsGenderOf(p) {
+  var n = ((p.name || "") + " " + (p.kw || "")).toLowerCase();
+  if (/unisex|homme et femme|femme et homme|hommes et femmes|couple|mixte/.test(n)) return "FH";
+  if (/enfant|bébé|garçon|fille\y|fillette|junior|kid/.test(n)) return "";
+  var f = /femme|dame|women|féminin|escarpin|talon/.test(n), h = /homme|\ymen\y|masculin/.test(n);
+  return (f || h) ? (f ? "F" : "") + (h ? "H" : "") : "FH"; // sans indication : pour tous
+}
+function snsGenderFilter(pr) {
+  var g = state.catGender; if (!g || !SNS_GENDER_CATS[state.category]) return pr;
+  return pr.filter(function (p) { return snsGenderOf(p).indexOf(g) !== -1; });
+}
+function renderGenderBar(cat) {
+  if (!SNS_GENDER_CATS[cat]) return "";
+  var g = state.catGender || "", o = [["", "Tous"], ["F", "👠 Femme"], ["H", "👞 Homme"]];
+  return '<div class="sns-gender">' + o.map(function (x) { return '<button class="' + (g === x[0] ? 'on' : '') + '" data-action="cat-gender" data-value="' + x[0] + '">' + x[1] + '</button>'; }).join("") + '</div>';
+}
 function renderSubBar(cat, products) {
   var list = SNS_SUBS[cat]; if (!list) return "";
+  products = snsGenderFilter(products);
   var cur = state.catSub || "", counts = {};
   for (var i = 0; i < products.length; i++) { var s = snsSubOf(products[i], cat); counts[s] = (counts[s] || 0) + 1; }
-  var h = '<div class="sns-subbar"><div class="sns-subbar-in">';
+  var h = '<div class="sns-subbar">' + renderGenderBar(cat) + '<div class="sns-subbar-in">';
   h += '<button class="sns-sub' + (!cur ? ' on' : '') + '" data-action="cat-sub" data-value=""><span class="e">✨</span>Tout</button>';
   list.forEach(function (s) { h += '<button class="sns-sub' + (cur === s[0] ? ' on' : '') + '" data-action="cat-sub" data-value="' + esc(s[0]) + '"><span class="e">' + s[1] + '</span>' + esc(s[0]) + '</button>'; });
   if (counts.Autres) h += '<button class="sns-sub' + (cur === "Autres" ? ' on' : '') + '" data-action="cat-sub" data-value="Autres"><span class="e">🔹</span>Autres</button>';
   return h + '</div></div>';
 }
 function snsCatProducts() {
-  var pr = filteredProducts();
+  var pr = snsGenderFilter(filteredProducts());
   if (state.catSub && SNS_SUBS[state.category]) { var c = state.category, sb0 = state.catSub; pr = pr.filter(function (p) { return snsSubOf(p, c) === sb0; }); }
   return pr;
 }
@@ -17362,7 +17382,8 @@ function snsCatMore() {
 function renderCategoryPage() {
   var catSt = state.category && state.category !== "Tout" ? (_catLoad[state.category] && _catLoad[state.category].offset ? _catLoad[state.category] : snsCatLoad(state.category)) : null;
   var allCat = filteredProducts();
-  var products = state.catSub && SNS_SUBS[state.category] ? allCat.filter(function (p) { return snsSubOf(p, state.category) === state.catSub; }) : allCat;
+  var products = snsGenderFilter(allCat);
+  if (state.catSub && SNS_SUBS[state.category]) products = products.filter(function (p) { return snsSubOf(p, state.category) === state.catSub; });
   // Même algorithme que le marché (goûts du client, ordre gelé pendant la visite).
   if (!state.marketFilters || !state.marketFilters.sortBy || state.marketFilters.sortBy === "boost") { try { products = sortMarketWithAlgorithm(products); } catch (eAlg) {} }
   var title = state.category !== "Tout" ? state.category : null;
@@ -17389,7 +17410,7 @@ function renderCategoryPage() {
     var priceF = !!(state.marketFilters && (state.marketFilters.priceMin || state.marketFilters.priceMax || state.marketFilters.onSaleOnly || state.marketFilters.maxDelay));
     var oF = state.originFilter && state.originFilter !== "all" ? state.originFilter : "";
     var shownTotal;
-    if (state.catSub) shownTotal = products.length + (catSt && !catSt.done ? "+" : "");
+    if (state.catSub || (state.catGender && SNS_GENDER_CATS[state.category])) shownTotal = products.length + (catSt && !catSt.done ? "+" : "");
     else if (catSt && catSt.done) shownTotal = String(products.length);
     else if (!catFiltered && catSt && catSt.total) shownTotal = String(Math.max(catSt.total, products.length));
     else if (!priceF && oF && snsCatCountFiltered(state.category, oF)) shownTotal = String(Math.max(_catCountF[state.category + "|" + oF], products.length));
@@ -22579,6 +22600,7 @@ root.addEventListener("click", function(e) {
   }
   if (action === "close-chat") { state.currentConversationId = null; state.currentAdminConvId = null; render(); return; }
   
+  if (action === "cat-gender") { state.catGender = value || ""; state.catShow = 24; var stg = _catLoad[state.category]; if (stg && !stg.done && !stg.busy) snsCatLoad(state.category); render(); return; }
   if (action === "cat-sub") { state.catSub = value || ""; state.catShow = 24; var stc = _catLoad[state.category]; if (stc && !stc.done && !stc.busy) snsCatLoad(state.category); render(); try { var bar = document.querySelector(".sns-subbar"); if (bar) { var r0 = bar.getBoundingClientRect(); if (r0.top < 0) window.scrollBy(0, r0.top - 70); } } catch (e) {} return; }
   if (action === "stf-open") { state.showRoleMenu = false; state.view = "staff"; state.staffTab = state.staffTab || ""; window.scrollTo(0, 0); render(); return; }
   if (SNS_PRO_ACTIONS[action] || String(action).indexOf("adm-pays-") === 0 || String(action).indexOf("stf-") === 0) snsRunProAction(e, btn, action, value, gdl, guestCartBefore, gNudgeShown, actionLabel);
