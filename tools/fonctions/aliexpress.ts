@@ -388,7 +388,7 @@ async function shopBotStep() {
       else if ((last.createdAt || now) - (prevSeller.createdAt || 0) <= 10 * 60000) at = now;
       else at = (last.createdAt || now) + rnd(10, 30) * 60000;
       st.night = false; if (botNight(at)) { at = botMorning(at); st.night = true; }
-      st.forMsg = last.id; st.dueAt = at; await putDoc("shopBot", row.id, st);
+      st.forMsg = last.id; st.dueAt = at; st.sent = 0; await putDoc("shopBot", row.id, st);
     }
     if (now >= st.dueAt && !st.sent) due.push({ row, conv, msgs, prod, st, shop: shops.find((x: any) => x.id === prod.cnShop) || { name: prod.shopName || "Shop", city: "Guangzhou" } });
   }
@@ -397,7 +397,7 @@ async function shopBotStep() {
   const items = [];
   for (const d of due.slice(0, 15)) {
     const full = d.prod.cj && d.prod.cj.pid ? await cjFullDesc(d.prod.cj.pid) : "";
-    items.push({ cid: d.row.id, shop: d.shop.name + " (" + (d.shop.city || "China") + ")", night: d.st.night,
+    items.push({ cid: d.row.id, shop: d.shop.name + " (" + (d.shop.city || "China") + ")", night: d.st.night, closed: !!(d.conv.botClosedAt && now - d.conv.botClosedAt < 3 * 86400000),
       product: { name: d.prod.name, colors: d.prod.colors || [], sizes: d.prod.sizes || [], description: String(d.prod.description || "").slice(0, 2500), original: full },
       history: d.msgs.slice(-12).map((m: any) => ({ from: m.senderId === BOT_SELLER ? "shop" : "customer", text: String(m.message || "").replace(/^\[\[p:[^\]]*\]\]\s*/, "") || (m.isVoice ? "[voice message]" : "") })) });
   }
@@ -409,7 +409,10 @@ async function shopBotStep() {
     "The shop knows nothing about delivery, shipping times, transport prices, payment, returns, guarantee or the company behind the app: for those, say shortly that this is handled in the Sounsouni app (options shown when ordering). Never give an address, phone number or contact outside the app. " +
     "Discount requests: price is already good, no discount (unless the information says otherwise); set alert only if the customer insists for a big order. Real disputes about an order: short, neutral, say you will check, set alert. If asked whether you are a robot or a real person: do not claim to be human and do not explain; brush it off like a busy seller and go back to the product ('Friend, tell me what you need for this item.'). " +
     "If night is true, start with a very short excuse for the late reply (time difference) — vary it, sometimes no excuse at all, never long. " +
-    "Reply in English (en) and give a faithful, natural French translation (fr) keeping the same tone. Return ONLY JSON: [{\"cid\":\"...\",\"en\":\"...\",\"fr\":\"...\",\"alert\":\"\"}].\n" + JSON.stringify(items);
+    "ENDING A TALK: when you end a talk (goodbye to a rude or time-wasting customer), set close:true. Say goodbye only ONE time in a whole conversation, never twice. " +
+    "If closed is true (you already ended the talk), behave like a real busy seller who ignores the person: set skip:true (no reply at all) for insults, provocations, mocking, 'are you a robot', jokes or any message that is not a serious, polite buying question. Only if the customer now asks a real polite question to buy (size, color, quantity, order) answer it normally and set close:false. " +
+    "skip:true means the shop sends nothing (then en and fr can be empty). " +
+    "Reply in English (en) and give a faithful, natural French translation (fr) keeping the same tone. Return ONLY JSON: [{\"cid\":\"...\",\"en\":\"...\",\"fr\":\"...\",\"alert\":\"\",\"close\":false,\"skip\":false}].\n" + JSON.stringify(items);
   let out: any[] | null = null;
   for (const model of await geminiModels(gk)) {
     try { const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": gk }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.8 } }), signal: AbortSignal.timeout(90000) });
@@ -418,12 +421,15 @@ async function shopBotStep() {
   if (!out) return { success: false, error: "gemini_unavailable", due: due.length };
   let sent = 0;
   for (const o of out) {
-    const d = due.find((x) => x.row.id === o.cid); if (!d || !o.en) continue;
+    const d = due.find((x) => x.row.id === o.cid); if (!d) continue;
+    // Le vendeur ignore le client (conversation déjà close + insulte, provocation…) : aucun message, on ne revient pas sur ce message.
+    if (o.skip || !o.en) { d.st.sent = 1; await putDoc("shopBot", d.row.id, d.st); continue; }
     const md = (await getDoc("conversationMessages", d.row.id)) || { conversationId: d.row.id, messages: [] };
     const lastNow = md.messages[md.messages.length - 1]; if (!lastNow || lastNow.id !== d.st.forMsg) continue; // le client a réécrit entre-temps : on recalculera
     md.messages.push({ id: crypto.randomUUID(), senderId: BOT_SELLER, senderName: d.shop.name, message: String(o.en).slice(0, 1500), translation: String(o.fr || "").slice(0, 1500), bot: 1, createdAt: Date.now(), read: false });
     await putDoc("conversationMessages", d.row.id, md);
     const c = { ...d.conv, lastMessageTime: Date.now(), unreadForBuyer: (d.conv.unreadForBuyer || 0) + 1 }; if (o.alert) c.aiAlert = String(o.alert).slice(0, 200);
+    if (o.close) c.botClosedAt = Date.now(); else delete c.botClosedAt;
     await putDoc("conversations", d.row.id, c);
     d.st.sent = 0; d.st.forMsg = "done:" + d.st.forMsg; await putDoc("shopBot", d.row.id, d.st);
     if (o.alert) await putDoc("staffLogs", "b" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), { at: Date.now(), by: "bot", name: d.shop.name, role: "boutique", kind: "boutique", ref: d.row.id, ok: false, note: "Message client à reprendre : " + String(o.alert).slice(0, 200) });
