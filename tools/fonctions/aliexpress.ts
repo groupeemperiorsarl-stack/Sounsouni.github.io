@@ -325,7 +325,7 @@ async function classifyStep(limit = 100) {
   const gms = await geminiModels(gk); const order = gms.filter((m: string) => !/lite/.test(m)).concat(gms.filter((m: string) => /lite/.test(m)));
   for (const model of order) {
     try {
-      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": gk }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.1 } }), signal: AbortSignal.timeout(110000) });
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": gk }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.1, thinkingConfig: { thinkingBudget: 0 } } }), signal: AbortSignal.timeout(100000) });
       if (!r.ok) { console.log("classify", model, r.status); continue; }
       const j = await r.json(); const o = JSON.parse(j.candidates[0].content.parts[0].text);
       if (Array.isArray(o) && o.length) { out = o; used = model; break; }
