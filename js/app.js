@@ -11472,7 +11472,24 @@ function maskPhoneNumbers(text) {
   return { cleaned: cleaned, hasPhone: found };
 }
 
-function sendMessage(conversationId, message) {
+// Carte d'article dans un message (05/12/2026) : le message commence par
+// [[p:<id>]]. Les chiffres de l'identifiant sont codés en lettres (~a = 0…)
+// pour que le masquage des numéros de téléphone ne les touche pas.
+function snsEncPid(id) { return String(id).replace(/[0-9]/g, function (d) { return "~" + "abcdefghij"[+d]; }); }
+function snsDecPid(s) { return String(s).replace(/~([a-j])/g, function (_, l) { return String("abcdefghij".indexOf(l)); }); }
+function snsSplitProductMsg(text) {
+  var m = /^\[\[p:([^\]]+)\]\]\s*/.exec(String(text || ""));
+  return m ? { pid: snsDecPid(m[1]), text: String(text).slice(m[0].length) } : { pid: null, text: text };
+}
+function snsChatProductCard(pid) {
+  var p = findProductById(pid);
+  var img = p && p.images && p.images[0] ? '<img src="' + esc(p.images[0]) + '" alt="" style="width:46px;height:46px;border-radius:10px;object-fit:cover;flex:0 0 auto;">' : '<div style="width:46px;height:46px;border-radius:10px;background:#e0e6dd;display:flex;align-items:center;justify-content:center;flex:0 0 auto;">🛍️</div>';
+  return '<div data-action="chat-open-product" data-value="' + esc(pid) + '" style="display:flex;gap:8px;align-items:center;background:#fff;color:#222;border-radius:10px;padding:6px;margin-bottom:6px;cursor:pointer;min-width:0;">' + img +
+    '<div style="font-size:11.5px;line-height:1.3;min-width:0;"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px;">' + esc(p ? p.name : "Article") + '</b>' +
+    (p ? '<span style="color:#1b5e20;font-weight:700;">' + money(p.price) + '</span><br>' : '') + '<span style="color:#1565c0;">Voir l\'article ›</span></div></div>';
+}
+
+function sendMessage(conversationId, message, attachPid) {
   if (!state.profile) return;
   var conv = null;
   for (var i = 0; i < state.conversations.length; i++) {
@@ -11485,6 +11502,7 @@ function sendMessage(conversationId, message) {
 
   var maskResult = maskPhoneNumbers(message);
   var cleanedMessage = maskResult.cleaned;
+  if (attachPid) cleanedMessage = "[[p:" + snsEncPid(attachPid) + "]]\n" + cleanedMessage;
 
   callConversationMessagesOperation({ operation: "send_message", conversationId: conversationId, message: cleanedMessage, hasPhoneNumber: maskResult.hasPhone }).then(function(res) {
     if (!res.success) { pushDebugLog("error", "Échec envoi message", JSON.stringify(res)); showToast("❌ Message non envoyé, réessaie."); return; }
@@ -20835,7 +20853,9 @@ function renderChatWidget() {
           html += '<div class="blocked-phone">' + t("chat_voice_warning") + '</div>';
         }
       } else {
-        html += esc(msg.message);
+        var spm = snsSplitProductMsg(msg.message);
+        if (spm.pid) html += snsChatProductCard(spm.pid);
+        html += esc(spm.text);
         // Boutique chinoise : message d'origine en anglais + traduction française dessous.
         if (msg.translation) html += '<div style="margin-top:6px;padding-top:6px;border-top:1px dashed rgba(0,0,0,.18);font-size:13px;opacity:.92;">🌐 ' + esc(msg.translation) + '</div>';
         if (msg.hasPhoneNumber) {
@@ -22565,11 +22585,18 @@ root.addEventListener("click", function(e) {
   else switch (action) {
     case "imp-arrived": { if (confirm("Confirmer : le colis est arrivé à Bamako ?")) snsImpOp("arrived", value); return; }
     case "imp-retry": { snsImpOp("retry", value); return; }
+    case "chat-open-product": {
+      state.chatOpen = false; state.view = "market";
+      if (findProductById(value)) { state.detailProductId = value; render(); }
+      else { window._pendingProductLink = value; render(); try { openPendingProductLink(); } catch (e) {} }
+      break;
+    }
     case "chat-seller": {
       var pChat = findProductById(value);
       if (pChat) {
         var convId = createConversation(pChat.id, pChat.sellerId);
         state.currentConversationId = convId;
+        state.chatAttachProduct = state.detailProductId === pChat.id ? { conv: convId, pid: pChat.id } : null;
         state.chatOpen = true;
         render();
         setTimeout(function() { var container = document.getElementById('chatMessages'); if (container) container.scrollTop = container.scrollHeight; }, 100);
@@ -26414,7 +26441,10 @@ root.addEventListener("click", function(e) {
       var inputChat = document.getElementById('chatInput');
       if (inputChat && inputChat.value.trim()) {
         if (state.currentConversationId) {
-          sendMessage(state.currentConversationId, inputChat.value.trim());
+          // « Contacter le vendeur » depuis une fiche : le 1er message part avec la carte de l'article.
+          var att = state.chatAttachProduct && state.chatAttachProduct.conv === state.currentConversationId ? state.chatAttachProduct.pid : null;
+          state.chatAttachProduct = null;
+          sendMessage(state.currentConversationId, inputChat.value.trim(), att);
         } else if (state.currentAdminConvId) {
           sendAdminConvMessage(state.currentAdminConvId, inputChat.value.trim(), false);
         }

@@ -399,7 +399,7 @@ async function shopBotStep() {
     const full = d.prod.cj && d.prod.cj.pid ? await cjFullDesc(d.prod.cj.pid) : "";
     items.push({ cid: d.row.id, shop: d.shop.name + " (" + (d.shop.city || "China") + ")", night: d.st.night,
       product: { name: d.prod.name, colors: d.prod.colors || [], sizes: d.prod.sizes || [], description: String(d.prod.description || "").slice(0, 2500), original: full },
-      history: d.msgs.slice(-12).map((m: any) => ({ from: m.senderId === BOT_SELLER ? "shop" : "customer", text: m.message || (m.isVoice ? "[voice message]" : "") })) });
+      history: d.msgs.slice(-12).map((m: any) => ({ from: m.senderId === BOT_SELLER ? "shop" : "customer", text: String(m.message || "").replace(/^\[\[p:[^\]]*\]\]\s*/, "") || (m.isVoice ? "[voice message]" : "") })) });
   }
   const prompt = "You are a friendly salesperson working in a small shop in China that sells on the Sounsouni app (customers are in Mali). Write the next reply of the shop for EACH conversation below.\n" +
     "Rules: write like a real busy shop employee — short, warm, natural, varied wording, sometimes an emoji, never robotic or repetitive (look at the shop's earlier messages and never reuse the same phrases). " +

@@ -134,7 +134,7 @@ __lzPro.renderAdminConversationViewModal = function renderAdminConversationViewM
       var fromBuyer = msg.senderId === conv.buyerId;
       html += '<div style="margin-bottom:8px;text-align:' + (fromBuyer ? 'left' : 'right') + ';">';
       html += '<div style="font-size:9.5px;color:var(--text-dim);margin-bottom:2px;">' + esc(msg.senderName) + '</div>';
-      html += '<div style="display:inline-block;max-width:82%;padding:6px 10px;border-radius:10px;font-size:12px;background:' + (fromBuyer ? 'var(--bg-card)' : 'var(--accent)') + ';color:' + (fromBuyer ? 'var(--text-primary)' : '#fff') + ';">' + esc(msg.message) + (msg.hasPhoneNumber ? '<div style="font-size:10px;margin-top:2px;">🔒 Numéro masqué</div>' : '') + '</div>';
+      html += '<div style="display:inline-block;max-width:82%;padding:6px 10px;border-radius:10px;font-size:12px;background:' + (fromBuyer ? 'var(--bg-card)' : 'var(--accent)') + ';color:' + (fromBuyer ? 'var(--text-primary)' : '#fff') + ';">' + (function (sp) { return (sp.pid ? snsChatProductCard(sp.pid) : '') + esc(sp.text); })(snsSplitProductMsg(msg.message)) + (msg.hasPhoneNumber ? '<div style="font-size:10px;margin-top:2px;">🔒 Numéro masqué</div>' : '') + '</div>';
       html += '<div style="font-size:9px;color:var(--text-dim);margin-top:2px;">' + fmtDateTime(msg.createdAt) + '</div>';
       html += '</div>';
     }
@@ -4444,7 +4444,7 @@ __lzPro.renderAdminAccountDetail = function renderAdminAccountDetail(accountId) 
         for (var mI = 0; mI < revealedMsgs.length; mI++) {
           var rm = revealedMsgs[mI];
           html += '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:4px 0;">';
-          html += '<div style="font-size:12px;flex:1;"><strong>' + esc(rm.senderName || "") + '</strong> — ' + (rm.isVoice ? '🎤 Message vocal' : esc(rm.message)) + (rm.editedByAdmin ? ' <span style="font-size:9.5px;color:var(--text-dim);">(modifié par Admin)</span>' : '') + '<div style="font-size:9.5px;color:var(--text-dim);">' + fmtDateTime(rm.createdAt) + '</div></div>';
+          html += '<div style="font-size:12px;flex:1;"><strong>' + esc(rm.senderName || "") + '</strong> — ' + (rm.isVoice ? '🎤 Message vocal' : (function (sp) { return (sp.pid ? snsChatProductCard(sp.pid) : '') + esc(sp.text); })(snsSplitProductMsg(rm.message))) + (rm.editedByAdmin ? ' <span style="font-size:9.5px;color:var(--text-dim);">(modifié par Admin)</span>' : '') + '<div style="font-size:9.5px;color:var(--text-dim);">' + fmtDateTime(rm.createdAt) + '</div></div>';
           if (state.adminIsOwner) {
             html += '<div style="display:flex;gap:4px;flex-shrink:0;">';
             if (!rm.isVoice) html += '<button class="link-btn" style="padding:4px;" data-action="admin-edit-message" data-value="' + cv.id + '" data-msg="' + rm.id + '"><i class="fa-solid fa-pen"></i></button>';
