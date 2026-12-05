@@ -303,6 +303,49 @@ async function trBundle(name: string, keys: string[], desc: string): Promise<{ n
   const ds = desc ? await trGoogle(desc) : "";
   return { name: nm, keys: keys.map((k, i) => (ks[i] || k).trim()), desc: ds };
 }
+
+// ---------- RELECTURE DES ARTICLES (05/12/2026) ----------
+// Gemini relit le nom de chaque article (par paquets de 100) et donne : la bonne catégorie,
+// la sous-catégorie, et 3 à 5 autres noms français courants (ex. « trépied » pour un
+// « stabilisateur ») pour la recherche. Les articles importés (cj_) peuvent changer de
+// catégorie ; ceux des vendeurs gardent la leur (on ne touche qu'à la sous-catégorie et aux mots-clés).
+const SNS_TAX: Record<string, string[]> = {"Mode Femme": ["Abayas & voiles", "Ensembles & tailleurs", "Robes", "Combinaisons", "Hauts & chemises", "Pantalons & jeans", "Jupes", "Vestes & blazers", "Lingerie", "Nuit & bain", "Sacs & accessoires"], "Mode Homme": ["Chemises", "T-shirts & polos", "Pantalons & jeans", "Shorts", "Costumes & vestes", "Survêtements & sweats", "Tenues africaines", "Sous-vêtements", "Accessoires"], "Chaussures": ["Baskets", "Sandales & tongs", "Chaussures de ville", "Talons", "Bottes", "Enfants"], "Bijoux & Accessoires": ["Colliers", "Bracelets", "Bagues", "Boucles d'oreilles", "Montres", "Lunettes", "Sacs & portefeuilles", "Cheveux"], "Beauté & Cosmétiques": ["Maquillage", "Soins du visage", "Soins du corps", "Cheveux & perruques", "Ongles", "Cils", "Parfums", "Appareils"], "Électronique & Téléphones": ["Téléphones", "Tablettes", "Écouteurs & audio", "Montres connectées", "Chargeurs & câbles", "Coques & protections", "Caméras & sécurité", "TV & vidéo", "Énergie solaire", "Drones & gadgets"], "Informatique": ["Ordinateurs", "Écrans", "Composants", "Claviers & souris", "Réseau & internet", "Impression", "Stockage", "Accessoires"], "Électroménager": ["Boulangerie & pâtisserie", "Cuisine", "Froid & glace", "Climatisation & ventilation", "Lavage & entretien", "Soins & beauté", "Énergie & pompes", "Couture"], "Cuisine & Ustensiles": ["Casseroles & poêles", "Couteaux & découpe", "Vaisselle", "Rangement", "Pâtisserie", "Ustensiles", "Bouteilles & thermos"], "Maison & Décoration": ["Linge de lit", "Rideaux & tapis", "Éclairage", "Décoration", "Rangement", "Salle de bain", "Meubles"], "Bébé & Puériculture": ["Vêtements bébé", "Repas", "Sommeil", "Sorties & transport", "Bain & soins", "Jouets & éveil", "Maman"], "Jouets & Jeux": ["Consoles & jeux vidéo", "Téléguidés", "Jeux de société", "Peluches & poupées", "Construction", "Éducatifs", "Plein air"], "Sport & Loisirs": ["Football", "Basket", "Raquettes", "Sports de combat", "Musculation & fitness", "Vélos", "Natation", "Camping & pêche", "Tenues de sport"], "Automobile & Moto": ["Motos & véhicules", "Pneus & jantes", "Pièces moto", "Pièces auto", "Audio & électronique", "Accessoires intérieur", "Entretien & outils", "Casques & équipement"], "Bricolage & Outillage": ["Élevage", "Agriculture", "Jardin", "Outils électriques", "Électricité & éclairage", "Mesure", "Outils à main", "Quincaillerie"], "Bureautique & Fournitures": ["Meubles de bureau", "Machines de bureau", "Papeterie", "Classement", "Scolaire", "Tableaux"], "Santé & Bien-être": ["Massage", "Mesure & contrôle", "Soutien & orthèses", "Soins dentaires", "Mobilité", "Bien-être"]};
+async function classifyStep(limit = 100) {
+  const gk = Deno.env.get("GEMINI_API_KEY"); if (!gk) return { success: false, error: "no_gemini" };
+  const { data } = await db().from("app_data").select("id,data").eq("collection", "products").is("data->ckv", null).order("id").limit(limit);
+  const rows = (data || []).filter((r: any) => r.data && r.data.name);
+  if (!rows.length) return { success: true, done: true, n: 0 };
+  const list = rows.map((r: any, i: number) => i + "|" + (r.id.startsWith("cj_") ? "*" : "") + String(r.data.category || "") + "|" + String(r.data.name).slice(0, 140)).join("\n");
+  const prompt = "Tu ranges les articles d'une boutique en ligne au Mali. Voici les catégories et leurs sous-catégories (JSON) : " + JSON.stringify(SNS_TAX) +
+    "\nPour CHAQUE ligne « numéro|catégorie actuelle|nom », lis le nom en entier et comprends ce qu'est vraiment l'objet (ne te fie pas à un seul mot : « coussinet de garde-robe » n'est pas une robe, « haut-parleur » n'est pas un haut). " +
+    "Donne la catégorie la plus juste (exactement un nom de la liste), la sous-catégorie (exactement un nom de sa liste, ou \"Autres\"), et 3 à 5 autres noms courants en français que les gens au Mali utilisent pour cet objet (synonymes, ex. stabilisateur → trépied, support ; pas de répétition du nom). " +
+    "Réponds UNIQUEMENT en JSON : [{\"i\":0,\"c\":\"catégorie\",\"s\":\"sous-catégorie\",\"k\":[\"mot\",...]}] pour toutes les lignes.\n" + list;
+  let out: any[] | null = null, used = "";
+  for (const model of await geminiModels(gk)) {
+    try {
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": gk }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.1 } }), signal: AbortSignal.timeout(110000) });
+      if (!r.ok) { console.log("classify", model, r.status); continue; }
+      const j = await r.json(); const o = JSON.parse(j.candidates[0].content.parts[0].text);
+      if (Array.isArray(o) && o.length) { out = o; used = model; break; }
+    } catch (e) { console.log("classify err", String(e)); }
+  }
+  if (!out) return { success: false, error: "gemini_unavailable" };
+  let moved = 0, ok = 0;
+  for (const o of out) {
+    const r = rows[Number(o.i)]; if (!r) continue;
+    const p = r.data; const isCj = r.id.startsWith("cj_");
+    let cat = String(o.c || ""); if (!SNS_TAX[cat]) cat = p.category;
+    if (isCj && cat && cat !== p.category && SNS_TAX[cat]) { p.category = cat; moved++; }
+    const subs = SNS_TAX[p.category] || []; const sub = String(o.s || "");
+    p.sub = subs.includes(sub) ? sub : "Autres";
+    p.kw = (Array.isArray(o.k) ? o.k : []).map((x: any) => String(x).toLowerCase().trim()).filter((x: string) => x && x.length < 40).slice(0, 5).join(", ");
+    p.ckv = 1; ok++;
+    await db().from("app_data").update({ data: p, updated_at: new Date().toISOString() }).eq("collection", "products").eq("id", r.id);
+  }
+  // Lignes oubliées par l'IA : on les marque quand même pour ne pas boucler.
+  for (const r of rows) if (!r.data.ckv) { r.data.ckv = 1; await db().from("app_data").update({ data: r.data }).eq("collection", "products").eq("id", r.id); }
+  return { success: true, n: rows.length, ok, moved, model: used };
+}
 // Entrepôt de réception en Chine (agent Sounsouni) : réglage « import_hubs ».
 async function cnHub() { const h = await getDoc("settings", "import_hubs"); return h && h.cn && h.cn.address ? h.cn : null; }
 const CJ_DEF = { cnRatePerKg: 10000, cnMinD: 18, cnMaxD: 25 };
@@ -696,6 +739,7 @@ Deno.serve(async (req) => {
     if (b.op === "import" && b.source === "cj" && Array.isArray(b.plan)) return json({ success: true, ...(await cjImport(b.plan.slice(0, 20), await pricingCfg())) });
     // File d'import : traitée par petits morceaux par la tâche automatique (toutes les 3 min).
     if (b.op === "queue_add" && Array.isArray(b.items)) { const q = (await getDoc("settings", "import_queue")) || { id: "import_queue", items: [] }; for (const it of b.items) q.items.push({ source: it.source || "cj", kw: String(it.kw), cat: String(it.cat), n: Number(it.n) || 50, got: 0, maxUsd: Number(it.maxUsd) || 0, minUsd: Number(it.minUsd) || 0, must: it.must || undefined }); await putDoc("settings", "import_queue", q); return json({ success: true, pending: q.items.filter((x: any) => !x.done).length }); }
+    if (b.op === "classify_step") return json(await classifyStep(Number(b.limit) || 100));
     if (b.op === "queue_step") {
       // Plusieurs petits mots-clés par passage (≈ 100 s max), pour aller plus vite.
       const t0 = Date.now(); const done: any[] = []; const c0 = await pricingCfg();

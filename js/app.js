@@ -12021,7 +12021,7 @@ function filteredProducts(skipValueFilters) {
     if (snsMarketSplit() && !state.shopFilterSellerId && !state.search.trim() && p.sellerType !== "international" && snsProductCountry(p) !== snsViewerCountry() && snsViewerHasProducts()) continue;
     var matchCat = state.category === "Tout" || p.category === state.category;
     var search = state.search.trim();
-    var matchSearch = !search || p.name.toLowerCase().indexOf(search.toLowerCase()) !== -1 || p.shopName.toLowerCase().indexOf(search.toLowerCase()) !== -1 || (p.barcode || "") === search;
+    var matchSearch = !search || p.name.toLowerCase().indexOf(search.toLowerCase()) !== -1 || String(p.kw || "").indexOf(search.toLowerCase()) !== -1 || String(p.shopName || "").toLowerCase().indexOf(search.toLowerCase()) !== -1 || (p.barcode || "") === search;
     if (!matchCat || !matchSearch) continue;
     if (state.shopFilterSellerId && (String(state.shopFilterSellerId).indexOf("cn:") === 0 ? p.cnShop !== state.shopFilterSellerId.slice(3) : p.sellerId !== state.shopFilterSellerId)) continue;
     if (state.sectorFilter) {
@@ -17255,6 +17255,8 @@ var _snsSubRx = {};
 function snsSubsFor(cat) { return SNS_SUBS[cat] || null; }
 function snsSubOf(p, cat) {
   var list = SNS_SUBS[cat]; if (!list) return "";
+  // Sous-catégorie donnée par la relecture IA (champ « sub ») si elle existe.
+  if (p && p.sub) { if (p.sub === "Autres") return "Autres"; for (var k0 = 0; k0 < list.length; k0++) if (list[k0][0] === p.sub) return p.sub; }
   var n = String(p && p.name || "");
   for (var i = 0; i < list.length; i++) {
     var rx = _snsSubRx[cat + i] || (_snsSubRx[cat + i] = new RegExp(list[i][2].replace(/\\y/g, "\\b"), "i"));
@@ -28417,7 +28419,7 @@ function searchProductsOnServer(term) {
   if (!trimmed || trimmed === _lastServerSearchTerm || _productsFullyLoaded) return;
   _lastServerSearchTerm = trimmed;
   sb.from("app_data").select("*").eq("collection", "products")
-    .ilike("data->>name", "%" + trimmed + "%")
+    .or("data->>name.ilike.%" + trimmed.replace(/[,()]/g, " ") + "%,data->>kw.ilike.%" + trimmed.replace(/[,()]/g, " ").toLowerCase() + "%")
     .limit(100)
     .then(function(res) {
       if (res.error || !res.data) { console.error("Échec de la recherche côté serveur :", res.error); return; }
