@@ -312,16 +312,18 @@ async function trBundle(name: string, keys: string[], desc: string): Promise<{ n
 const SNS_TAX: Record<string, string[]> = {"Mode Femme": ["Abayas & voiles", "Ensembles & tailleurs", "Robes", "Combinaisons", "Hauts & chemises", "Pantalons & jeans", "Jupes", "Vestes & blazers", "Lingerie", "Nuit & bain", "Sacs & accessoires"], "Mode Homme": ["Chemises", "T-shirts & polos", "Pantalons & jeans", "Shorts", "Costumes & vestes", "Survêtements & sweats", "Tenues africaines", "Sous-vêtements", "Accessoires"], "Chaussures": ["Baskets", "Sandales & tongs", "Chaussures de ville", "Talons", "Bottes", "Enfants"], "Bijoux & Accessoires": ["Colliers", "Bracelets", "Bagues", "Boucles d'oreilles", "Montres", "Lunettes", "Sacs & portefeuilles", "Cheveux"], "Beauté & Cosmétiques": ["Maquillage", "Soins du visage", "Soins du corps", "Cheveux & perruques", "Ongles", "Cils", "Parfums", "Appareils"], "Électronique & Téléphones": ["Téléphones", "Tablettes", "Écouteurs & audio", "Montres connectées", "Chargeurs & câbles", "Coques & protections", "Caméras & sécurité", "TV & vidéo", "Énergie solaire", "Drones & gadgets"], "Informatique": ["Ordinateurs", "Écrans", "Composants", "Claviers & souris", "Réseau & internet", "Impression", "Stockage", "Accessoires"], "Électroménager": ["Boulangerie & pâtisserie", "Cuisine", "Froid & glace", "Climatisation & ventilation", "Lavage & entretien", "Soins & beauté", "Énergie & pompes", "Couture"], "Cuisine & Ustensiles": ["Casseroles & poêles", "Couteaux & découpe", "Vaisselle", "Rangement", "Pâtisserie", "Ustensiles", "Bouteilles & thermos"], "Maison & Décoration": ["Linge de lit", "Rideaux & tapis", "Éclairage", "Décoration", "Rangement", "Salle de bain", "Meubles"], "Bébé & Puériculture": ["Vêtements bébé", "Repas", "Sommeil", "Sorties & transport", "Bain & soins", "Jouets & éveil", "Maman"], "Jouets & Jeux": ["Consoles & jeux vidéo", "Téléguidés", "Jeux de société", "Peluches & poupées", "Construction", "Éducatifs", "Plein air"], "Sport & Loisirs": ["Football", "Basket", "Raquettes", "Sports de combat", "Musculation & fitness", "Vélos", "Natation", "Camping & pêche", "Tenues de sport"], "Automobile & Moto": ["Motos & véhicules", "Pneus & jantes", "Pièces moto", "Pièces auto", "Audio & électronique", "Accessoires intérieur", "Entretien & outils", "Casques & équipement"], "Bricolage & Outillage": ["Élevage", "Agriculture", "Jardin", "Outils électriques", "Électricité & éclairage", "Mesure", "Outils à main", "Quincaillerie"], "Bureautique & Fournitures": ["Meubles de bureau", "Machines de bureau", "Papeterie", "Classement", "Scolaire", "Tableaux"], "Santé & Bien-être": ["Massage", "Mesure & contrôle", "Soutien & orthèses", "Soins dentaires", "Mobilité", "Bien-être"]};
 async function classifyStep(limit = 100) {
   const gk = Deno.env.get("GEMINI_API_KEY"); if (!gk) return { success: false, error: "no_gemini" };
-  const { data } = await db().from("app_data").select("id,data").eq("collection", "products").is("data->ckv", null).order("id").limit(limit);
+  // 2e passage (ckv 2) : sans montrer la catégorie actuelle (elle influençait l'IA), modèle plus fort.
+  const { data } = await db().from("app_data").select("id,data").eq("collection", "products").or("data->ckv.is.null,data->>ckv.eq.1").order("id").limit(limit);
   const rows = (data || []).filter((r: any) => r.data && r.data.name);
   if (!rows.length) return { success: true, done: true, n: 0 };
-  const list = rows.map((r: any, i: number) => i + "|" + ((r.id.startsWith("cj_") || r.id.startsWith("ae_")) ? "*" : "") + String(r.data.category || "") + "|" + String(r.data.name).slice(0, 140)).join("\n");
+  const list = rows.map((r: any, i: number) => i + "|" + String(r.data.name).slice(0, 160)).join("\n");
   const prompt = "Tu ranges les articles d'une boutique en ligne au Mali. Voici les catégories et leurs sous-catégories (JSON) : " + JSON.stringify(SNS_TAX) +
-    "\nPour CHAQUE ligne « numéro|catégorie actuelle|nom », lis le nom en entier et comprends ce qu'est vraiment l'objet (ne te fie pas à un seul mot : « coussinet de garde-robe » n'est pas une robe, « haut-parleur » n'est pas un haut). " +
+    "\nPour CHAQUE ligne « numéro|nom », lis le nom en entier et comprends ce qu'est vraiment l'objet (ne te fie pas à un seul mot : « coussinet de garde-robe » n'est pas une robe, « haut-parleur » n'est pas un haut). " +
     "Donne la catégorie la plus juste (exactement un nom de la liste), la sous-catégorie (exactement un nom de sa liste, ou \"Autres\"), et 3 à 5 autres noms courants en français que les gens au Mali utilisent pour cet objet (synonymes, ex. stabilisateur → trépied, support ; pas de répétition du nom). " +
     "Réponds UNIQUEMENT en JSON : [{\"i\":0,\"c\":\"catégorie\",\"s\":\"sous-catégorie\",\"k\":[\"mot\",...]}] pour toutes les lignes.\n" + list;
   let out: any[] | null = null, used = "";
-  for (const model of await geminiModels(gk)) {
+  const gms = await geminiModels(gk); const order = gms.filter((m: string) => !/lite/.test(m)).concat(gms.filter((m: string) => /lite/.test(m)));
+  for (const model of order) {
     try {
       const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": gk }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.1 } }), signal: AbortSignal.timeout(110000) });
       if (!r.ok) { console.log("classify", model, r.status); continue; }
@@ -339,11 +341,11 @@ async function classifyStep(limit = 100) {
     const subs = SNS_TAX[p.category] || []; const sub = String(o.s || "");
     p.sub = subs.includes(sub) ? sub : "Autres";
     p.kw = (Array.isArray(o.k) ? o.k : []).map((x: any) => String(x).toLowerCase().trim()).filter((x: string) => x && x.length < 40).slice(0, 5).join(", ");
-    p.ckv = 1; ok++;
+    p.ckv = 2; ok++;
     await db().from("app_data").update({ data: p, updated_at: new Date().toISOString() }).eq("collection", "products").eq("id", r.id);
   }
   // Lignes oubliées par l'IA : on les marque quand même pour ne pas boucler.
-  for (const r of rows) if (!r.data.ckv) { r.data.ckv = 1; await db().from("app_data").update({ data: r.data }).eq("collection", "products").eq("id", r.id); }
+  for (const r of rows) if (r.data.ckv !== 2) { r.data.ckv = 2; await db().from("app_data").update({ data: r.data }).eq("collection", "products").eq("id", r.id); }
   return { success: true, n: rows.length, ok, moved, model: used };
 }
 
