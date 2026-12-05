@@ -346,6 +346,88 @@ async function classifyStep(limit = 100) {
   for (const r of rows) if (!r.data.ckv) { r.data.ckv = 1; await db().from("app_data").update({ data: r.data }).eq("collection", "products").eq("id", r.id); }
   return { success: true, n: rows.length, ok, moved, model: used };
 }
+
+// ---------- VENDEURS DES BOUTIQUES CHINOISES (05/12/2026) ----------
+// Toutes les 5 min : Gemini répond, en anglais avec traduction française, aux clients qui écrivent
+// aux boutiques chinoises (articles importés de « Sounsouni Officiel »). Délais « humains » au hasard :
+// 1er contact 15–45 min ; client qui répond dans les 10 min → prochain passage ; sinon 10–30 min.
+// Nuit (23 h–7 h Bamako) : réponse le matin entre 7 h et 9 h, avec une petite excuse variée.
+// La boutique ne connaît QUE ses produits : livraison, paiement, Sounsouni → « tout se passe dans l'application ».
+// Si quelqu'un de l'équipe répond à la main, le robot se tait 24 h dans cette conversation.
+const BOT_SELLER = "sounsouni-officiel";
+const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+function botNight(t: number) { const h = new Date(t).getUTCHours(); return h >= 23 || h < 7; }
+function botMorning(t: number) { const d = new Date(t); if (d.getUTCHours() >= 23) d.setUTCDate(d.getUTCDate() + 1); d.setUTCHours(7, 0, 0, 0); return d.getTime() + rnd(0, 120) * 60000; }
+async function cjFullDesc(pid: string) {
+  const k = "desc_" + pid; const c = await getDoc("importMeta", k); if (c && c.text) return c.text;
+  try { const r: any = await cj("product/query", undefined, { pid }); const d = r && r.data; if (!d) return "";
+    const t = String(d.description || "").replace(/<img[^>]*>/gi, "").replace(/<\/(li|p|div|br)>|<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\n\s*\n+/g, "\n").trim().slice(0, 6000);
+    const extra = "Material: " + (d.materialNameEn || "") + ". Packing: " + (d.packingNameEn || "") + ". Weight(g): " + (d.productWeight || "") + ".";
+    const text = t + "\n" + extra; await putDoc("importMeta", k, { text, at: Date.now() }); return text;
+  } catch { return ""; }
+}
+async function shopBotStep() {
+  const gk = Deno.env.get("GEMINI_API_KEY"); const now = Date.now();
+  const { data: convs } = await db().from("app_data").select("id,data").eq("collection", "conversations").eq("data->>sellerId", BOT_SELLER).gte("updated_at", new Date(now - 3 * 86400000).toISOString()).limit(200);
+  const shops = ((await getDoc("settings", "china_shops")) || {}).list || [];
+  const due: any[] = [];
+  for (const row of convs || []) {
+    const conv = row.data; if (!conv || conv.aiOff) continue;
+    const md = await getDoc("conversationMessages", row.id); const msgs: any[] = (md && md.messages) || []; if (!msgs.length) continue;
+    const last = msgs[msgs.length - 1];
+    if (last.senderId === BOT_SELLER) continue;
+    if (msgs.some((m: any) => m.senderId === BOT_SELLER && !m.bot && now - (m.createdAt || 0) < 86400000)) continue; // l'équipe a pris la main
+    const prod = conv.productId ? await getDoc("products", conv.productId) : null; if (!prod || !prod.cnShop) continue;
+    const st = (await getDoc("shopBot", row.id)) || { id: row.id };
+    if (st.forMsg !== last.id) {
+      const prevSeller = [...msgs].reverse().find((m: any) => m.senderId === BOT_SELLER);
+      let at: number;
+      if (!prevSeller) at = (last.createdAt || now) + rnd(15, 45) * 60000;
+      else if ((last.createdAt || now) - (prevSeller.createdAt || 0) <= 10 * 60000) at = now;
+      else at = (last.createdAt || now) + rnd(10, 30) * 60000;
+      st.night = false; if (botNight(at)) { at = botMorning(at); st.night = true; }
+      st.forMsg = last.id; st.dueAt = at; await putDoc("shopBot", row.id, st);
+    }
+    if (now >= st.dueAt && !st.sent) due.push({ row, conv, msgs, prod, st, shop: shops.find((x: any) => x.id === prod.cnShop) || { name: prod.shopName || "Shop", city: "Guangzhou" } });
+  }
+  if (!due.length) return { success: true, due: 0 };
+  if (!gk) return { success: false, error: "no_gemini" };
+  const items = [];
+  for (const d of due.slice(0, 15)) {
+    const full = d.prod.cj && d.prod.cj.pid ? await cjFullDesc(d.prod.cj.pid) : "";
+    items.push({ cid: d.row.id, shop: d.shop.name + " (" + (d.shop.city || "China") + ")", night: d.st.night,
+      product: { name: d.prod.name, colors: d.prod.colors || [], sizes: d.prod.sizes || [], description: String(d.prod.description || "").slice(0, 2500), original: full },
+      history: d.msgs.slice(-12).map((m: any) => ({ from: m.senderId === BOT_SELLER ? "shop" : "customer", text: m.message || (m.isVoice ? "[voice message]" : "") })) });
+  }
+  const prompt = "You are a friendly salesperson working in a small shop in China that sells on the Sounsouni app (customers are in Mali). Write the next reply of the shop for EACH conversation below.\n" +
+    "Rules: write like a real busy shop employee — short, warm, natural, varied wording, sometimes an emoji, never robotic or repetitive (look at the shop's earlier messages and never reuse the same phrases). " +
+    "Answer ONLY from the product information given (description, original description, colors, sizes). Never invent features, stock, prices, discounts or delays. If the answer is not in the information, say you will check and get back soon, and set alert to a short French reason. " +
+    "The shop knows nothing about delivery, shipping times, prices of transport, payment, returns, guarantee or the company behind the app: for those, say kindly that everything is handled in the Sounsouni app (options shown when ordering). Never give an address, phone number or contact outside the app. " +
+    "For complaints, angry customers, disputes or discount requests: stay calm, say you will check, and set alert. If asked whether you are a robot or a real person, do not claim to be human: gently steer back to helping with the product. " +
+    "If night is true, start with a short, natural apology for the late reply (time difference / day just starting) — use a different wording each time, and sometimes just a warm greeting instead. " +
+    "Reply in English (en) and give a faithful, natural French translation (fr). Return ONLY JSON: [{\"cid\":\"...\",\"en\":\"...\",\"fr\":\"...\",\"alert\":\"\"}].\n" + JSON.stringify(items);
+  let out: any[] | null = null;
+  for (const model of await geminiModels(gk)) {
+    try { const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": gk }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.9 } }), signal: AbortSignal.timeout(90000) });
+      if (!r.ok) { console.log("bot", model, r.status); continue; } const j = await r.json(); const o = JSON.parse(j.candidates[0].content.parts[0].text); if (Array.isArray(o)) { out = o; break; } } catch (e) { console.log("bot err", String(e)); }
+  }
+  if (!out) return { success: false, error: "gemini_unavailable", due: due.length };
+  let sent = 0;
+  for (const o of out) {
+    const d = due.find((x) => x.row.id === o.cid); if (!d || !o.en) continue;
+    const md = (await getDoc("conversationMessages", d.row.id)) || { conversationId: d.row.id, messages: [] };
+    const lastNow = md.messages[md.messages.length - 1]; if (!lastNow || lastNow.id !== d.st.forMsg) continue; // le client a réécrit entre-temps : on recalculera
+    md.messages.push({ id: crypto.randomUUID(), senderId: BOT_SELLER, senderName: d.shop.name, message: String(o.en).slice(0, 1500), translation: String(o.fr || "").slice(0, 1500), bot: 1, createdAt: Date.now(), read: false });
+    await putDoc("conversationMessages", d.row.id, md);
+    const c = { ...d.conv, lastMessageTime: Date.now(), unreadForBuyer: (d.conv.unreadForBuyer || 0) + 1 }; if (o.alert) c.aiAlert = String(o.alert).slice(0, 200);
+    await putDoc("conversations", d.row.id, c);
+    d.st.sent = 0; d.st.forMsg = "done:" + d.st.forMsg; await putDoc("shopBot", d.row.id, d.st);
+    if (o.alert) await putDoc("staffLogs", "b" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), { at: Date.now(), by: "bot", name: d.shop.name, role: "boutique", kind: "boutique", ref: d.row.id, ok: false, note: "Message client à reprendre : " + String(o.alert).slice(0, 200) });
+    fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/send-push-fcm", { method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") }, body: JSON.stringify({ userId: d.conv.buyerId, title: d.shop.name, body: String(o.fr || o.en).slice(0, 120) }) }).catch(() => {});
+    sent++;
+  }
+  return { success: true, due: due.length, sent };
+}
 // Entrepôt de réception en Chine (agent Sounsouni) : réglage « import_hubs ».
 async function cnHub() { const h = await getDoc("settings", "import_hubs"); return h && h.cn && h.cn.address ? h.cn : null; }
 const CJ_DEF = { cnRatePerKg: 10000, cnMinD: 18, cnMaxD: 25 };
@@ -739,6 +821,7 @@ Deno.serve(async (req) => {
     if (b.op === "import" && b.source === "cj" && Array.isArray(b.plan)) return json({ success: true, ...(await cjImport(b.plan.slice(0, 20), await pricingCfg())) });
     // File d'import : traitée par petits morceaux par la tâche automatique (toutes les 3 min).
     if (b.op === "queue_add" && Array.isArray(b.items)) { const q = (await getDoc("settings", "import_queue")) || { id: "import_queue", items: [] }; for (const it of b.items) q.items.push({ source: it.source || "cj", kw: String(it.kw), cat: String(it.cat), n: Number(it.n) || 50, got: 0, maxUsd: Number(it.maxUsd) || 0, minUsd: Number(it.minUsd) || 0, must: it.must || undefined }); await putDoc("settings", "import_queue", q); return json({ success: true, pending: q.items.filter((x: any) => !x.done).length }); }
+    if (b.op === "shop_bot_step") return json(await shopBotStep());
     if (b.op === "classify_step") return json(await classifyStep(Number(b.limit) || 100));
     if (b.op === "queue_step") {
       // Plusieurs petits mots-clés par passage (≈ 100 s max), pour aller plus vite.

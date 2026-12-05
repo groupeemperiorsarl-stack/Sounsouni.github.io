@@ -20733,6 +20733,8 @@ function renderChatWidget() {
         }
       } else {
         html += esc(msg.message);
+        // Boutique chinoise : message d'origine en anglais + traduction française dessous.
+        if (msg.translation) html += '<div style="margin-top:6px;padding-top:6px;border-top:1px dashed rgba(0,0,0,.18);font-size:13px;opacity:.92;">🌐 ' + esc(msg.translation) + '</div>';
         if (msg.hasPhoneNumber) {
           html += '<div class="blocked-phone">' + t("chat_number_hidden") + '</div>';
         }
