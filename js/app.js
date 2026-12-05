@@ -16656,7 +16656,7 @@ function renderRecommendationsCircles(items) {
     for (var q = i; q < extra.length && queue.length < 6; q += Math.max(1, n)) queue.push(extra[q]);
     var img = '<span class="rb-emoji">' + (p.emoji || '🛍️') + '</span>';
     if (p.images && p.images.length) {
-      img = '<div class="rb-slides" data-n="' + queue.length + '">';
+      img = '<div class="rb-slides" data-n="' + queue.length + '"><div class="rb-blur" style="background-image:url(\'' + esc(p.images[0]) + '\')"></div>';
       queue.forEach(function (qp, si) {
         var sAttr = snsThumbSrc(qp.images && qp.images[0] ? qp.images[0] : "");
         img += '<img class="rb-slide' + (si === 0 ? ' on' : '') + '" data-pid="' + esc(qp.id) + '" data-name="' + esc(productDisplayName(qp)) + '" data-price="' + esc(money(qp.price, qp.country, state.profile ? state.profile.country : null)) + '" data-shop="' + esc(qp.shopName || '') + '" ' + (si === 0 ? 'loading="lazy" ' + sAttr : sAttr.replace(/^src=/, 'data-src=')) + ' alt="" style="object-position:' + imagePositionCss(qp.imagePositions, 0) + ';" />';
@@ -22052,6 +22052,27 @@ root.addEventListener("touchstart", function(e) {
 // défiler le reste du marché — c'est justement ce travail en arrière-plan
 // qui pouvait donner une sensation de "tirage" pendant le défilement. Un
 // seul observateur, réutilisé et réappliqué après chaque rendu.
+// ---------- Lueur : UNE case à la fois (05/12/2026) ----------
+// Avant, la lueur traversait toute la section d'un coup (toutes les photos
+// ensemble). Maintenant elle passe sur une seule case, puis une autre au
+// hasard (jamais deux fois de suite la même), toutes les 1,6 s.
+(function () {
+  var last = null;
+  setInterval(function () {
+    if (document.hidden) return;
+    var cells = [];
+    document.querySelectorAll(".brand-fx-glint .na-shuffle-slot, .brand-fx-glint .rb-item").forEach(function (c) {
+      var r = c.getBoundingClientRect(); if (r.bottom > 0 && r.top < innerHeight && r.width) cells.push(c);
+    });
+    if (!cells.length) return;
+    var pick = cells[Math.floor(Math.random() * cells.length)];
+    if (pick === last && cells.length > 1) pick = cells[(cells.indexOf(pick) + 1) % cells.length];
+    last = pick;
+    pick.classList.remove("sns-glint1"); void pick.offsetWidth; pick.classList.add("sns-glint1");
+    setTimeout(function () { pick.classList.remove("sns-glint1"); }, 1300);
+  }, 1600);
+})();
+
 // ---------- « Recommandé pour vous » : photos qui défilent ----------
 // Coup de cœur toutes les 2,5 s, les autres toutes les 5 s, avec un éclat
 // lumineux à chaque changement. Seulement quand la section est à l'écran.
@@ -22072,6 +22093,8 @@ root.addEventListener("touchstart", function(e) {
       var pr = item.querySelector(".rb-price, .rb-price-inline"); if (pr) pr.textContent = im.dataset.price || "";
       var sh = item.querySelector(".rb-shop-name"); if (sh) sh.textContent = im.dataset.shop || "";
     }
+    // Fond flou (05/12/2026) : la même photo, floutée, remplit la case autour de la photo entière.
+    var bl = box.querySelector(".rb-blur"); if (bl) bl.style.backgroundImage = "url('" + (im.getAttribute("src") || im.dataset.src || "") + "')";
     box.classList.remove("flash"); void box.offsetWidth; box.classList.add("flash");
   }
   setInterval(function () {

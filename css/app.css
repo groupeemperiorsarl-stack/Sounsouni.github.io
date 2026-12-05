@@ -5256,3 +5256,12 @@ html.sns-has-header main { padding-top: calc(var(--sns-header-h, 100px) + 14px) 
 .lightbox-content .lightbox-nav.prev{left:10px}.lightbox-content .lightbox-nav.next{left:auto;right:10px}
 .lightbox-overlay{background:#000}.lightbox-content .lightbox-counter{z-index:3;color:#fff}
 .sns-upd-ov{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9000;display:flex;align-items:center;justify-content:center;padding:16px}.sns-upd{background:var(--bg-card,#fff);border-radius:20px;padding:22px 18px;max-width:340px;width:100%;text-align:center}.sns-upd b{font-size:17px}.sns-upd p{font-size:13.5px;color:var(--text-dim,#555);margin:8px 0 14px}.sns-upd-later{border:0;background:none;color:var(--text-dim,#777);font-size:13px;margin-top:10px;padding:8px;cursor:pointer}
+/* Recommandations : photo entière + fond flou (option B, 05/12/2026) */
+.rb-slides .rb-blur{position:absolute;inset:-24px;background-size:cover;background-position:center;filter:blur(16px) saturate(1.1);transform:scale(1.1);z-index:0;transition:background-image .6s}
+.rb-photo .rb-slides .rb-slide{object-fit:contain}
+.rb-slides .rb-shine{z-index:3}
+/* Lueur : une seule case à la fois */
+.brand-fx-glint:has(.na-shuffle-slot)::after,.brand-fx-glint:has(.rb-item)::after{display:none!important}
+.sns-glint1{position:relative;overflow:hidden}
+.sns-glint1::after{content:"";position:absolute;top:0;left:-60%;width:45%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.5),transparent);transform:skewX(-18deg);animation:snsGlint1 1.2s ease-in-out;pointer-events:none;z-index:5;border-radius:inherit}
+@keyframes snsGlint1{from{left:-60%}to{left:140%}}
