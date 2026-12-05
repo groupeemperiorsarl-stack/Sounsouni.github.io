@@ -5255,3 +5255,4 @@ html.sns-has-header main { padding-top: calc(var(--sns-header-h, 100px) + 14px) 
 .lightbox-content .lightbox-nav{bottom:auto;top:50%;margin-top:-24px;z-index:4}
 .lightbox-content .lightbox-nav.prev{left:10px}.lightbox-content .lightbox-nav.next{left:auto;right:10px}
 .lightbox-overlay{background:#000}.lightbox-content .lightbox-counter{z-index:3;color:#fff}
+.sns-upd-ov{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9000;display:flex;align-items:center;justify-content:center;padding:16px}.sns-upd{background:var(--bg-card,#fff);border-radius:20px;padding:22px 18px;max-width:340px;width:100%;text-align:center}.sns-upd b{font-size:17px}.sns-upd p{font-size:13.5px;color:var(--text-dim,#555);margin:8px 0 14px}.sns-upd-later{border:0;background:none;color:var(--text-dim,#777);font-size:13px;margin-top:10px;padding:8px;cursor:pointer}

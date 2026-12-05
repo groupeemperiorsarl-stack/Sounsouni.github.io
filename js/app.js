@@ -9829,6 +9829,32 @@ function handleIncomingAppLink(url) {
   try { if (AppPlugin.addListener) AppPlugin.addListener("appUrlOpen", function(ev) { if (ev && ev.url) handleIncomingAppLink(ev.url); }); } catch (e) {}
 })();
 
+// ---------- MISE À JOUR DE L'APPLICATION ANDROID (05/12/2026) ----------
+// À l'ouverture, l'appli compare son numéro de version avec celui du site
+// (apk-version.json). Si elle est plus ancienne : fenêtre « Mise à jour
+// disponible ». « Plus tard » = elle revient 24 h après, à la prochaine ouverture.
+var SNS_UPD_LATER = "sns_upd_later";
+function snsCheckAppUpdate() {
+  var C = window.Capacitor, A = C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.App;
+  if (!A || !A.getInfo) return;
+  A.getInfo().then(function (info) {
+    var mine = Number(info && info.build) || 0; if (!mine) return;
+    return fetch("https://sounsouni.pro/apk-version.json?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (v) {
+      if (!(v && Number(v.build) > mine)) return;
+      var later = 0; try { later = Number(localStorage.getItem(SNS_UPD_LATER)) || 0; } catch (e) {}
+      if (Date.now() - later < 24 * 3600e3) return;
+      state.showAppUpdate = true; render();
+    });
+  }).catch(function () {});
+}
+setTimeout(snsCheckAppUpdate, 4000);
+function renderAppUpdate() {
+  return '<div class="sns-upd-ov"><div class="sns-upd"><div style="font-size:40px">🚀</div><b>Mise à jour disponible</b>' +
+    '<p>Une nouvelle version de Sounsouni est prête. Vos données restent intactes.</p>' +
+    '<button class="btn-primary" data-action="upd-now">Mettre à jour maintenant</button>' +
+    '<button class="sns-upd-later" data-action="upd-later">Plus tard</button></div></div>';
+}
+
 function openPendingProductLink() {
   var pid = window._pendingProductLink;
   if (!pid || !state.products || !state.products.length) return;
@@ -11886,7 +11912,7 @@ var GUEST_ALLOWED_ACTIONS = {
   "open-product": 1, "close-product": 1, "vt-back-shop": 1, "vt-go-market": 1, "modal-qty": 1, "select-color": 1, "select-size": 1,
   "imp-ship": 1, "imp-recv": 1, "imp-all": 1, "imp-desc": 1, "imp-step": 1, "imp-add": 1, "imp-buy": 1,
   "set-active-image": 1, "open-lightbox": 1, "close-lightbox": 1, "lightbox-next": 1, "lightbox-prev": 1,
-  "download-lightbox-image": 1, "lb-zoom": 1, "share-product": 1, "view-cart-from-product": 1, "view-seller-shop": 1,
+  "download-lightbox-image": 1, "lb-zoom": 1, "upd-now": 1, "upd-later": 1, "share-product": 1, "view-cart-from-product": 1, "view-seller-shop": 1,
   "close-shop-page": 1, "cart-qty": 1, "remove-cart-item": 1, "continue-shopping": 1,
   "toggle-filter-panel": 1, "close-filter-panel": 1, "apply-filter-panel": 1, "reset-market-filters": 1,
   "set-category": 1, "set-market-sort": 1, "set-market-delay": 1, "set-sector-filter": 1, "toggle-market-filter": 1,
@@ -11995,6 +12021,7 @@ function renderGuestShell() {
   if (state.detailProductId) html += renderProductModal();
   if (state.showFilterPanel) html += renderFilterPanel();
   if (state.lightboxOpen) html += renderLightbox();
+  if (state.showAppUpdate) html += renderAppUpdate();
   if (state.showGuestAuthPrompt) html += renderGuestAuthPrompt();
   if (state.showGuestLanguageSheet) html += renderGuestLanguageSheet();
   if (state.showGuestInstallGuide) html += renderGuestInstallGuide();
@@ -13817,6 +13844,7 @@ function buildHTML() {
   if (state.toastMsg) html += '<div class="toast">' + esc(state.toastMsg) + '</div>';
   if (state.showDownloadNudge) html += renderDownloadNudge();
   if (state.lightboxOpen) html += renderLightbox();
+  if (state.showAppUpdate) html += renderAppUpdate();
   if (state.showDocPasswordModal) html += renderDocPasswordModal();
   if (state.showAppDownloadContact) html += renderAppDownloadContactModal();
   if (state.chatOpen) html += renderChatWidget();
@@ -24667,6 +24695,13 @@ root.addEventListener("click", function(e) {
     }
     case "share-product": shareProduct(value); break;
     case "lb-zoom": snsLbZoom(Number(value)); break;
+    case "upd-later": try { localStorage.setItem(SNS_UPD_LATER, String(Date.now())); } catch (e) {} state.showAppUpdate = false; render(); break;
+    case "upd-now": {
+      state.showAppUpdate = false; render();
+      var UC = window.Capacitor, UB = UC && UC.Plugins && UC.Plugins.Browser, uu = "https://sounsouni.pro/app-release.apk?v=" + Date.now();
+      if (UB && UB.open) UB.open({ url: uu }).catch(function () { window.open(uu, "_system"); }); else window.open(uu, "_blank");
+      break;
+    }
     case "buy-now": {
       requirePasswordSetup("buyNow", { productId: value, qty: state.selectedQty, color: state.selectedColor, size: state.selectedSize });
       break;
