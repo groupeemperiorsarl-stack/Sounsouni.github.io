@@ -1,8 +1,15 @@
-[{
-      "relation": ["delegate_permission/common.handle_all_urls"],
-      "target": {
-        "namespace": "android_app",
-        "package_name": "io.github.groupeemperiorsarl_stack.twa",
-        "sha256_cert_fingerprints": ["48:A1:52:C5:6A:AE:9B:F9:2C:B0:6D:22:D2:F5:03:8B:39:C8:F6:E5:00:40:C0:94:8F:3A:F2:9B:22:74:7B:BD"]
-      }
-    }]
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.github.groupeemperiorsarl_stack.twa",
+      "sha256_cert_fingerprints": [
+        "48:A1:52:C5:6A:AE:9B:F9:2C:B0:6D:22:D2:F5:03:8B:39:C8:F6:E5:00:40:C0:94:8F:3A:F2:9B:22:74:7B:BD",
+        "AF:19:E4:2C:15:7E:19:9D:AB:04:76:C3:FD:3C:82:EB:8C:27:5A:28:C8:94:39:EE:4F:27:90:38:14:0F:27:E9"
+      ]
+    }
+  }
+]

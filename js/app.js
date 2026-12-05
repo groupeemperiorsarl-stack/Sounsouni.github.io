@@ -9834,7 +9834,18 @@ function openPendingProductLink() {
   if (!pid || !state.products || !state.products.length) return;
   var prod = null;
   for (var i = 0; i < state.products.length; i++) { if (state.products[i].id === pid) { prod = state.products[i]; break; } }
-  if (!prod) return;
+  // Article pas encore en mémoire (le marché ne charge qu'une partie des
+  // 6 000 articles) : on le demande au serveur, puis on l'ouvre. Avant, le
+  // lien restait en attente et le visiteur tombait sur le marché.
+  if (!prod) {
+    if (window._pendingFetch === pid || typeof sb === "undefined" || !sb) return;
+    window._pendingFetch = pid;
+    sb.from("app_data").select("data").eq("collection", "products").eq("id", pid).maybeSingle().then(function (r) {
+      if (r && r.data && r.data.data) { var d = r.data.data; d.id = d.id || pid; state.products.push(d); render(); }
+      else window._pendingProductLink = null;
+    }, function () { window._pendingFetch = null; });
+    return;
+  }
   // Visiteur du site : on attend seulement le choix de la langue (la
   // présentation est passée : il vient voir un article précis).
   if (!state.profile && guestModeAllowed()) {
