@@ -11969,7 +11969,7 @@ var GUEST_ALLOWED_ACTIONS = {
   "open-product": 1, "close-product": 1, "vt-back-shop": 1, "vt-go-market": 1, "modal-qty": 1, "select-color": 1, "select-size": 1,
   "imp-ship": 1, "imp-recv": 1, "imp-all": 1, "imp-desc": 1, "imp-step": 1, "imp-add": 1, "imp-buy": 1,
   "set-active-image": 1, "open-lightbox": 1, "close-lightbox": 1, "lightbox-next": 1, "lightbox-prev": 1,
-  "download-lightbox-image": 1, "lb-zoom": 1, "upd-now": 1, "upd-later": 1, "share-product": 1, "view-cart-from-product": 1, "view-seller-shop": 1,
+  "download-lightbox-image": 1, "lb-zoom": 1, "rd-zoom": 1, "upd-now": 1, "upd-later": 1, "share-product": 1, "view-cart-from-product": 1, "view-seller-shop": 1,
   "close-shop-page": 1, "cart-qty": 1, "remove-cart-item": 1, "continue-shopping": 1,
   "toggle-filter-panel": 1, "close-filter-panel": 1, "apply-filter-panel": 1, "reset-market-filters": 1,
   "set-category": 1, "set-market-sort": 1, "set-market-delay": 1, "set-sector-filter": 1, "toggle-market-filter": 1,
@@ -17718,6 +17718,9 @@ function snsImportDetail(p) {
     h += '<div class="imp-top"><div>Prix de l\'article : <b>' + m(artP) + '</b></div><div class="imp-top-l">Livraison à partir de' + modeL + ' : <b>' + m(shipP) + '</b></div><div class="imp-top-l" style="font-size:.85em;opacity:.8">Total : <b>' + m(artP + shipP) + '</b></div></div>'; }
   h += snsImpDescription(p, st);
   // 1. Mode d'envoi (toujours les deux : fret aérien standard et express)
+  // Partie lisible (06/12/2026) : fond blanc, taille du texte réglable (A− / A+ ou 2 doigts).
+  var rz = snsRdZoom();
+  h += '<div class="sns-rd" id="sns-rd" style="zoom:' + rz + ';"><div class="sns-rd-z"><span>Taille du texte</span><button data-action="rd-zoom" data-value="-1" aria-label="Texte plus petit">A−</button><button data-action="rd-zoom" data-value="1" aria-label="Texte plus grand" style="font-size:17px;">A+</button></div>';
   h += '<div class="imp-label">Mode d\'envoi depuis la Chine</div><div class="imp-modes' + (p.sea && Number(p.sea.price) > 0 ? ' three' : '') + '">';
   h += '<button class="imp-mode' + (st.ship === "standard" ? ' on' : '') + '" data-action="imp-ship" data-value="standard"><b>✈️ Standard aérien</b><span>Fret aérien · ' + esc(snsImpDelay(p, "standard")) + '</span>' + (split ? '<i>Transport + ' + m(snsImpShip(p, "standard")) + '</i>' : '') + '<em>' + m(getTieredPrice(p, 1, null, "standard")) + '</em></button>';
   h += '<button class="imp-mode' + (st.ship === "express" ? ' on' : '') + (hasExp && !expBlock ? '' : ' off') + '" data-action="imp-ship" data-value="express"><b>⚡ Express aérien</b><span>Fret aérien rapide · ' + esc(snsImpDelay(p, "express")) + '</span>' + (split && hasExp ? '<i>Transport + ' + m(snsImpShip(p, "express")) + '</i>' : '') + '<em>' + (expBlock ? 'Indisponible' : hasExp ? m(getTieredPrice(p, 1, null, "express")) : 'Bientôt') + '</em></button>';
@@ -17780,8 +17783,22 @@ function snsImportDetail(p) {
   var nModels = Object.keys(st.qty).filter(function (k) { return Number(st.qty[k]) > 0; }).length;
   h += '<div style="display:flex;gap:8px;margin-top:10px;"><button class="btn-primary" style="flex:1;min-width:0;" data-action="imp-add" data-value="' + p.id + '"' + (p.stock <= 0 ? ' disabled' : '') + '><i class="fa-solid fa-plus"></i> ' + (nModels > 1 ? 'Ajouter les ' + nModels + ' modèles' : 'Ajouter au panier') + '</button><button class="pd-share" data-action="share-product" data-value="' + p.id + '"><i class="fa-solid fa-share-nodes"></i> Partager</button></div>';
   h += '<button class="btn-secondary" style="margin-top:8px;" data-action="imp-buy" data-value="' + p.id + '"' + (p.stock <= 0 ? ' disabled' : '') + '><i class="fa-solid fa-bolt"></i> Commander maintenant</button>';
-  return h + '</div>';
+  return h + '</div></div>';
 }
+var SNS_RD_MIN = 1, SNS_RD_MAX = 1.6;
+function snsRdZoom() { if (state.rdZoom == null) { var v = 1; try { v = Number(localStorage.getItem("sns_rd_zoom")) || 1; } catch (e) {} state.rdZoom = Math.min(SNS_RD_MAX, Math.max(SNS_RD_MIN, v)); } return Math.round(state.rdZoom * 100) / 100; }
+function snsRdSet(z, live) {
+  z = Math.min(SNS_RD_MAX, Math.max(SNS_RD_MIN, z)); state.rdZoom = z;
+  var el = document.getElementById("sns-rd"); if (el) el.style.zoom = z;
+  if (!live) { try { localStorage.setItem("sns_rd_zoom", String(z)); } catch (e) {} }
+}
+// Deux doigts sur la partie lisible = texte plus grand / plus petit.
+(function () {
+  var t0 = null;
+  document.addEventListener("touchstart", function (e) { if (e.touches.length === 2 && e.target.closest && e.target.closest("#sns-rd")) { var a = e.touches[0], b = e.touches[1]; t0 = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: snsRdZoom() }; } }, { passive: true });
+  document.addEventListener("touchmove", function (e) { if (!t0 || e.touches.length !== 2) return; var a = e.touches[0], b = e.touches[1]; if (e.cancelable) e.preventDefault(); snsRdSet(t0.z * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / t0.d, true); }, { passive: false });
+  document.addEventListener("touchend", function (e) { if (t0 && e.touches.length < 2) { t0 = null; snsRdSet(state.rdZoom, false); } }, { passive: true });
+})();
 function snsImpDescription(p, st) {
   var d = p.details, intro = "", specs = [], tips = "";
   if (d && d.intro) { intro = d.intro; specs = d.specs || []; tips = d.tips || ""; }
@@ -24815,6 +24832,7 @@ root.addEventListener("click", function(e) {
     }
     case "share-product": shareProduct(value); break;
     case "lb-zoom": snsLbZoom(Number(value)); break;
+    case "rd-zoom": snsRdSet(snsRdZoom() + (Number(value) > 0 ? 0.2 : -0.2)); break;
     case "upd-later": try { localStorage.setItem(SNS_UPD_LATER, String(Date.now())); } catch (e) {} state.showAppUpdate = false; render(); break;
     case "upd-now": {
       state.showAppUpdate = false; render();
