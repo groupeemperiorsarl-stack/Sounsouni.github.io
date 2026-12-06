@@ -17753,14 +17753,8 @@ function snsImportDetail(p) {
   var tp = getTieredPrice(p, q1, null, st.ship), sp = split ? snsImpShip(p, st.ship) : 0;
   var mname = st.ship === "sea" ? "Maritime" : st.ship === "express" ? "Express aérien" : "Standard aérien";
   if (split) {
-    h += '<div class="imp-price"><div class="imp-bk-t">Prix par pièce (' + mname + ')</div><div class="imp-bk"><span>Prix de l\'article</span><b>' + m(tp - sp) + '</b><span>Transport jusqu\'à Bamako</span><b>+ ' + m(sp) + '</b><span class="t">Total par pièce</span><b class="t">' + m(tp) + '</b></div><div class="imp-price-note">Disponible à notre siège de <b>Bougouba</b>.</div></div>';
-    var t0 = p.transport || {};
-    if (st.ship !== "sea" && Number(t0.kgReal) > 0) {
-      var gr = function (k) { return Math.round(Number(k) * 1000) + " g"; };
-      h += Number(t0.kgBilled) > Number(t0.kgReal) + 0.001
-        ? '<div class="imp-info">⚖️ <b>Poids compté : ' + gr(t0.kgBilled) + '</b> (poids réel : ' + gr(t0.kgReal) + ').<br>En avion, un article encombrant est compté selon la place qu\'il prend dans l\'avion, pas seulement selon son poids.</div>'
-        : '<div class="imp-info">⚖️ Poids : <b>' + gr(t0.kgReal) + '</b></div>';
-    }
+    h += '<div class="imp-price"><div class="imp-bk-t">Prix par pièce (' + mname + ')</div><div class="imp-bk"><span>Prix de l\'article</span><b>' + m(tp - sp) + '</b><span>Transport depuis l\'usine ou le magasin jusqu\'à Bamako, tout frais compris</span><b>+ ' + m(sp) + '</b><span class="t">Total par pièce</span><b class="t">' + m(tp) + '</b></div><div class="imp-price-note">Disponible à notre siège de <b>Bougouba</b>.</div></div>';
+    // Le poids n'est plus affiché (06/12/2026) : le prix dépend aussi du volume, le poids induirait en erreur.
   } else {
     h += '<div class="imp-price"><div class="imp-price-main">' + m(tp) + ' <small>/ pièce</small></div><div class="imp-price-note">Prix <b>article + transport jusqu\'à Bamako</b> compris · disponible à notre siège de <b>Bougouba</b></div></div>';
   }
