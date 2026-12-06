@@ -5298,7 +5298,7 @@ __lzPro.renderAdminGateModal = function renderAdminGateModal() {
   html += '<input class="input" value="' + esc(state.adminGateUser) + '" data-bind="adminGateUser" placeholder="' + t("ag_username_placeholder") + '" />';
   html += '<label class="field-label">' + t("pw_gate_login_label") + '</label>';
   html += '<div style="position:relative;">';
-  html += '<input class="input" type="' + (state.adminGatePassVisible ? 'text' : 'password') + '" value="' + esc(state.adminGatePass) + '" data-bind="adminGatePass" placeholder="' + t("pw_gate_login_label") + '" style="padding-right:44px;" />';
+  html += '<input class="input" type="' + (state.adminGatePassVisible ? 'text' : 'password') + '" value="' + esc(state.adminGatePass) + '" data-bind="adminGatePass" placeholder="' + t("pw_gate_login_label") + '" style="padding-right:44px;" enterkeyhint="go" onkeydown="if(event.key===\'Enter\'){event.preventDefault();this.blur();var b=document.querySelector(\'[data-action=submit-admin-gate]\');if(b)b.click();}" />';
   html += '<button type="button" data-action="toggle-admin-pass-visible" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text-dim);"><i class="fa-solid ' + (state.adminGatePassVisible ? 'fa-eye-slash' : 'fa-eye') + '"></i></button>';
   html += '</div>';
   if (state.adminGateError) {
