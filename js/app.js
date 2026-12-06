@@ -9883,6 +9883,20 @@ function snsCheckAppUpdate() {
   }).catch(function () {});
 }
 setTimeout(snsCheckAppUpdate, 4000);
+// Aperçu de la description depuis le marché (option B, 06/12/2026).
+function snsPlainDesc(p) {
+  var d = String(p.description || "").replace(/<br\s*\/?>|<\/(p|div|li)>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
+  return d.replace(/\n{3,}/g, "\n\n").trim();
+}
+function renderDescPeek() {
+  var p = findProductById(state.peekId); if (!p) return "";
+  var d = snsPlainDesc(p);
+  return '<div class="sns-peek-ov" data-action="desc-peek-close"></div><div class="sns-peek" role="dialog" aria-label="Description">' +
+    '<button class="sns-peek-x" data-action="desc-peek-close" aria-label="Fermer"><i class="fa-solid fa-xmark"></i></button>' +
+    '<div class="sns-peek-h">' + (p.images && p.images[0] ? '<img src="' + esc(p.images[0]) + '" alt="">' : '') + '<div style="min-width:0;"><b>' + esc(productDisplayName(p)) + '</b><div class="sns-peek-p">' + money(p.price) + '</div><div class="sns-peek-s">' + esc(p.shopName || "") + '</div></div></div>' +
+    '<div class="sns-peek-d">' + (d ? esc(d) : '<i>Pas encore de description pour cet article.</i>') + '</div>' +
+    '<button class="btn-primary" data-action="desc-peek-open" data-value="' + esc(p.id) + '">Voir l\'article</button></div>';
+}
 function renderAppUpdate() {
   return '<div class="sns-upd-ov"><div class="sns-upd"><div style="font-size:40px">🚀</div><b>Mise à jour disponible</b>' +
     '<p>Une nouvelle version de Sounsouni est prête. Vos données restent intactes.</p>' +
@@ -11969,7 +11983,7 @@ var GUEST_ALLOWED_ACTIONS = {
   "open-product": 1, "close-product": 1, "vt-back-shop": 1, "vt-go-market": 1, "modal-qty": 1, "select-color": 1, "select-size": 1,
   "imp-ship": 1, "imp-recv": 1, "imp-all": 1, "imp-desc": 1, "imp-step": 1, "imp-add": 1, "imp-buy": 1,
   "set-active-image": 1, "open-lightbox": 1, "close-lightbox": 1, "lightbox-next": 1, "lightbox-prev": 1,
-  "download-lightbox-image": 1, "lb-zoom": 1, "rd-zoom": 1, "upd-now": 1, "upd-later": 1, "share-product": 1, "view-cart-from-product": 1, "view-seller-shop": 1,
+  "download-lightbox-image": 1, "lb-zoom": 1, "rd-zoom": 1, "desc-peek": 1, "desc-peek-close": 1, "desc-peek-open": 1, "upd-now": 1, "upd-later": 1, "share-product": 1, "view-cart-from-product": 1, "view-seller-shop": 1,
   "close-shop-page": 1, "cart-qty": 1, "remove-cart-item": 1, "continue-shopping": 1,
   "toggle-filter-panel": 1, "close-filter-panel": 1, "apply-filter-panel": 1, "reset-market-filters": 1,
   "set-category": 1, "set-market-sort": 1, "set-market-delay": 1, "set-sector-filter": 1, "toggle-market-filter": 1,
@@ -12079,6 +12093,7 @@ function renderGuestShell() {
   if (state.showFilterPanel) html += renderFilterPanel();
   if (state.lightboxOpen) html += renderLightbox();
   if (state.showAppUpdate) html += renderAppUpdate();
+  if (state.peekId) html += renderDescPeek();
   if (state.showGuestAuthPrompt) html += renderGuestAuthPrompt();
   if (state.showGuestLanguageSheet) html += renderGuestLanguageSheet();
   if (state.showGuestInstallGuide) html += renderGuestInstallGuide();
@@ -12871,6 +12886,7 @@ var lastHistoryOverlayKey = null;
 // l'emporte — les overlays "flottants" comme le chat ou la visionneuse
 // d'image passent avant les pages de fond).
 var OVERLAY_REGISTRY = [
+  { key: "descPeek", isOpen: function () { return !!state.peekId; }, close: function () { state.peekId = null; } },
   { key: "vitrine", isOpen: function () { return !!state.vitrineDraft; }, close: function () { state.vitrineDraft = null; } },
   { key: "metaCatalog", isOpen: function () { return !!state.showMetaCatalog; }, close: function () { state.showMetaCatalog = false; } },
   { key: "lightbox", isOpen: function () { return state.lightboxOpen; }, close: function () { state.lightboxOpen = false; } },
@@ -13910,6 +13926,7 @@ function buildHTML() {
   if (state.showDownloadNudge) html += renderDownloadNudge();
   if (state.lightboxOpen) html += renderLightbox();
   if (state.showAppUpdate) html += renderAppUpdate();
+  if (state.peekId) html += renderDescPeek();
   if (state.showDocPasswordModal) html += renderDocPasswordModal();
   if (state.showAppDownloadContact) html += renderAppDownloadContactModal();
   if (state.chatOpen) html += renderChatWidget();
@@ -18207,7 +18224,7 @@ function productCard(p, disableImageSwipe, compactBadgeLine, marketBadges) {
     }
     html += '</div>';
   }
-  html += '<div class="product-shop">' + esc(p.shopName) + '</div>';
+  html += '<div class="product-shop sns-shop-row"><span>' + esc(p.shopName) + '</span><button type="button" class="sns-peek-btn' + (state.peekId === p.id ? ' on' : '') + '" data-action="desc-peek" data-value="' + esc(p.id) + '" aria-label="Voir la description"><i class="fa-solid fa-chevron-' + (state.peekId === p.id ? 'up' : 'down') + '"></i></button></div>';
   html += '<div class="product-age-line" style="font-size:10px;color:var(--text-dim);margin-bottom:2px;">' + relativeTimeAgo(p.createdAt) + '</div>';
   html += '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">';
   if (p.stock <= 0) {
@@ -24833,6 +24850,9 @@ root.addEventListener("click", function(e) {
     }
     case "share-product": shareProduct(value); break;
     case "lb-zoom": snsLbZoom(Number(value)); break;
+    case "desc-peek": state.peekId = state.peekId === value ? null : value; render(); break;
+    case "desc-peek-close": state.peekId = null; render(); break;
+    case "desc-peek-open": state.peekId = null; state.detailProductId = value; render(); break;
     case "rd-zoom": snsRdSet(snsRdZoom() + (Number(value) > 0 ? 0.2 : -0.2)); break;
     case "upd-later": try { localStorage.setItem(SNS_UPD_LATER, String(Date.now())); } catch (e) {} state.showAppUpdate = false; render(); break;
     case "upd-now": {

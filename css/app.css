@@ -5282,3 +5282,17 @@ html.sns-has-header main { padding-top: calc(var(--sns-header-h, 100px) + 14px) 
 .sns-rd .imp-label,.sns-rd .imp-sum,.sns-rd label{color:#1a1a2e}
 .sns-rd .imp-recv-o{flex-wrap:wrap}.sns-rd .imp-recv-o b{white-space:normal;text-align:right;flex:1 1 auto}
 .sns-rd *{overflow-wrap:anywhere}
+/* Aperçu de la description depuis le marché (06/12/2026) */
+.sns-shop-row{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.sns-shop-row>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.sns-peek-btn{flex:0 0 auto;width:24px;height:24px;border-radius:50%;border:1.5px solid #1b5e20;background:#fff;color:#1b5e20;font-size:10px;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
+.sns-peek-btn.on{background:#1b5e20;color:#fff}
+.sns-peek-ov{position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:8000}
+.sns-peek{position:fixed;left:0;right:0;bottom:0;max-height:62vh;background:#fff;border-radius:20px 20px 0 0;box-shadow:0 -6px 20px rgba(0,0,0,.2);z-index:8001;padding:16px 16px calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px;color:#1a1a2e;animation:snsPeekUp .2s ease-out}
+@keyframes snsPeekUp{from{transform:translateY(100%)}to{transform:none}}
+.sns-peek-x{position:absolute;top:10px;right:12px;width:34px;height:34px;border-radius:50%;border:0;background:#f0f2ee;font-size:16px;color:#333}
+.sns-peek-h{display:flex;gap:10px;align-items:center;padding-right:40px}
+.sns-peek-h img{width:54px;height:54px;border-radius:10px;object-fit:cover;flex:0 0 54px}
+.sns-peek-h b{display:block;font-size:14px;line-height:1.3}
+.sns-peek-p{color:#1b5e20;font-weight:800;font-size:14px}.sns-peek-s{font-size:11.5px;color:#777}
+.sns-peek-d{overflow-y:auto;font-size:13.5px;line-height:1.55;white-space:pre-line;flex:1 1 auto;min-height:60px;-webkit-overflow-scrolling:touch}
