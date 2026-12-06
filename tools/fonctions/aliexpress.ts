@@ -392,6 +392,9 @@ async function shopBotStep() {
       else if ((last.createdAt || now) - (prevSeller.createdAt || 0) <= 10 * 60000) at = now;
       else at = (last.createdAt || now) + rnd(10, 30) * 60000;
       st.night = false; if (botNight(at)) { at = botMorning(at); st.night = true; }
+      // Le client renvoie un message avant notre réponse : on garde l'heure déjà prévue
+      // (avant, chaque nouveau message repoussait la réponse).
+      if (st.dueAt && !st.sent && String(st.forMsg || "").indexOf("done:") !== 0 && st.dueAt < at) at = st.dueAt;
       st.forMsg = last.id; st.dueAt = at; st.sent = 0; await putDoc("shopBot", row.id, st);
     }
     if (now >= st.dueAt && !st.sent) due.push({ row, conv, msgs, prod, st, shop: shops.find((x: any) => x.id === prod.cnShop) || { name: prod.shopName || "Shop", city: "Guangzhou" } });
