@@ -10,7 +10,7 @@
 // Le nom change à chaque correctif important (v1 -> v2) : ça force les
 // téléphones qui avaient déjà l'ancienne version à tout nettoyer et
 // repartir sur une base saine, une bonne fois pour toutes.
-const CACHE_NAME = "sounsouni-shell-v3";
+const CACHE_NAME = "sounsouni-shell-v4";
 // Fichiers de l'application (code, style, textes, images) : gardés sur le
 // téléphone. Leur adresse contient le numéro de version (?v=...) ou une
 // empreinte (img/e/...), donc une nouvelle version = une nouvelle adresse.
@@ -173,8 +173,13 @@ self.addEventListener("fetch", function (event) {
               }
               return res;
             });
-            if (hit) { event.waitUntil(net.catch(function () {})); return hit; }
-            return net.catch(function () { return caches.match("./index.html"); });
+            // Réseau d'abord (06/12/2026) : l'appli Android restait sur une
+            // ancienne version. La copie gardée ne sert que si le réseau
+            // ne répond pas en 4 secondes (ou est coupé).
+            if (!hit) return net.catch(function () { return caches.match("./index.html"); });
+            var slow = new Promise(function (ok) { setTimeout(function () { ok(hit); }, 4000); });
+            event.waitUntil(net.catch(function () {}));
+            return Promise.race([net.catch(function () { return hit; }), slow]);
           });
         })
       );

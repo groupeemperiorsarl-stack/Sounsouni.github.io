@@ -670,10 +670,14 @@ function snsCheckWebVersion() {
   try {
     fetch("/index.html?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.text(); }).then(function (h) {
       var m = /SOUNSOUNI_VERSION\s*=\s*"([^"]+)"/.exec(h || "");
-      if (m && window.SOUNSOUNI_VERSION && m[1] !== window.SOUNSOUNI_VERSION && !state.showAdminGate && state.view !== "checkout" && state.view !== "caissePay") location.reload();
+      if (m && window.SOUNSOUNI_VERSION && m[1] !== window.SOUNSOUNI_VERSION && !state.showAdminGate && state.view !== "checkout" && state.view !== "caissePay") {
+        var k = "sns_vreload_" + m[1]; try { if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, "1"); } catch (e) {}
+        location.reload();
+      }
     }).catch(function () {});
   } catch (e) {}
 }
+setTimeout(snsCheckWebVersion, 6000); // aussi au démarrage
 function runBackgroundResync(opts) {
   opts = opts || {};
   snsCheckWebVersion();
