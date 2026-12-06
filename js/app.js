@@ -17712,15 +17712,16 @@ function snsImportDetail(p) {
   if (!expBlock && st.expMsg) st.expMsg = "";
   var split = snsImpHasSplit(p), q1 = Math.max(tot, 1);
   var h = '<div class="imp-sheet">';
+  // Partie lisible (06/12/2026) : prix, description et achat sur fond blanc pleine largeur,
+  // taille du texte réglable (A− / A+ ou 2 doigts).
+  var rz = snsRdZoom();
+  h += '<div class="sns-rd-out"><div class="sns-rd-z"><span>Taille du texte</span><button data-action="rd-zoom" data-value="-1" aria-label="Texte plus petit">A−</button><button data-action="rd-zoom" data-value="1" aria-label="Texte plus grand" style="font-size:17px;">A+</button></div><div class="sns-rd" id="sns-rd" style="zoom:' + rz + ';">';
   // 0. Prix de l'article + prix livré (juste sous le nom, avant la description)
   // Le transport et le total suivent le mode choisi (standard, express, maritime).
   if (split) { var artP = getTieredPrice(p, 1, null, "standard") - snsImpShip(p, "standard"), shipP = snsImpShip(p, st.ship), modeL = st.ship === "express" ? " (express)" : st.ship === "sea" ? " (maritime)" : "";
     h += '<div class="imp-top"><div>Prix de l\'article : <b>' + m(artP) + '</b></div><div class="imp-top-l">Livraison à partir de' + modeL + ' : <b>' + m(shipP) + '</b></div><div class="imp-top-l" style="font-size:.85em;opacity:.8">Total : <b>' + m(artP + shipP) + '</b></div></div>'; }
   h += snsImpDescription(p, st);
   // 1. Mode d'envoi (toujours les deux : fret aérien standard et express)
-  // Partie lisible (06/12/2026) : fond blanc, taille du texte réglable (A− / A+ ou 2 doigts).
-  var rz = snsRdZoom();
-  h += '<div class="sns-rd" id="sns-rd" style="zoom:' + rz + ';"><div class="sns-rd-z"><span>Taille du texte</span><button data-action="rd-zoom" data-value="-1" aria-label="Texte plus petit">A−</button><button data-action="rd-zoom" data-value="1" aria-label="Texte plus grand" style="font-size:17px;">A+</button></div>';
   h += '<div class="imp-label">Mode d\'envoi depuis la Chine</div><div class="imp-modes' + (p.sea && Number(p.sea.price) > 0 ? ' three' : '') + '">';
   h += '<button class="imp-mode' + (st.ship === "standard" ? ' on' : '') + '" data-action="imp-ship" data-value="standard"><b>✈️ Standard aérien</b><span>Fret aérien · ' + esc(snsImpDelay(p, "standard")) + '</span>' + (split ? '<i>Transport + ' + m(snsImpShip(p, "standard")) + '</i>' : '') + '<em>' + m(getTieredPrice(p, 1, null, "standard")) + '</em></button>';
   h += '<button class="imp-mode' + (st.ship === "express" ? ' on' : '') + (hasExp && !expBlock ? '' : ' off') + '" data-action="imp-ship" data-value="express"><b>⚡ Express aérien</b><span>Fret aérien rapide · ' + esc(snsImpDelay(p, "express")) + '</span>' + (split && hasExp ? '<i>Transport + ' + m(snsImpShip(p, "express")) + '</i>' : '') + '<em>' + (expBlock ? 'Indisponible' : hasExp ? m(getTieredPrice(p, 1, null, "express")) : 'Bientôt') + '</em></button>';
@@ -17783,7 +17784,7 @@ function snsImportDetail(p) {
   var nModels = Object.keys(st.qty).filter(function (k) { return Number(st.qty[k]) > 0; }).length;
   h += '<div style="display:flex;gap:8px;margin-top:10px;"><button class="btn-primary" style="flex:1;min-width:0;" data-action="imp-add" data-value="' + p.id + '"' + (p.stock <= 0 ? ' disabled' : '') + '><i class="fa-solid fa-plus"></i> ' + (nModels > 1 ? 'Ajouter les ' + nModels + ' modèles' : 'Ajouter au panier') + '</button><button class="pd-share" data-action="share-product" data-value="' + p.id + '"><i class="fa-solid fa-share-nodes"></i> Partager</button></div>';
   h += '<button class="btn-secondary" style="margin-top:8px;" data-action="imp-buy" data-value="' + p.id + '"' + (p.stock <= 0 ? ' disabled' : '') + '><i class="fa-solid fa-bolt"></i> Commander maintenant</button>';
-  return h + '</div></div>';
+  return h + '</div></div></div>';
 }
 var SNS_RD_MIN = 1, SNS_RD_MAX = 1.6;
 function snsRdZoom() { if (state.rdZoom == null) { var v = 1; try { v = Number(localStorage.getItem("sns_rd_zoom")) || 1; } catch (e) {} state.rdZoom = Math.min(SNS_RD_MAX, Math.max(SNS_RD_MIN, v)); } return Math.round(state.rdZoom * 100) / 100; }
