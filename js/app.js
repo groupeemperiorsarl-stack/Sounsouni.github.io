@@ -663,8 +663,20 @@ function hideUploadLoader() {
 // personne dans l'app. Affiche le petit loader mascotte pendant l'opération,
 // comme prévu à l'origine pour ce cas d'usage.
 var _backgroundResyncRunning = false;
+// Retour dans l'appli (06/12/2026) : si une nouvelle version du site est
+// en ligne, on recharge l'appli au lieu de garder l'ancien code en mémoire
+// (l'appli Android restait parfois des jours sur une vieille version).
+function snsCheckWebVersion() {
+  try {
+    fetch("/index.html?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.text(); }).then(function (h) {
+      var m = /SOUNSOUNI_VERSION\s*=\s*"([^"]+)"/.exec(h || "");
+      if (m && window.SOUNSOUNI_VERSION && m[1] !== window.SOUNSOUNI_VERSION && !state.showAdminGate && state.view !== "checkout" && state.view !== "caissePay") location.reload();
+    }).catch(function () {});
+  } catch (e) {}
+}
 function runBackgroundResync(opts) {
   opts = opts || {};
+  snsCheckWebVersion();
   if (opts.splash) snsSplashOverlayShow();
   if (!FIREBASE_ENABLED || typeof sb === "undefined" || !sb) { if (opts.splash) snsSplashOverlayHide(); return; }
   if (_backgroundResyncRunning) { if (opts.splash) snsSplashOverlayHide(); return; } // évite deux resyncs en même temps
@@ -13527,6 +13539,11 @@ function render() {
     window._handlingRenderError = true;
     setTimeout(function() { window._handlingRenderError = false; }, 0);
     console.error("Erreur de rendu :", err);
+    // Écran bloqué : plusieurs erreurs d'affichage de suite → on recharge une fois.
+    try {
+      var _rn = Date.now(); window._snsRenderErrs = (window._snsRenderErrs || []).filter(function (x) { return _rn - x < 15000; }); window._snsRenderErrs.push(_rn);
+      if (window._snsRenderErrs.length >= 3 && state.view !== "admin" && !sessionStorage.getItem("sns_err_reload")) { sessionStorage.setItem("sns_err_reload", "1"); setTimeout(function () { location.reload(); }, 300); }
+    } catch (eR) {}
     var detail = (err && err.message) ? err.message : String(err);
     // Où exactement ça plante : les premières lignes de la pile d'appels
     // (noms des fonctions + numéros de ligne), pour pouvoir corriger la
