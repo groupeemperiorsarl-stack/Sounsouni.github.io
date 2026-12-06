@@ -8226,7 +8226,7 @@ function cnAdminHtml() {
     if (c.alert) h += stfCard('<div style="font-size:13px;"><b>⚠️ Alerte du robot :</b> ' + esc(c.alert) + '</div><button class="btn-secondary" style="font-size:12px;" data-action="stf-cn-clear" data-value="' + esc(c.id) + '">✓ Problème réglé</button>', 'border-left:3px solid #ef6c00;');
     var m = '<div style="display:flex;flex-direction:column;gap:6px;">';
     D.messages.forEach(function (x) {
-      m += '<div style="align-self:' + (x.me ? 'flex-end' : 'flex-start') + ';max-width:85%;background:' + (x.me ? 'var(--accent,#1b5e20)' : 'var(--bg-secondary,#eee)') + ';color:' + (x.me ? '#fff' : 'inherit') + ';border-radius:12px;padding:7px 10px;font-size:13px;">' +
+      m += '<div style="align-self:' + (x.me ? 'flex-end' : 'flex-start') + ';max-width:85%;background:' + (x.me ? 'var(--accent,#1b5e20)' : '#eef1f4') + ';color:' + (x.me ? '#fff' : '#1a1a2e') + ';border-radius:12px;padding:7px 10px;font-size:13px;">' +
         '<div style="font-size:10.5px;opacity:.8;margin-bottom:2px;">' + (x.me ? (x.bot ? '🤖 Robot' : '✍️ Vous') : '👤 ' + esc(x.name || "Client")) + ' · ' + stfAgo(x.at) + '</div>' + (x.voice ? '🎤 Message vocal' : esc(x.text)) + (x.tr ? '<div style="border-top:1px dashed rgba(255,255,255,.5);margin-top:4px;padding-top:4px;font-size:12px;">🌐 ' + esc(x.tr) + '</div>' : '') + '</div>';
     });
     h += stfCard(m + '</div>');
