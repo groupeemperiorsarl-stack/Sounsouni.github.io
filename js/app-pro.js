@@ -2140,7 +2140,7 @@ __lzPro.renderAdmin = function renderAdmin() {
   }
 
   // ---- Modules valides pour ce rôle (Groupe 1 complet, Groupe 2 restreint) ----
-  var validTabsOwner = ["dashboard","pays","comptes","vendeurs","disputes","relaisapplications","livreurapplications","quartiers","messagerie","tarifs","pub","apparence","partenaires","international","security","reviews","moderation","versements","gestion","documents","filature","test","claude","agents"];
+  var validTabsOwner = ["dashboard","pays","comptes","vendeurs","disputes","relaisapplications","livreurapplications","quartiers","messagerie","tarifs","pub","apparence","partenaires","international","security","reviews","moderation","versements","gestion","documents","filature","test","claude","agents","cn"];
   var validTabsEmployee = ["dashboard","comptes","vendeurs","disputes","relaisapplications","livreurapplications","quartiers","messagerie","pub","reviews","moderation","versements","partenaires"];
   var validTabs = isOwner ? validTabsOwner : validTabsEmployee;
   if (validTabs.indexOf(state.adminTab) === -1) state.adminTab = "dashboard";
@@ -2189,6 +2189,7 @@ __lzPro.renderAdmin = function renderAdmin() {
   else if (state.adminTab === "test") html += renderAdminTest();
   else if (state.adminTab === "claude") html += renderAdminClaude();
   else if (state.adminTab === "agents") html += stfAdminHtml();
+  else if (state.adminTab === "cn") html += cnAdminHtml();
 
   html += '</div></div>';
   return html;
@@ -3752,7 +3753,7 @@ __lzPro.renderAdminDashboard = function renderAdminDashboard(stats) {
 
   // ---- Grille des modules — cœur de la navigation du centre de contrôle ----
   var tileList = state.adminIsOwner
-    ? ["agents","comptes","vendeurs","versements","pays","gestion","documents","disputes","moderation","relaisapplications","livreurapplications","quartiers","messagerie","tarifs","pub","apparence","partenaires","international","security","reviews","claude","test"]
+    ? ["cn","agents","comptes","vendeurs","versements","pays","gestion","documents","disputes","moderation","relaisapplications","livreurapplications","quartiers","messagerie","tarifs","pub","apparence","partenaires","international","security","reviews","claude","test"]
     : ["comptes","vendeurs","versements","disputes","moderation","relaisapplications","livreurapplications","quartiers","messagerie","pub","reviews","partenaires"];
   html += '<div class="section-head" style="display:flex;align-items:baseline;justify-content:space-between;margin:20px 0 12px;"><h2 style="font-size:11px;text-transform:uppercase;letter-spacing:2px;color:var(--mc-dim);font-weight:700;margin:0;">' + t("ad_modules_title") + '</h2></div>';
   html += renderAdminTileGrid(tileList);
@@ -8109,7 +8110,7 @@ function admPaysAction(e, btn, action, value) {
 // que ce qui le concerne (jamais versements, marges, fournisseurs, réglages).
 // ============================================================
 function stfCall(body) {
-  return fetch("https://oyavnyflqnvqiysgvefl.supabase.co/functions/v1/staff-space", { method: "POST", headers: { "Content-Type": "application/json", "X-Session-Token": state.sessionToken || "" }, body: JSON.stringify(body) }).then(function (r) { return r.json(); }).catch(function () { return { success: false }; });
+  return fetch("https://oyavnyflqnvqiysgvefl.supabase.co/functions/v1/staff-space", { method: "POST", headers: { "Content-Type": "application/json", "X-Session-Token": (String(body && body.op || "").indexOf("adm_") === 0 && typeof secureWriteToken === "function" ? secureWriteToken() : state.sessionToken) || "" }, body: JSON.stringify(body) }).then(function (r) { return r.json(); }).catch(function () { return { success: false }; });
 }
 var STF = window._stf = window._stf || {};
 function stfLoad(key, body, map) { if (STF[key] !== undefined) return STF[key]; STF[key] = null; stfCall(body).then(function (j) { STF[key] = j && j.success ? (map ? map(j) : j.items) : []; render(); }); return null; }
@@ -8210,7 +8211,60 @@ function stfAdminHtml() {
   h += '<button class="btn-secondary" style="width:100%;" data-action="stf-adm-reload"><i class="fa-solid fa-rotate"></i> Actualiser</button>';
   return h;
 }
+// ---------- Admin › Boutiques Chine (06/12/2026) ----------
+function cnAdminHtml() {
+  var tab = state.cnTab || "alert";
+  if (state.cnOpen) {
+    var D = stfLoad("cn_" + state.cnOpen, { op: "adm_cn_get", id: state.cnOpen }, function (j) { return j; });
+    var h = '<button class="link-btn" data-action="stf-cn-back" style="margin-bottom:8px;"><i class="fa-solid fa-arrow-left"></i> Toutes les conversations</button>';
+    if (!D) return h + stfCard('<div>Chargement…</div>');
+    if (!D.success) return h + stfCard('<div>Conversation introuvable.</div>');
+    var c = D.conv, p = D.product;
+    h += stfCard('<div style="display:flex;gap:10px;align-items:center;">' + (p && p.image ? '<img src="' + esc(p.image) + '" alt="" style="width:52px;height:52px;border-radius:10px;object-fit:cover;flex:0 0 52px;">' : '') + '<div style="min-width:0;"><div style="font-weight:800;">' + esc(D.shop) + '</div><div style="font-size:12px;color:var(--text-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(p ? p.name : "") + '</div></div></div>' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--border-color);padding-top:8px;"><div style="font-size:13px;font-weight:700;">🤖 Robot ' + (c.aiOff ? '<span style="color:#b42318;">désactivé</span>' : '<span style="color:#1a7f37;">activé</span>') + (c.closed ? ' · <span style="color:var(--text-dim);font-weight:600;">client ignoré (insultes)</span>' : '') + '</div>' +
+      '<button class="' + (c.aiOff ? 'btn-primary' : 'btn-secondary') + '" style="padding:7px 12px;font-size:12.5px;" data-action="stf-cn-bot" data-value="' + esc(c.id) + '|' + (c.aiOff ? 1 : 0) + '">' + (c.aiOff ? 'Activer' : 'Désactiver') + '</button></div>');
+    if (c.alert) h += stfCard('<div style="font-size:13px;"><b>⚠️ Alerte du robot :</b> ' + esc(c.alert) + '</div><button class="btn-secondary" style="font-size:12px;" data-action="stf-cn-clear" data-value="' + esc(c.id) + '">✓ Problème réglé</button>', 'border-left:3px solid #ef6c00;');
+    var m = '<div style="display:flex;flex-direction:column;gap:6px;">';
+    D.messages.forEach(function (x) {
+      m += '<div style="align-self:' + (x.me ? 'flex-end' : 'flex-start') + ';max-width:85%;background:' + (x.me ? 'var(--accent,#1b5e20)' : 'var(--bg-secondary,#eee)') + ';color:' + (x.me ? '#fff' : 'inherit') + ';border-radius:12px;padding:7px 10px;font-size:13px;">' +
+        '<div style="font-size:10.5px;opacity:.8;margin-bottom:2px;">' + (x.me ? (x.bot ? '🤖 Robot' : '✍️ Vous') : '👤 ' + esc(x.name || "Client")) + ' · ' + stfAgo(x.at) + '</div>' + (x.voice ? '🎤 Message vocal' : esc(x.text)) + (x.tr ? '<div style="border-top:1px dashed rgba(255,255,255,.5);margin-top:4px;padding-top:4px;font-size:12px;">🌐 ' + esc(x.tr) + '</div>' : '') + '</div>';
+    });
+    h += stfCard(m + '</div>');
+    h += stfCard((c.aiOff ? '' : '<div style="font-size:12px;color:#b42318;">Désactivez d\'abord le robot pour répondre vous-même.</div>') + '<textarea id="stf-cn-text" class="input" rows="3" placeholder="Répondre au nom de ' + esc(D.shop) + ' (en anglais de préférence)…" style="width:100%;box-sizing:border-box;"' + (c.aiOff ? '' : ' disabled') + '></textarea><button class="btn-primary" data-action="stf-cn-send" data-value="' + esc(c.id) + '"' + (c.aiOff ? '' : ' disabled') + '><i class="fa-solid fa-paper-plane"></i> Envoyer</button>');
+    return h;
+  }
+  var L = stfLoad("cnList", { op: "adm_cn_list" }, function (j) { return j; });
+  var h2 = stfCard('<div style="font-weight:800;">🇨🇳 Boutiques Chine</div><div style="font-size:12px;color:var(--text-dim);">Les robots répondent seuls aux clients. Vous êtes prévenu seulement en cas d\'alerte.</div>');
+  if (!L) return h2 + stfCard('<div>Chargement…</div>');
+  h2 += stfCard('<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;"><div style="font-size:13px;font-weight:700;">🤖 Tous les robots : ' + (L.botOff ? '<span style="color:#b42318;">arrêtés</span>' : '<span style="color:#1a7f37;">en marche</span>') + '</div><button class="' + (L.botOff ? 'btn-primary' : 'btn-secondary') + '" style="padding:7px 12px;font-size:12.5px;" data-action="stf-cn-global" data-value="' + (L.botOff ? 1 : 0) + '">' + (L.botOff ? 'Tout activer' : 'Tout arrêter') + '</button></div>');
+  var items = L.items || [], al = items.filter(function (i) { return i.alert; });
+  h2 += '<div style="display:flex;gap:6px;margin:8px 0;"><button class="' + (tab === "alert" ? 'btn-primary' : 'btn-secondary') + '" style="flex:1;" data-action="stf-cn-tab" data-value="alert">⚠️ Alertes (' + al.length + ')</button><button class="' + (tab === "all" ? 'btn-primary' : 'btn-secondary') + '" style="flex:1;" data-action="stf-cn-tab" data-value="all">Toutes (' + items.length + ')</button></div>';
+  var show = tab === "alert" ? al : items;
+  if (!show.length) h2 += stfCard('<div style="font-size:13px;">' + (tab === "alert" ? 'Aucune alerte. 👍' : 'Aucune conversation.') + '</div>');
+  show.forEach(function (i) {
+    h2 += '<div class="card-row" style="flex-direction:column;align-items:stretch;gap:3px;cursor:pointer;' + (i.alert ? 'border-left:3px solid #ef6c00;' : '') + '" data-action="stf-cn-open" data-value="' + esc(i.id) + '">' +
+      '<div style="display:flex;justify-content:space-between;gap:8px;"><b style="font-size:13.5px;">' + esc(i.shop) + ' · ' + esc(i.buyer) + '</b><span style="font-size:11px;color:var(--text-dim);white-space:nowrap;">' + stfAgo(i.at) + '</span></div>' +
+      (i.alert ? '<div style="font-size:12px;color:#c2410c;font-weight:700;">⚠️ ' + esc(i.alert) + '</div>' : '') +
+      '<div style="font-size:12px;color:var(--text-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + (i.lastShop ? (i.lastBot ? '🤖 ' : '✍️ ') : '👤 ') + esc(i.last) + '</div>' +
+      ((i.aiOff || i.closed) ? '<div style="font-size:11px;color:var(--text-dim);">' + (i.aiOff ? '🤖 Robot désactivé' : '') + (i.closed ? ' · client ignoré' : '') + '</div>' : '') + '</div>';
+  });
+  h2 += '<button class="btn-secondary" style="width:100%;margin-top:8px;" data-action="stf-cn-reload"><i class="fa-solid fa-rotate"></i> Actualiser</button>';
+  return h2;
+}
+function cnAction(action, value) {
+  var reloadOne = function (id) { delete STF["cn_" + id]; delete STF.cnList; render(); };
+  if (action === "stf-cn-tab") { state.cnTab = value; render(); return; }
+  if (action === "stf-cn-open") { state.cnOpen = value; delete STF["cn_" + value]; render(); window.scrollTo(0, 0); return; }
+  if (action === "stf-cn-back") { state.cnOpen = null; delete STF.cnList; render(); return; }
+  if (action === "stf-cn-reload") { delete STF.cnList; render(); return; }
+  if (action === "stf-cn-global") { var on = value === "1"; if (!on && !confirm("Arrêter TOUS les robots ? Plus aucun client ne recevra de réponse automatique.")) return; stfCall({ op: "adm_cn_global", on: on }).then(function () { showToast(on ? "🤖 Robots activés" : "Robots arrêtés"); delete STF.cnList; render(); }); return; }
+  if (action === "stf-cn-bot") { var pb = String(value).split("|"); stfCall({ op: "adm_cn_bot", id: pb[0], on: pb[1] === "1" }).then(function () { showToast(pb[1] === "1" ? "🤖 Robot activé : il reprend la conversation" : "Robot désactivé : vous pouvez répondre"); reloadOne(pb[0]); }); return; }
+  if (action === "stf-cn-clear") { stfCall({ op: "adm_cn_clear", id: value }).then(function () { reloadOne(value); }); return; }
+  if (action === "stf-cn-send") { var el = document.getElementById("stf-cn-text"), tx = el ? el.value.trim() : ""; if (!tx) return; stfCall({ op: "adm_cn_reply", id: value, text: tx }).then(function (j) { showToast(j && j.success ? "✅ Envoyé" : "Échec de l'envoi"); reloadOne(value); }); return; }
+}
+
 function stfAction(e, btn, action, value) {
+  if (String(action).indexOf("stf-cn-") === 0) return cnAction(action, value);
   var drop = function (k) { delete STF[k]; render(); };
   if (action === "stf-exit") { state.view = "market"; render(); return; }
   if (action === "stf-tab") { state.staffTab = value; render(); return; }

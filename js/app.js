@@ -5279,6 +5279,11 @@ function addNotification(channel, message, userId, target) {
 // anonyme ; on lui donne l'identifiant de la notification déjà enregistrée,
 // et il envoie SON texte à elle.
 function snsOpenPushTarget(target, tries) {
+  if (/^admin-cn:/.test(target)) {
+    state.adminTab = "cn"; state.cnOpen = target.slice(9); try { delete window._stf["cn_" + state.cnOpen]; delete window._stf.cnList; } catch (e) {}
+    if (state.adminUnlocked) { state.view = "admin"; render(); } else if (typeof switchRole === "function") switchRole("admin");
+    return;
+  }
   if (!state.profile) { if ((tries || 0) < 20) setTimeout(function () { snsOpenPushTarget(target, (tries || 0) + 1); }, 1000); return; }
   var id = "push_" + Date.now();
   state.notifications.push({ id: id, target: target, read: true, time: Date.now(), userId: state.profile.id, message: "" });
@@ -11532,7 +11537,7 @@ function sendMessage(conversationId, message, attachPid) {
     if (res.senderId === conv.sellerId) conv.unreadForBuyer = (conv.unreadForBuyer || 0) + 1;
     else conv.unreadForSeller = (conv.unreadForSeller || 0) + 1;
     save();
-    if (res.recipientId && res.recipientId !== res.senderId) {
+    if (res.recipientId && res.recipientId !== res.senderId && !(snsIsCnConv(conv) && res.recipientId === conv.sellerId)) {
       addNotification("whatsapp", "💬 Nouveau message de " + res.senderName + ".", res.recipientId, "chat:" + conv.id);
     }
     render();
@@ -11588,7 +11593,7 @@ function sendVoiceMessage(conversationId, audioUrl, digitGroups) {
     if (res.senderId === conv.sellerId) conv.unreadForBuyer = (conv.unreadForBuyer || 0) + 1;
     else conv.unreadForSeller = (conv.unreadForSeller || 0) + 1;
     save();
-    if (res.recipientId && res.recipientId !== res.senderId) {
+    if (res.recipientId && res.recipientId !== res.senderId && !(snsIsCnConv(conv) && res.recipientId === conv.sellerId)) {
       addNotification("whatsapp", "🎤 Nouveau message vocal de " + res.senderName + ".", res.recipientId, "chat:" + conv.id);
     }
     render();
@@ -11766,12 +11771,15 @@ function getLinkedAccountIds() {
   return ids;
 }
 
+function snsIsCnConv(c) { return !!c && c.sellerId === "sounsouni-officiel" && /^(cj_|ae_)/.test(String(c.productId || "")); }
 function getConversationsForUser() {
   if (!state.profile) return [];
   var linkedIds = getLinkedAccountIds();
   var result = [];
   for (var i = 0; i < state.conversations.length; i++) {
     var c = state.conversations[i];
+    // Boutiques Chine : ces conversations vont dans Admin › Boutiques Chine, pas dans la boîte perso.
+    if (snsIsCnConv(c) && linkedIds.indexOf(c.buyerId) === -1) continue;
     if (linkedIds.indexOf(c.buyerId) !== -1 || linkedIds.indexOf(c.sellerId) !== -1) {
       result.push(c);
     }
@@ -11821,6 +11829,7 @@ function unreadForMe(conv) {
   // Conversation avec soi-même (acheteur ET vendeur sont ses propres
   // comptes) : on est l'auteur de tous les messages, donc jamais "non lu".
   if (linkedIds.indexOf(conv.sellerId) !== -1 && linkedIds.indexOf(conv.buyerId) !== -1) return 0;
+  if (snsIsCnConv(conv) && linkedIds.indexOf(conv.buyerId) === -1) return 0;
   var total = 0;
   if (linkedIds.indexOf(conv.sellerId) !== -1) total += conv.unreadForSeller || 0;
   if (linkedIds.indexOf(conv.buyerId) !== -1) total += conv.unreadForBuyer || 0;
@@ -19596,6 +19605,7 @@ var ADMIN_MODULES_META = {
   versements:         { icon: "fa-money-bill-transfer",   name: "Versements", sub: "Vendeurs : chaque jour à 17 h · Points de retrait : le mardi" },
   documents:          { icon: "fa-folder-open",            name: "Documents", sub: "Grilles tarifaires, contrats et bases de devis : consulter, modifier, télécharger" },
   test:               { icon: "fa-bug",                    name: "Test", sub: "Journaux d'erreurs et diagnostics" },
+  cn:                 { icon: "fa-comments",               name: "Boutiques Chine", sub: "Messages des clients aux boutiques chinoises : alertes, réponses, robots" },
   agents:             { icon: "fa-id-badge",               name: "Mes agents", sub: "Comptable et informaticien du bureau : accès, travail du jour, alertes" },
   claude:             { icon: "fa-robot",                  name: "Accès Claude", sub: "Ce que l'assistant Claude peut faire, et tout ce qu'il a fait" }
 };

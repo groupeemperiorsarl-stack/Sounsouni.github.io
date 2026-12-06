@@ -368,8 +368,11 @@ async function cjFullDesc(pid: string) {
     const text = t + "\n" + extra; await putDoc("importMeta", k, { text, at: Date.now() }); return text;
   } catch { return ""; }
 }
+const ADMIN_PUSH_ID = "id-mskemhh7m7qd5"; // compte personnel d'Issa (EMPEROR MEDIA)
 async function shopBotStep() {
   const gk = Deno.env.get("GEMINI_API_KEY"); const now = Date.now();
+  // Interrupteur général des robots (Admin › Boutiques Chine).
+  if (((await getDoc("settings", "shop_bot")) || {}).off) return { success: true, off: true };
   const { data: convs } = await db().from("app_data").select("id,data").eq("collection", "conversations").eq("data->>sellerId", BOT_SELLER).gte("updated_at", new Date(now - 3 * 86400000).toISOString()).limit(200);
   const shops = ((await getDoc("settings", "china_shops")) || {}).list || [];
   const due: any[] = [];
@@ -380,7 +383,6 @@ async function shopBotStep() {
     const md = await getDoc("conversationMessages", row.id); const msgs: any[] = (md && md.messages) || []; if (!msgs.length) continue;
     const last = msgs[msgs.length - 1];
     if (last.senderId === BOT_SELLER) continue;
-    if (msgs.some((m: any) => m.senderId === BOT_SELLER && !m.bot && now - (m.createdAt || 0) < 86400000)) continue; // l'équipe a pris la main
     const prod = conv.productId ? await getDoc("products", conv.productId) : null; if (!prod || !prod.cnShop) continue;
     const st = (await getDoc("shopBot", row.id)) || { id: row.id };
     if (st.forMsg !== last.id) {
@@ -435,6 +437,8 @@ async function shopBotStep() {
     d.st.sent = 0; d.st.forMsg = "done:" + d.st.forMsg; await putDoc("shopBot", d.row.id, d.st);
     if (o.alert) await putDoc("staffLogs", "b" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), { at: Date.now(), by: "bot", name: d.shop.name, role: "boutique", kind: "boutique", ref: d.row.id, ok: false, note: "Message client à reprendre : " + String(o.alert).slice(0, 200) });
     fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/send-push-fcm", { method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") }, body: JSON.stringify({ userId: d.conv.buyerId, title: d.shop.name, body: String(o.fr || o.en).slice(0, 120), data: { target: "chat:" + d.row.id } }) }).catch(() => {});
+    // Alerte : notification à la direction (compte d'Issa), qui ouvre la conversation dans l'Admin.
+    if (o.alert) fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/send-push-fcm", { method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") }, body: JSON.stringify({ userId: ADMIN_PUSH_ID, title: "⚠️ " + d.shop.name, body: String(o.alert).slice(0, 120), data: { target: "admin-cn:" + d.row.id } }) }).catch(() => {});
     sent++;
   }
   return { success: true, due: due.length, sent };

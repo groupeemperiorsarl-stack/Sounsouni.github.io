@@ -68,6 +68,51 @@ Deno.serve(async (req) => {
         const alerts = logs.filter((l: any) => !l.ok).slice(0, 40);
         return json({ success: true, today: Object.values(per), alerts });
       }
+      // ----- Boutiques Chine (06/12/2026) : conversations des clients avec les boutiques chinoises -----
+      if (op.startsWith("adm_cn_")) {
+        const BOT = "sounsouni-officiel", isImp = (p: string) => /^(cj_|ae_)/.test(String(p || ""));
+        if (op === "adm_cn_list") {
+          const { data } = await db().from("app_data").select("id,data,updated_at").eq("collection", "conversations").eq("data->>sellerId", BOT).order("updated_at", { ascending: false }).limit(120);
+          const rows = (data || []).filter((r: any) => r.data && isImp(r.data.productId));
+          const pids = [...new Set(rows.map((r: any) => r.data.productId))];
+          const { data: ps } = await db().from("app_data").select("id,data->>shopName,data->>name").eq("collection", "products").in("id", pids.length ? pids : ["-"]);
+          const pm: Record<string, any> = {}; (ps || []).forEach((p: any) => pm[p.id] = p);
+          const ids = rows.map((r: any) => r.id);
+          const { data: ms } = await db().from("app_data").select("id,data").eq("collection", "conversationMessages").in("id", ids.length ? ids : ["-"]);
+          const mm: Record<string, any[]> = {}; (ms || []).forEach((m: any) => mm[m.id] = (m.data && m.data.messages) || []);
+          const g = await getDoc("settings", "shop_bot");
+          const items = rows.map((r: any) => { const c = r.data, msgs = mm[r.id] || [], last = msgs[msgs.length - 1] || {}, p = pm[c.productId] || {};
+            const buyer = [...msgs].reverse().find((m: any) => m.senderId !== BOT);
+            return { id: r.id, shop: p.shopName || "Boutique", product: p.name || "", buyer: (buyer && buyer.senderName) || c.buyerName || "Client", last: last.message ? String(last.message).replace(/^\[\[p:[^\]]*\]\]\s*/, "").slice(0, 90) : (last.isVoice ? "🎤 Message vocal" : ""), lastBot: !!last.bot, lastShop: last.senderId === BOT, at: last.createdAt || Date.parse(r.updated_at), alert: c.aiAlert || "", aiOff: !!c.aiOff, closed: !!(c.botClosedUntil && Date.now() < c.botClosedUntil) }; });
+          return json({ success: true, items, botOff: !!(g && g.off) });
+        }
+        if (op === "adm_cn_get") {
+          const c = await getDoc("conversations", String(b.id || "")); if (!c || c.sellerId !== BOT) return json({ success: false, error: "not_found" });
+          const md = await getDoc("conversationMessages", c.id); const p = c.productId ? await getDoc("products", c.productId) : null;
+          return json({ success: true, conv: { id: c.id, alert: c.aiAlert || "", aiOff: !!c.aiOff, closed: !!(c.botClosedUntil && Date.now() < c.botClosedUntil) }, shop: (p && p.shopName) || "Boutique", product: p ? { id: p.id, name: p.name, image: (p.images || [])[0] || "", price: p.price } : null, messages: ((md && md.messages) || []).slice(-60).map((m: any) => ({ me: m.senderId === BOT, bot: !!m.bot, text: String(m.message || "").replace(/^\[\[p:[^\]]*\]\]\s*/, ""), tr: m.translation || "", voice: !!m.isVoice, at: m.createdAt || 0, name: m.senderName || "" })) });
+        }
+        if (op === "adm_cn_reply") {
+          const c = await getDoc("conversations", String(b.id || "")); const text = String(b.text || "").trim().slice(0, 2000);
+          if (!c || c.sellerId !== BOT || !text) return json({ success: false, error: "not_found" });
+          const p = c.productId ? await getDoc("products", c.productId) : null; const shop = (p && p.shopName) || "Sounsouni Officiel";
+          const md = (await getDoc("conversationMessages", c.id)) || { messages: [] }; const now = Date.now();
+          md.messages = [...(md.messages || []), { id: crypto.randomUUID(), senderId: BOT, senderName: shop, message: text, createdAt: now, manual: 1 }];
+          await putDoc("conversationMessages", c.id, md);
+          c.unreadForBuyer = num(c.unreadForBuyer) + 1; c.lastMessage = text; c.lastMessageTime = now; c.aiAlert = ""; delete c.botClosedUntil;
+          await putDoc("conversations", c.id, c);
+          fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/send-push-fcm", { method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") }, body: JSON.stringify({ userId: c.buyerId, title: shop, body: text.slice(0, 120), data: { target: "chat:" + c.id } }) }).catch(() => {});
+          return json({ success: true });
+        }
+        if (op === "adm_cn_bot") {
+          const c = await getDoc("conversations", String(b.id || "")); if (!c || c.sellerId !== BOT) return json({ success: false, error: "not_found" });
+          c.aiOff = !b.on; if (b.on) { c.aiAlert = ""; delete c.botClosedUntil; }
+          await putDoc("conversations", c.id, c);
+          if (b.on) await db().from("app_data").delete().eq("collection", "shopBot").eq("id", c.id); // le robot repart du dernier message
+          return json({ success: true });
+        }
+        if (op === "adm_cn_clear") { const c = await getDoc("conversations", String(b.id || "")); if (c) { c.aiAlert = ""; await putDoc("conversations", c.id, c); } return json({ success: true }); }
+        if (op === "adm_cn_global") { await putDoc("settings", "shop_bot", { off: !b.on, at: Date.now() }); return json({ success: true }); }
+      }
       return json({ success: false, error: "op" }, 400);
     }
 
