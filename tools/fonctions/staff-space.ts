@@ -35,6 +35,13 @@ Deno.serve(async (req) => {
   try {
     const b = await req.json().catch(() => ({}));
     const op = String(b.op || "");
+    // Version de l'appli de chaque utilisateur connecté (07/12/2026) — pour le support technique.
+    if (op === "ping") {
+      const s0 = await session(req); if (!s0) return json({ success: true });
+      const acc = String(s0.accountId); const S = (x: unknown, n: number) => String(x || "").slice(0, n);
+      await putDoc("appVersions", acc, { acc, name: S(b.name, 60), build: Number(b.build) || 0, web: S(b.web, 30), native: !!b.native, seen: Date.now() });
+      return json({ success: true });
+    }
     // Journal d'erreurs des téléphones (sans connexion) — pour diagnostiquer un écran bloqué.
     if (op === "log_err") {
       const id = "e" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); const S = (x: unknown, n: number) => String(x || "").slice(0, n);
@@ -148,8 +155,62 @@ Deno.serve(async (req) => {
     }
 
     if (st.role === "info") {
-      // 07/12/2026 : l'informaticien ne fait que l'aide aux utilisateurs (contrôle des articles et signalements retirés).
+      // 07/12/2026 : l'informaticien = support technique (bugs, versions, aide). Plus de contrôle d'articles.
       if (op === "imp_list" || op === "imp_mark" || op === "prob_add") return json({ success: false, error: "not_allowed" }, 403);
+      const latestBuild = async () => { try { const r = await fetch("https://sounsouni.pro/apk-version.json?t=" + Date.now()); const j = await r.json(); return Number(j.build) || 0; } catch { return 0; } };
+      if (op === "bug_list") {
+        const since = Date.now() - 4 * 86400000;
+        const { data } = await db().from("app_data").select("data").eq("collection", "clientErrorLogs").gte("data->>at", String(since)).order("updated_at", { ascending: false }).limit(400);
+        const groups: Record<string, any> = {};
+        for (const r of data || []) { const e = r.data || {}; if (e.type === "test") continue;
+          const key = (e.type === "stuck" ? "stuck:" + String(e.message || "").split(":").slice(0, 2).join(":") : e.type + ":" + String(e.message || "").slice(0, 80));
+          const g = groups[key] = groups[key] || { key, type: e.type, message: e.type === "stuck" ? "Appuis répétés sans effet : " + String(e.message || "").replace(/^A:/, "") : String(e.message || ""), users: {}, n: 0, last: 0, items: [] };
+          g.n++; if (e.acc) g.users[e.acc] = e.name || e.acc; if (e.at > g.last) g.last = e.at;
+          if (g.items.length < 5) g.items.push({ at: e.at, acc: e.acc || "", name: e.name || "Visiteur", view: e.view || "", ver: e.ver || "", phone: /Android/i.test(e.ua || "") ? "Android" : /iPhone|iPad/i.test(e.ua || "") ? "iPhone" : "Ordinateur" }); }
+        const keys = Object.keys(groups).map((k) => "bug_" + k.slice(0, 120));
+        const { data: cks } = await db().from("app_data").select("id,data").eq("collection", "staffChecks").in("id", keys.length ? keys : ["-"]);
+        const done: Record<string, any> = {}; (cks || []).forEach((c: any) => done[c.id] = c.data);
+        const out = Object.values(groups).map((g: any) => ({ ...g, users: Object.values(g.users), nUsers: Object.keys(g.users).length, state: (done["bug_" + g.key.slice(0, 120)] || {}).state || "" })).sort((a: any, b: any) => (a.state ? 1 : 0) - (b.state ? 1 : 0) || b.last - a.last);
+        return json({ success: true, items: out.slice(0, 60) });
+      }
+      if (op === "bug_mark") {
+        const key = String(b.key || "").slice(0, 120), stt = b.state === "fwd" ? "fwd" : "ok";
+        await putDoc("staffChecks", "bug_" + key, { state: stt, note: String(b.note || "").slice(0, 300), by: uid, name: st.name, at: Date.now() });
+        await log(st, stt === "fwd" ? "bug_transmis" : "bug_regle", key.slice(0, 80), stt !== "fwd", b.note);
+        return json({ success: true });
+      }
+      if (op === "ver_list") {
+        const lb = await latestBuild();
+        const { data } = await db().from("app_data").select("data").eq("collection", "appVersions").gte("data->>seen", String(Date.now() - 30 * 86400000)).limit(2000);
+        const nat = (data || []).map((r: any) => r.data).filter((v: any) => v && v.native && v.build);
+        const late = nat.filter((v: any) => lb && v.build < lb).sort((a: any, b: any) => b.seen - a.seen);
+        return json({ success: true, latest: lb, upToDate: nat.length - late.length, late: late.length, list: late.slice(0, 80).map((v: any) => ({ acc: v.acc, name: v.name, build: v.build, seen: v.seen })) });
+      }
+      if (op === "ver_remind") {
+        const lb = await latestBuild(); if (!lb) return json({ success: false, error: "no_version" });
+        const { data } = await db().from("app_data").select("data").eq("collection", "appVersions").gte("data->>seen", String(Date.now() - 30 * 86400000)).limit(2000);
+        const late = (data || []).map((r: any) => r.data).filter((v: any) => v && v.native && v.build && v.build < lb).slice(0, 300);
+        const msg = "🔄 Une nouvelle version de Sounsouni est disponible. Ouvrez l'application et appuyez sur « Mettre à jour » pour en profiter.";
+        for (const v of late) {
+          const nid = "upd-" + v.acc.slice(-8) + "-" + lb;
+          await db().from("app_data").upsert({ collection: "notifications", id: nid, data: { id: nid, channel: "app", message: msg, userId: v.acc, time: Date.now(), read: false }, updated_at: new Date().toISOString() }, { onConflict: "collection,id" });
+          fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/send-push-fcm", { method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") }, body: JSON.stringify({ userId: v.acc, title: "Sounsouni", body: msg }) }).catch(() => {});
+        }
+        await log(st, "rappel_maj", String(late.length) + " utilisateurs", true, "");
+        return json({ success: true, sent: late.length });
+      }
+      if (op === "user_msg") {
+        const acc = String(b.acc || ""), msg = String(b.text || "").trim().slice(0, 1000); if (!acc || !msg) return json({ success: false, error: "empty" });
+        const { data } = await db().from("app_data").select("id,data").eq("collection", "adminConversations").eq("data->>accountId", acc).limit(1);
+        const now = Date.now(); let c = data && data[0] ? data[0].data : null;
+        if (!c) { const a = await getDoc("accounts", acc); if (!a) return json({ success: false, error: "no_account" }); c = { id: "sup-" + acc, accountId: acc, accountName: a.name || "", country: a.country || "Mali", messages: [], unreadForUser: 0, unreadForAdmin: 0 }; }
+        c.messages = [...(c.messages || []), { id: "m" + now.toString(36), message: msg, createdAt: now, senderRole: "admin", staffName: st.name }];
+        c.lastMessage = msg; c.lastMessageTime = now; c.unreadForUser = num(c.unreadForUser) + 1;
+        await putDoc("adminConversations", c.id, c);
+        fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/send-push-fcm", { method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") }, body: JSON.stringify({ userId: acc, title: "Assistance Sounsouni", body: msg.slice(0, 120), data: { target: "admin-chat" } }) }).catch(() => {});
+        await log(st, "aide", c.accountName || acc, true, "");
+        return json({ success: true });
+      }
       if (op === "imp_list") {
         const { data } = await db().from("app_data").select("id,data").eq("collection", "products").like("id", "cj_%").order("updated_at", { ascending: false }).range(num(b.offset), num(b.offset) + 149);
         const out: any[] = [];
@@ -176,7 +237,14 @@ Deno.serve(async (req) => {
       }
       if (op === "aide_list") {
         const { data } = await db().from("app_data").select("id,data").eq("collection", "adminConversations").eq("data->>country", "Mali").order("updated_at", { ascending: false }).limit(40);
-        return json({ success: true, items: (data || []).map((r: any) => r.data).filter((c: any) => c && (c.messages || []).length).map((c: any) => ({ id: c.id, name: c.accountName || "", last: c.lastMessageTime || 0, unread: num(c.unreadForAdmin), messages: (c.messages || []).slice(-15) })) });
+        const convs = (data || []).map((r: any) => r.data).filter((c: any) => c && (c.messages || []).length);
+        const accs = convs.map((c: any) => c.accountId).filter(Boolean);
+        const { data: vs } = await db().from("app_data").select("data").eq("collection", "appVersions").in("id", accs.length ? accs : ["-"]);
+        const vm: Record<string, any> = {}; (vs || []).forEach((r: any) => vm[r.data.acc] = r.data);
+        const { data: es } = await db().from("app_data").select("data").eq("collection", "clientErrorLogs").in("data->>acc", accs.length ? accs : ["-"]).order("updated_at", { ascending: false }).limit(200);
+        const em: Record<string, any> = {}; (es || []).forEach((r: any) => { const e = r.data; if (e && e.acc && !em[e.acc]) em[e.acc] = e; });
+        return json({ success: true, items: convs.map((c: any) => { const v = vm[c.accountId] || {}, e = em[c.accountId]; return { id: c.id, acc: c.accountId || "", name: c.accountName || "", last: c.lastMessageTime || 0, unread: num(c.unreadForAdmin), messages: (c.messages || []).slice(-15),
+          tech: { app: v.native ? "Appli Android" : (v.web ? "Site web" : ""), build: v.build || 0, ver: v.web || "", seen: v.seen || 0, err: e ? String(e.message || "").slice(0, 100) : "", errAt: e ? e.at : 0 } }; }) });
       }
       if (op === "aide_reply") {
         const c = await getDoc("adminConversations", String(b.id || "")); const msg = String(b.text || "").trim().slice(0, 1000);

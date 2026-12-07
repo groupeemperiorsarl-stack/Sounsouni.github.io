@@ -8115,6 +8115,45 @@ function stfCall(body) {
 var STF = window._stf = window._stf || {};
 function stfLoad(key, body, map) { if (STF[key] !== undefined) return STF[key]; STF[key] = null; stfCall(body).then(function (j) { STF[key] = j && j.success ? (map ? map(j) : j.items) : []; render(); }); return null; }
 function stfAgo(t) { if (!t) return ""; var m = Math.round((Date.now() - t) / 60000); return m < 60 ? "il y a " + m + " min" : m < 1440 ? "il y a " + Math.round(m / 60) + " h" : new Date(t).toLocaleDateString("fr-FR"); }
+// ----- Support technique (07/12/2026) -----
+var STF_QUICK = [
+  ["🔄 Mettre à jour", "Bonjour, une nouvelle version de Sounsouni est disponible. Ouvrez l'application : une fenêtre « Mise à jour disponible » apparaît, appuyez sur « Mettre à jour maintenant », puis sur « Mettre à jour » quand Android le demande. Vos données restent intactes."],
+  ["🧹 Vider le cache", "Bonjour, pour régler ce problème : allez dans Paramètres du téléphone › Applications › Sounsouni › Stockage, appuyez sur « Vider le cache » (pas « Effacer les données »), puis rouvrez l'application."],
+  ["🔁 Fermer et rouvrir", "Bonjour, fermez complètement l'application (bouton des applications ouvertes › « Tout fermer »), puis rouvrez-la. Dites-nous si le problème continue."],
+  ["🔑 Code non reçu", "Bonjour, vérifiez que votre numéro est bien écrit avec l'indicatif (+223), attendez 2 minutes puis demandez un nouveau code. Si rien n'arrive, répondez-nous ici."],
+  ["📶 Connexion", "Bonjour, ce problème vient souvent de la connexion internet. Essayez en Wi-Fi ou avec une autre connexion, puis réessayez."]
+];
+function stfBugHtml() {
+  var B = stfLoad("bugs", { op: "bug_list" });
+  if (!B) return '<div class="card-row">Chargement…</div>';
+  if (!B.length) return stfCard('<div style="font-size:13px;">Aucun bug ces 4 derniers jours. 👍</div>');
+  var h = '<div class="mc-module-sub">Erreurs et blocages envoyés automatiquement par les téléphones (4 derniers jours).</div>';
+  B.forEach(function (g) {
+    var tag = g.type === "stuck" ? '<span style="background:#c62828;color:#fff;border-radius:8px;padding:1px 7px;font-size:11px;font-weight:700;">BLOQUÉ</span>' : '<span style="background:#ef6c00;color:#fff;border-radius:8px;padding:1px 7px;font-size:11px;font-weight:700;">ERREUR</span>';
+    var x = '<div style="display:flex;justify-content:space-between;gap:8px;">' + tag + '<span style="font-size:11.5px;color:var(--text-dim);">' + stfAgo(g.last) + '</span></div>' +
+      '<div style="font-size:13px;font-weight:700;overflow-wrap:anywhere;">' + esc(g.message) + '</div>' +
+      '<div style="font-size:12px;color:var(--text-dim);">' + g.n + ' fois · ' + g.nUsers + ' utilisateur' + (g.nUsers > 1 ? 's' : '') + (g.state ? ' · ' + (g.state === "fwd" ? '↗ transmis à Issa' : '✅ réglé') : '') + '</div>';
+    g.items.forEach(function (it) {
+      x += '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;border-top:1px solid var(--border-color);padding-top:5px;font-size:12px;"><div style="min-width:0;"><b>' + esc(it.name) + '</b> · ' + esc(it.phone) + ' · ' + esc(it.ver) + '<br><span style="color:var(--text-dim);">Page : ' + esc(it.view) + ' · ' + stfAgo(it.at) + '</span></div>' +
+        (it.acc ? '<button class="btn-secondary" style="padding:5px 9px;font-size:12px;flex:0 0 auto;" data-action="stf-umsg" data-value="' + esc(it.acc) + '|' + esc(it.name) + '">Écrire</button>' : '') + '</div>';
+    });
+    if (!g.state) x += '<div style="display:flex;gap:6px;"><button class="btn-primary" style="flex:1;padding:7px;font-size:12.5px;" data-action="stf-bug-ok" data-value="' + esc(g.key) + '">✅ Réglé</button><button class="btn-secondary" style="flex:1;padding:7px;font-size:12.5px;" data-action="stf-bug-fwd" data-value="' + esc(g.key) + '">↗ Transmettre à Issa</button></div>';
+    h += stfCard(x, g.type === "stuck" && !g.state ? 'border-left:3px solid #c62828;' : '');
+  });
+  return h;
+}
+function stfVerHtml() {
+  var V = stfLoad("vers", { op: "ver_list" }, function (j) { return j; });
+  if (!V) return '<div class="card-row">Chargement…</div>';
+  var h = stfCard('<div style="font-weight:800;">Application Android</div><div style="font-size:13px;color:#1a7f37;font-weight:700;">✓ À jour (version ' + V.latest + ') : ' + V.upToDate + '</div><div style="font-size:13px;color:#b42318;font-weight:700;">⚠ En retard : ' + V.late + '</div>' +
+    (V.late ? '<button class="btn-primary" data-action="stf-ver-remind">🔔 Envoyer un rappel de mise à jour</button>' : '') + '<div style="font-size:11.5px;color:var(--text-dim);">Utilisateurs vus ces 30 derniers jours.</div>');
+  if (V.list && V.list.length) {
+    var x = '<div style="font-weight:800;">Utilisateurs en retard</div>';
+    V.list.forEach(function (u) { x += '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;border-top:1px solid var(--border-color);padding-top:5px;font-size:12.5px;"><div><b>' + esc(u.name || "Utilisateur") + '</b> · version ' + u.build + '<br><span style="color:var(--text-dim);">vu ' + stfAgo(u.seen) + '</span></div><button class="btn-secondary" style="padding:5px 9px;font-size:12px;" data-action="stf-umsg" data-value="' + esc(u.acc) + '|' + esc(u.name || "") + '">Aider</button></div>'; });
+    h += stfCard(x);
+  }
+  return h;
+}
 function stfHead(title, sub) {
   var h = '<div class="mc-admin"><div class="mc-topbar"><div class="mc-brand"><div class="mc-dot"></div><div><h1>Sounsouni</h1><span>' + esc(title) + '</span></div></div>';
   h += '<div class="mc-clock mono" id="mc-clock">--:--:--</div><div class="mc-role">' + esc(state.staffName || "") + '</div>';
@@ -8168,10 +8207,13 @@ __lzPro.renderStaffSpace = function () {
       }
     }
   } else {
-    // 07/12/2026 (décision d'Issa) : l'informaticien ne fait QUE l'aide aux utilisateurs.
-    h = stfHead("Espace Assistance", "Répondre aux demandes d'aide des clients et vendeurs du Mali.");
-    cur = "aide";
-    if (cur === "imp") {
+    // 07/12/2026 (décision d'Issa) : l'informaticien = support technique (bugs, versions, aide).
+    h = stfHead("Support technique", "Bugs de l'application, versions des utilisateurs, demandes d'aide.");
+    h += stfTabs([["bug", "🐞 Bugs"], ["ver", "📱 Versions"], ["aide", "💬 Demandes"]]);
+    cur = state.staffTab;
+    if (cur === "bug") h += stfBugHtml();
+    else if (cur === "ver") h += stfVerHtml();
+    else if (cur === "imp") {
       var P = stfLoad("imp", { op: "imp_list" });
       h += '<div class="mc-module-sub">Vérifiez : la photo correspond au nom ? la catégorie est juste ? le nom est clair ?</div>';
       if (!P) h += '<div class="card-row">Chargement…</div>';
@@ -8192,6 +8234,9 @@ __lzPro.renderStaffSpace = function () {
         var x = '<div style="display:flex;justify-content:space-between;gap:8px;cursor:pointer;" data-action="stf-aide-open" data-value="' + esc(c.id) + '"><b>' + esc(c.name || "Client") + '</b><span style="font-size:11.5px;color:var(--text-dim);">' + (c.unread ? '🔴 ' : '') + stfAgo(c.last) + '</span></div>';
         if (open) {
           c.messages.forEach(function (m) { var me = m.senderRole === "admin"; x += '<div style="align-self:' + (me ? 'flex-end' : 'flex-start') + ';max-width:85%;background:' + (me ? 'var(--accent)' : 'var(--bg-secondary,#eee)') + ';color:' + (me ? '#fff' : 'inherit') + ';padding:6px 10px;border-radius:12px;font-size:12.5px;overflow-wrap:anywhere;">' + esc(m.message) + '</div>'; });
+          var tc = c.tech || {};
+          x += '<div style="font-size:11.5px;color:var(--text-dim);background:var(--bg-secondary,#f2f2f2);border-radius:8px;padding:5px 7px;">📱 ' + esc(tc.app || "Appareil inconnu") + (tc.build ? ' · version ' + tc.build : '') + (tc.ver ? ' · ' + esc(tc.ver) : '') + (tc.err ? '<br>⚠️ Dernière erreur : ' + esc(tc.err) + ' (' + stfAgo(tc.errAt) + ')' : '') + '</div>';
+          x += '<div style="display:flex;flex-wrap:wrap;gap:4px;">' + STF_QUICK.map(function (q, qi) { return '<button class="btn-secondary" style="padding:4px 8px;font-size:11.5px;" data-action="stf-quick" data-value="' + qi + '">' + q[0] + '</button>'; }).join("") + '</div>';
           x += '<textarea id="stf-aide-text" class="input" rows="2" placeholder="Votre réponse…" style="width:100%;box-sizing:border-box;"></textarea><button class="btn-primary" data-action="stf-aide-send" data-value="' + esc(c.id) + '"><i class="fa-solid fa-paper-plane"></i> Répondre</button>';
         }
         h += stfCard(x);
@@ -8268,7 +8313,11 @@ function stfAction(e, btn, action, value) {
   var drop = function (k) { delete STF[k]; render(); };
   if (action === "stf-exit") { state.view = "market"; render(); return; }
   if (action === "stf-tab") { state.staffTab = value; render(); return; }
-  if (action === "stf-reload") { ["caisse", "ctrl", "imp", "aide"].forEach(function (k) { delete STF[k]; }); render(); return; }
+  if (action === "stf-quick") { var tq = document.getElementById("stf-aide-text"); if (tq) { tq.value = STF_QUICK[Number(value)][1]; tq.focus(); } return; }
+  if (action === "stf-bug-ok" || action === "stf-bug-fwd") { var nb = action === "stf-bug-fwd" ? (prompt("Note pour Issa (facultatif) :") || "") : ""; stfCall({ op: "bug_mark", key: value, state: action === "stf-bug-fwd" ? "fwd" : "ok", note: nb }).then(function () { showToast(action === "stf-bug-fwd" ? "↗ Transmis à Issa" : "✅ Marqué réglé"); delete STF.bugs; render(); }); return; }
+  if (action === "stf-ver-remind") { if (!confirm("Envoyer un rappel de mise à jour à tous les utilisateurs en retard ?")) return; stfCall({ op: "ver_remind" }).then(function (j) { showToast(j && j.success ? "🔔 Rappel envoyé à " + j.sent + " utilisateur(s)" : "Échec"); }); return; }
+  if (action === "stf-umsg") { var pu = String(value).split("|"); var tu = prompt("Message pour " + (pu[1] || "l'utilisateur") + " (il le recevra dans son aide Sounsouni) :"); if (!tu || !tu.trim()) return; stfCall({ op: "user_msg", acc: pu[0], text: tu.trim() }).then(function (j) { showToast(j && j.success ? "✅ Message envoyé" : "Échec"); delete STF.aide; }); return; }
+  if (action === "stf-reload") { ["caisse", "ctrl", "imp", "aide", "bugs", "vers"].forEach(function (k) { delete STF[k]; }); render(); return; }
   if (action === "stf-cp-ok") { var pa = String(value).split("|"); if (!confirm("Confirmer que la commande SN-" + pa[0].slice(-5).toUpperCase() + " est payée (" + pa[1] + ") ?")) return; admCaisseCall({ op: "admin_decide", orderId: pa[0], decision: "approve", channel: pa[1] }).then(function (j) { showToast(j && j.success ? "✅ Paiement confirmé" : "Échec"); drop("caisse"); }); return; }
   if (action === "stf-cp-no") { var nt = prompt("Pourquoi refuser ce reçu ?", "Reçu illisible ou montant incorrect"); if (nt === null) return; admCaisseCall({ op: "admin_decide", orderId: value, decision: "reject", note: nt }).then(function () { showToast("Reçu refusé, client prévenu"); drop("caisse"); }); return; }
   if (action === "stf-ctrl-ok") { stfCall({ op: "ctrl_mark", orderId: value, ok: true }).then(function () { drop("ctrl"); }); return; }

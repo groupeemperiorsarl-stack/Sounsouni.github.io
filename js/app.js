@@ -9894,6 +9894,14 @@ function snsCheckAppUpdate() {
   }).catch(function () {});
 }
 setTimeout(snsCheckAppUpdate, 4000);
+// Version de l'appli de l'utilisateur connecté → support technique (07/12/2026).
+function snsPingVersion(tries) {
+  if (!state.profile || !state.sessionToken) { if ((tries || 0) < 12) setTimeout(function () { snsPingVersion((tries || 0) + 1); }, 5000); return; }
+  var send = function (build) { try { fetch(supabaseConfig.url + "/functions/v1/staff-space", { method: "POST", headers: { "Content-Type": "application/json", "apikey": supabaseConfig.anonKey, "X-Session-Token": state.sessionToken }, body: JSON.stringify({ op: "ping", build: build || 0, native: !!build, web: window.SOUNSOUNI_VERSION || "", name: state.profile.name || "" }) }).catch(function () {}); } catch (e) {} };
+  var C = window.Capacitor, A = C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.App;
+  if (A && A.getInfo) A.getInfo().then(function (i) { send(Number(i && i.build) || 0); }, function () { send(0); }); else send(0);
+}
+setTimeout(snsPingVersion, 6000);
 // Aperçu de la description depuis le marché (option B, 06/12/2026).
 function snsPlainDesc(p) {
   var d = String(p.description || "").replace(/<br\s*\/?>|<\/(p|div|li)>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
