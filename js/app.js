@@ -13451,6 +13451,7 @@ snsLazyPro.loaderHtml = function () {
   return '<div style="display:flex;align-items:center;justify-content:center;gap:10px;padding:48px 16px;color:var(--text-dim);font-size:14px;"><i class="fa-solid fa-spinner fa-spin"></i> Chargement…</div>';
 }
 function render() {
+  window._snsRenderCount = (window._snsRenderCount || 0) + 1;
   // En revenant au marché depuis une catégorie ou une recherche, on efface
   // les filtres de prix, de délai et de promo.
   if (window._snsLastView === "categoryPage" && state.view !== "categoryPage") { state.catSub = ""; state.catGender = ""; }
@@ -22442,6 +22443,27 @@ function maybeArmMascotHint(closedTourKey) {
   save();
   state.showMascotHint = true;
 }
+
+// Diagnostic « écran bloqué » (07/12/2026) : on garde les 25 derniers appuis.
+// Si l'utilisateur appuie 3 fois en 6 s sur la même chose (signe de blocage),
+// on envoie au serveur la trace + l'état de l'appli.
+document.addEventListener("click", function (e) {
+  try {
+    var el = e.target, b = el && el.closest ? el.closest("[data-action]") : null;
+    var key = b ? "A:" + b.dataset.action + ":" + (b.dataset.value || "") : "T:" + (el && el.tagName) + "." + String(el && el.className || "").slice(0, 40);
+    var tr = window._snsTrail = window._snsTrail || []; var now = Date.now();
+    tr.push({ k: key, t: now, v: state.view, x: e.clientX | 0, y: e.clientY | 0 }); if (tr.length > 25) tr.shift();
+    var same = tr.filter(function (r) { return r.k === key && now - r.t < 6000; }).length;
+    if (same >= 3 && (!window._snsStuckSent || now - window._snsStuckSent > 60000)) {
+      window._snsStuckSent = now;
+      var top = document.elementFromPoint(e.clientX, e.clientY);
+      var info = { view: state.view, cat: state.category, sub: state.catSub, det: state.detailProductId, peek: state.peekId, gate: state.showAdminGate, lb: state.lightboxOpen, role: state.profile && state.profile.role, upd: state.showAppUpdate,
+        roleMenu: state.showRoleMenu, menu: state.showMenu, hist: JSON.stringify(history.state || {}).slice(0, 200), depth: window._snsHistoryDepth, top: top ? top.tagName + "." + String(top.className || "").slice(0, 60) : "",
+        lastRenderErr: window._lastRenderError ? String(window._lastRenderError).slice(0, 200) : "", renders: window._snsRenderCount || 0 };
+      snsSendErr("stuck", key, JSON.stringify(info) + " TRAIL " + JSON.stringify(tr.slice(-12).map(function (r) { return r.k + "@" + r.v; })));
+    }
+  } catch (x) {}
+}, true);
 
 root.addEventListener("click", function(e) {
   // Un glissement tactile qui vient de se terminer sur un carrousel photo
