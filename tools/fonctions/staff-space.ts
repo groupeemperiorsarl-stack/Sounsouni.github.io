@@ -21,7 +21,7 @@ async function session(req: Request) {
 const isAdmin = (s: any) => !!s && (s.accountId === "admin_owner" || String(s.accountId).startsWith("national_admin_"));
 async function getDoc(c: string, id: string) { const { data } = await db().from("app_data").select("data").eq("collection", c).eq("id", id).maybeSingle(); return data ? data.data : null; }
 async function putDoc(c: string, id: string, d: any) { await db().from("app_data").upsert({ collection: c, id, data: { ...d, id }, updated_at: new Date().toISOString() }, { onConflict: "collection,id" }); }
-const ROLES: Record<string, string> = { compta: "Comptable", info: "Informaticien" };
+const ROLES: Record<string, string> = { compta: "Comptable", info: "Informaticien", colis: "Gestionnaire colis" };
 const digits = (p: string) => String(p || "").replace(/\D/g, "").slice(-8);
 const short = (id: string) => "SN-" + String(id).slice(-5).toUpperCase();
 const dayStart = () => { const d = new Date(); d.setUTCHours(0, 0, 0, 0); return d.getTime(); };
@@ -124,9 +124,27 @@ Deno.serve(async (req) => {
           return json({ success: true });
         }
         if (op === "adm_cn_clear") { const c = await getDoc("conversations", String(b.id || "")); if (c) { c.aiAlert = ""; await putDoc("conversations", c.id, c); } return json({ success: true }); }
+        if (op === "adm_cp_list") { const { data } = await db().from("app_data").select("data").eq("collection", "clientProblems").eq("data->>state", "fwd").limit(100); return json({ success: true, items: (data || []).map((r: any) => r.data) }); }
+        if (op === "adm_cp_done") { const p = await getDoc("clientProblems", String(b.id || "")); if (p) { p.state = "ok"; p.upd = Date.now(); await putDoc("clientProblems", p.id, p); } return json({ success: true }); }
         if (op === "adm_cn_global") { await putDoc("settings", "shop_bot", { off: !b.on, at: Date.now() }); return json({ success: true }); }
       }
       return json({ success: false, error: "op" }, 400);
+    }
+
+    // ---------- Clients : signaler un problème de commande / colis (07/12/2026) ----------
+    if (op === "prob_report") {
+      const S = (x: unknown, n: number) => String(x || "").slice(0, n);
+      const text = S(b.text, 1000).trim(), cat = S(b.cat, 60); if (!cat) return json({ success: false, error: "empty" });
+      const a = await getDoc("accounts", uid) || {};
+      let ord: any = null; const oid = S(b.orderId, 60);
+      if (oid) { const o = await getDoc("orders", oid); if (o && o.buyerId === uid) ord = { id: oid, ref: short(oid), title: S(b.orderLabel, 120), status: o.status || "", paid: o.paymentStatus === "paid", pay: o.payment || "", at: num(o.createdAt), mode: o.deliveryMode || "", relais: o.relaisShopName || "", livreur: o.livreurName || "" }; }
+      const now = Date.now(), id = "cp" + now.toString(36) + Math.random().toString(36).slice(2, 5);
+      await putDoc("clientProblems", id, { at: now, acc: uid, name: a.name || S(b.name, 60), phone: a.phone || "", cat, order: ord, state: "new", messages: [{ from: "user", text, at: now }], upd: now });
+      return json({ success: true, id });
+    }
+    if (op === "prob_mine") {
+      const { data } = await db().from("app_data").select("data").eq("collection", "clientProblems").eq("data->>acc", uid).order("updated_at", { ascending: false }).limit(20);
+      return json({ success: true, items: (data || []).map((r: any) => r.data) });
     }
 
     // ---------- Agents ----------
@@ -152,6 +170,30 @@ Deno.serve(async (req) => {
         await log(st, "paiement", short(id), ok, b.note);
         return json({ success: true });
       }
+    }
+
+    if (st.role === "colis") {
+      if (op === "cp_list") {
+        const { data } = await db().from("app_data").select("data").eq("collection", "clientProblems").order("updated_at", { ascending: false }).limit(150);
+        return json({ success: true, items: (data || []).map((r: any) => r.data).filter(Boolean) });
+      }
+      if (op === "cp_reply" || op === "cp_state") {
+        const p = await getDoc("clientProblems", String(b.id || "")); if (!p) return json({ success: false, error: "not_found" });
+        const now = Date.now();
+        if (op === "cp_reply") {
+          const msg = String(b.text || "").trim().slice(0, 1000); if (!msg) return json({ success: false, error: "empty" });
+          p.messages = [...(p.messages || []), { from: "staff", name: st.name, text: msg, at: now }]; if (p.state === "new") p.state = "doing";
+          const nid = "cp-" + p.id + "-" + now.toString(36), body = "📦 Service colis : " + msg;
+          await db().from("app_data").upsert({ collection: "notifications", id: nid, data: { id: nid, channel: "app", message: body.slice(0, 300), userId: p.acc, time: now, read: false, target: "my-problems" }, updated_at: new Date().toISOString() }, { onConflict: "collection,id" });
+          fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/send-push-fcm", { method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") }, body: JSON.stringify({ userId: p.acc, title: "Service colis Sounsouni", body: msg.slice(0, 120), data: { target: "my-problems" } }) }).catch(() => {});
+        } else {
+          const ns = String(b.state || ""); if (!["doing", "ok", "fwd"].includes(ns)) return json({ success: false, error: "bad_state" });
+          p.state = ns; if (ns === "fwd") { p.fwdNote = String(b.note || "").slice(0, 300); fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/send-push-fcm", { method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") }, body: JSON.stringify({ userId: "id-mskemhh7m7qd5", title: "↗ Problème transmis par " + st.name, body: (p.cat + " — " + (p.name || "")).slice(0, 120), data: { target: "admin-cp" } }) }).catch(() => {}); }
+        }
+        p.upd = now; await putDoc("clientProblems", p.id, p); await log(st, "probleme", p.cat + " · " + (p.name || ""), true, op);
+        return json({ success: true });
+      }
+      return json({ success: false, error: "op" }, 400);
     }
 
     if (st.role === "info") {

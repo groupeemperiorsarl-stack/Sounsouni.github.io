@@ -11477,37 +11477,84 @@ function sendAdminBroadcast(message) {
 
 // Réponse d'un utilisateur (depuis son fil) OU message ciblé de l'admin
 // (depuis la fiche d'un compte précis) dans un fil déjà ouvert.
-// Signaler un problème (07/12/2026) : va dans le fil « administration », vu par le support technique.
-function snsReportOpen() {
-  if (!state.profile) { showToast("Connectez-vous d'abord"); return; }
+// Signaler un problème (07/12/2026) : 2 destinataires.
+// Commande/colis/paiement/annulation → gestionnaire colis (clientProblems) ; application → support technique (fil administration).
+var SNS_RP_COLIS = [["🚚", "Colis en retard / pas reçu"], ["📦", "Colis abîmé ou incomplet"], ["❌", "Annuler une commande"], ["🔁", "Retour / remboursement"], ["💳", "Paiement Orange / Moov Money"], ["📍", "Point de retrait / livreur"]];
+var SNS_RP_TECH = [["🐞", "L'appli bloque / bug"], ["🔑", "Code non reçu / connexion"], ["🔄", "Mise à jour"], ["❓", "Autre problème"]];
+function snsRpBox(inner) {
   var old = document.getElementById("sns-report"); if (old) old.remove();
-  var types = ["L'appli bloque", "Code non reçu", "Connexion", "Mise à jour", "Autre"];
   var d = document.createElement("div"); d.id = "sns-report";
   d.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;";
-  d.innerHTML = '<div style="background:var(--bg-card,#fff);color:var(--text-main,#222);width:100%;max-width:100%;box-sizing:border-box;border-radius:18px 18px 0 0;padding:14px 14px 18px;">' +
-    '<div style="display:flex;justify-content:space-between;align-items:center;"><b style="font-size:16px;">🛠 Quel est le problème ?</b><button id="sns-rp-x" style="border:0;background:none;font-size:22px;color:inherit;">✕</button></div>' +
-    '<div id="sns-rp-types" style="display:flex;flex-wrap:wrap;gap:6px;margin:10px 0;">' + types.map(function (x, i) { return '<button data-i="' + i + '" style="border:1.5px solid #ff7a1a;border-radius:14px;padding:6px 10px;font-size:13px;background:' + (i ? 'transparent' : '#ff7a1a') + ';color:' + (i ? 'inherit' : '#fff') + ';">' + x + '</button>'; }).join("") + '</div>' +
-    '<textarea id="sns-rp-text" rows="3" placeholder="Expliquez en quelques mots…" style="width:100%;box-sizing:border-box;border:1px solid #ccc;border-radius:10px;padding:8px;font-size:14px;background:transparent;color:inherit;"></textarea>' +
-    '<div style="font-size:11.5px;color:#888;margin:4px 0 10px;">ℹ️ La version de votre appli est jointe automatiquement.</div>' +
-    '<button id="sns-rp-send" style="width:100%;border:0;border-radius:10px;padding:12px;background:#ff7a1a;color:#fff;font-weight:800;font-size:15px;">Envoyer</button></div>';
-  document.body.appendChild(d);
-  var sel = 0;
-  d.addEventListener("click", function (e) { if (e.target === d) d.remove(); });
-  d.querySelector("#sns-rp-x").onclick = function () { d.remove(); };
-  d.querySelectorAll("#sns-rp-types button").forEach(function (b) { b.onclick = function () { sel = Number(b.dataset.i); d.querySelectorAll("#sns-rp-types button").forEach(function (o, j) { o.style.background = j === sel ? "#ff7a1a" : "transparent"; o.style.color = j === sel ? "#fff" : "inherit"; }); }; });
+  d.innerHTML = '<div style="background:var(--bg-card,#fff);color:var(--text-main,#222);width:100%;box-sizing:border-box;border-radius:18px 18px 0 0;padding:14px 14px 18px;max-height:88vh;overflow-y:auto;">' + inner + '</div>';
+  d.addEventListener("click", function (e) { if (e.target === d || (e.target.closest && e.target.closest("[data-rp-x]"))) d.remove(); });
+  document.body.appendChild(d); return d;
+}
+function snsRpHead(title, back) { return '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' + (back ? '<button data-rp-back style="border:0;background:none;font-size:18px;color:inherit;">←</button>' : '') + '<b style="font-size:16px;flex:1;">' + title + '</b><button data-rp-x style="border:0;background:none;font-size:22px;color:inherit;">✕</button></div>'; }
+function snsRpRow(ic, label, attr) { return '<button ' + attr + ' style="display:flex;align-items:center;gap:9px;width:100%;text-align:left;border:1px solid var(--border-color,#eee);border-radius:11px;padding:11px;margin:5px 0;background:transparent;color:inherit;font-size:14px;"><span>' + ic + '</span><span style="flex:1;">' + label + '</span><span style="color:#aaa;">›</span></button>'; }
+function snsReportOpen() {
+  if (!state.profile) { showToast("Connectez-vous d'abord"); return; }
+  var g = function (t) { return '<div style="font-size:12px;font-weight:800;color:#888;margin:12px 0 2px;">' + t + '</div>'; };
+  var h = snsRpHead("🛠 Signaler un problème") + g("📦 COMMANDE ET COLIS");
+  SNS_RP_COLIS.forEach(function (x, i) { h += snsRpRow(x[0], x[1], 'data-rp-c="' + i + '"'); });
+  h += g("📱 APPLICATION"); SNS_RP_TECH.forEach(function (x, i) { h += snsRpRow(x[0], x[1], 'data-rp-t="' + i + '"'); });
+  h += '<button data-rp-mine style="width:100%;margin-top:12px;border:0;background:none;color:#ff7a1a;font-weight:700;font-size:13.5px;">📋 Mes signalements et réponses</button>';
+  var d = snsRpBox(h);
+  d.querySelectorAll("[data-rp-c]").forEach(function (b) { b.onclick = function () { snsRpForm(SNS_RP_COLIS[Number(b.dataset.rpC)], true); }; });
+  d.querySelectorAll("[data-rp-t]").forEach(function (b) { b.onclick = function () { snsRpForm(SNS_RP_TECH[Number(b.dataset.rpT)], false); }; });
+  d.querySelector("[data-rp-mine]").onclick = snsMyProblems;
+}
+function snsOrderLabel(o) { var it = (o.items || [])[0] || {}; return String(it.name || it.title || it.productName || "").slice(0, 80) + ((o.items || []).length > 1 ? " +" + (o.items.length - 1) : ""); }
+function snsRpForm(cat, colis) {
+  var orders = colis ? (state.orders || []).filter(function (o) { return o && o.buyerId === state.profile.id; }).sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); }).slice(0, 15) : [];
+  var h = snsRpHead(cat[0] + " " + cat[1], true);
+  if (colis) {
+    h += '<div style="font-size:13px;font-weight:700;margin:4px 0;">Quelle commande ?</div>';
+    if (!orders.length) h += '<div style="font-size:12.5px;color:#888;">Aucune commande trouvée — expliquez simplement le problème.</div>';
+    orders.forEach(function (o, i) { h += '<label style="display:flex;gap:8px;align-items:center;border:1px solid var(--border-color,#eee);border-radius:10px;padding:8px;margin:4px 0;font-size:13px;"><input type="radio" name="rp-o" value="' + i + '"' + (i ? '' : ' checked') + '><span><b>SN-' + esc(String(o.id).slice(-5).toUpperCase()) + '</b> · ' + esc(snsOrderLabel(o) || "Commande") + '<br><span style="color:#888;font-size:11.5px;">' + new Date(o.createdAt || Date.now()).toLocaleDateString("fr-FR") + ' · ' + (o.paymentStatus === "paid" ? "payée" : "non payée") + '</span></span></label>'; });
+  }
+  h += '<textarea id="sns-rp-text" rows="3" placeholder="Expliquez en quelques mots…" style="width:100%;box-sizing:border-box;border:1px solid #ccc;border-radius:10px;padding:8px;font-size:14px;background:transparent;color:inherit;margin-top:8px;"></textarea>';
+  h += '<div style="font-size:11.5px;color:#888;margin:4px 0 10px;">' + (colis ? "📦 Envoyé au service colis — réponse dans « Mes signalements »." : "ℹ️ La version de votre appli est jointe automatiquement.") + '</div>';
+  h += '<button id="sns-rp-send" style="width:100%;border:0;border-radius:10px;padding:12px;background:#ff7a1a;color:#fff;font-weight:800;font-size:15px;">Envoyer</button>';
+  var d = snsRpBox(h);
+  d.querySelector("[data-rp-back]").onclick = snsReportOpen;
   d.querySelector("#sns-rp-send").onclick = function () {
-    var txt = d.querySelector("#sns-rp-text").value.trim();
-    if (!txt && sel === 4) { showToast("Expliquez le problème en quelques mots"); return; }
+    var btn = this, txt = d.querySelector("#sns-rp-text").value.trim();
+    if (!txt && (cat[1] === "Autre problème" || !colis)) { showToast("Expliquez le problème en quelques mots"); return; }
+    btn.disabled = true; btn.textContent = "Envoi…";
+    if (colis) {
+      var r = d.querySelector('input[name="rp-o"]:checked'), o = r ? orders[Number(r.value)] : null;
+      fetch(supabaseConfig.url + "/functions/v1/staff-space", { method: "POST", headers: { "Content-Type": "application/json", "apikey": supabaseConfig.anonKey, "X-Session-Token": state.sessionToken || "" }, body: JSON.stringify({ op: "prob_report", cat: cat[1], text: txt, orderId: o ? o.id : "", orderLabel: o ? snsOrderLabel(o) : "", name: state.profile.name || "" }) })
+        .then(function (x) { return x.json(); }).then(function (j) { if (j && j.success) { d.remove(); showToast("✅ Envoyé ! Le service colis vous répond très vite."); } else { btn.disabled = false; btn.textContent = "Envoyer"; showToast("Échec, réessayez"); } })
+        .catch(function () { btn.disabled = false; btn.textContent = "Envoyer"; showToast("Pas de connexion, réessayez"); });
+      return;
+    }
     var go = function (build) {
-      var msg = "🛠 Problème signalé : " + types[sel] + (txt ? "\n" + txt : "") + "\n(Appli " + (build ? "Android version " + build : "site web") + " · " + (window.SOUNSOUNI_VERSION || "") + ")";
+      var msg = "🛠 Problème signalé : " + cat[1] + (txt ? "\n" + txt : "") + "\n(Appli " + (build ? "Android version " + build : "site web") + " · " + (window.SOUNSOUNI_VERSION || "") + ")";
       var conv = getOrCreateAdminConversation(state.profile.id, state.profile.name);
-      if (!conv.messages.length) { save(); saveDoc("adminConversations", conv); }
       sendAdminConvMessage(conv.id, msg, false);
       d.remove(); showToast("✅ Merci ! Notre équipe technique vous répond dans vos messages.");
     };
     var C = window.Capacitor, A = C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.App;
     if (A && A.getInfo) A.getInfo().then(function (i) { go(Number(i && i.build) || 0); }, function () { go(0); }); else go(0);
   };
+}
+function snsMyProblems() {
+  if (!state.profile) return;
+  var d = snsRpBox(snsRpHead("📋 Mes signalements", true) + '<div id="sns-rp-mine" style="font-size:13px;">Chargement…</div>');
+  d.querySelector("[data-rp-back]").onclick = snsReportOpen;
+  fetch(supabaseConfig.url + "/functions/v1/staff-space", { method: "POST", headers: { "Content-Type": "application/json", "apikey": supabaseConfig.anonKey, "X-Session-Token": state.sessionToken || "" }, body: JSON.stringify({ op: "prob_mine" }) })
+    .then(function (x) { return x.json(); }).then(function (j) {
+      var box = d.querySelector("#sns-rp-mine"); if (!box) return;
+      var L = (j && j.items) || [];
+      var h = L.length ? "" : '<div style="color:#888;">Aucun signalement colis pour le moment.</div>';
+      L.forEach(function (p) {
+        h += '<div style="border:1px solid var(--border-color,#eee);border-radius:11px;padding:9px;margin:6px 0;"><div style="display:flex;justify-content:space-between;"><b>' + esc(p.cat) + '</b><span style="font-size:11.5px;color:' + (p.state === "ok" ? "#1a7f37" : "#ef6c00") + ';font-weight:700;">' + (p.state === "ok" ? "✅ Réglé" : p.state === "new" ? "En attente" : "En cours") + '</span></div>' + (p.order ? '<div style="font-size:11.5px;color:#888;">Commande ' + esc(p.order.ref) + '</div>' : '');
+        (p.messages || []).forEach(function (m) { h += '<div style="margin-top:5px;padding:6px 8px;border-radius:9px;' + (m.from === "user" ? 'background:rgba(0,0,0,.05);' : 'background:#fff3e8;color:#222;') + '">' + (m.from === "user" ? "Vous : " : "<b>📦 Service colis :</b> ") + esc(m.text || "") + '</div>'; });
+        h += '</div>';
+      });
+      h += '<div style="font-size:11.5px;color:#888;margin-top:8px;">Les réponses de l\'équipe technique arrivent dans vos messages (Administration).</div>';
+      box.innerHTML = h;
+    }).catch(function () { var box = d.querySelector("#sns-rp-mine"); if (box) box.textContent = "Pas de connexion."; });
 }
 function sendAdminConvMessage(convId, message, asAdmin) {
   var conv = null;
@@ -14808,7 +14855,7 @@ function renderRoleMenuModal() {
   // invisible ici, texte blanc sur ce fond clair) pour rester lisible dans
   // cette fenêtre claire.
   html += '<button type="button" class="glass-card" style="display:flex;align-items:center;gap:10px;padding:11px 12px;width:100%;text-align:left;margin-bottom:14px;color:var(--text-primary);font-weight:700;font-size:13.5px;" data-action="switch-role" data-value="admin"><i class="fa-solid fa-shield-halved" style="color:var(--accent);width:20px;text-align:center;"></i> ' + t("chat_administration") + '</button>';
-  if (state.staffRole) html += '<button type="button" class="glass-card" style="display:flex;align-items:center;gap:10px;padding:11px 12px;width:100%;text-align:left;margin-bottom:14px;color:var(--text-primary);font-weight:700;font-size:13.5px;" data-action="stf-open"><i class="fa-solid fa-id-badge" style="color:var(--accent);width:20px;text-align:center;"></i> Espace Agent · ' + (state.staffRole === "compta" ? "Comptable" : "Informaticien") + '</button>';
+  if (state.staffRole) html += '<button type="button" class="glass-card" style="display:flex;align-items:center;gap:10px;padding:11px 12px;width:100%;text-align:left;margin-bottom:14px;color:var(--text-primary);font-weight:700;font-size:13.5px;" data-action="stf-open"><i class="fa-solid fa-id-badge" style="color:var(--accent);width:20px;text-align:center;"></i> Espace Agent · ' + ({ compta: "Comptable", info: "Informaticien", colis: "Gestionnaire colis" }[state.staffRole] || "") + '</button>';
   var linkedActivityAccount2 = findLinkedAccountWithActivity(state.profile);
   if (linkedActivityAccount2) {
     html += '<button type="button" class="glass-card" style="display:flex;align-items:center;gap:10px;padding:10px 12px;width:100%;text-align:left;margin-bottom:14px;border:1.5px solid var(--danger);" data-action="switch-to-linked-account" data-value="' + linkedActivityAccount2.id + '">';
@@ -24569,6 +24616,8 @@ root.addEventListener("click", function(e) {
       } else if (target === "role-menu") {
         state.showRoleMenu = true;
         try { gestionRefresh(true); } catch (e) {}
+      } else if (target === "my-problems") {
+        setTimeout(snsMyProblems, 300);
       } else if (target === "admin-chat") {
         var myAdminConv = getOrCreateAdminConversation(state.profile.id, state.profile.name);
         myAdminConv.unreadForUser = 0;
