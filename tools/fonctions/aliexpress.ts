@@ -465,6 +465,32 @@ async function cjDomestic(vid: string) {
   const o = ((r && r.data) || []).filter((x: any) => x.logisticPrice != null).sort((a: any, b: any) => a.logisticPrice - b.logisticPrice)[0];
   return o ? { usd: Number(o.logisticPrice), name: String(o.logisticName), maxD: Number(String(o.logisticAging || "3").split("-").pop()) || 3 } : null;
 }
+// Traduction des articles importés la nuit sans traduction (07/12/2026) — sans appel CJ :
+// on traduit le nom, les couleurs/tailles et les caractéristiques déjà enregistrés, puis on publie.
+async function trBacklog(limit: number) {
+  const { data } = await db().from("app_data").select("id,data").eq("collection", "products").eq("data->>needTr", "1").order("updated_at", { ascending: true }).limit(limit);
+  let ok = 0; const errs: string[] = []; const t0 = Date.now();
+  for (const r of data || []) {
+    if (Date.now() - t0 > 110000) break;
+    const p = r.data; const cap = (x: string) => { x = String(x || "").trim(); return x ? x[0].toUpperCase() + x.slice(1) : x; };
+    const keys = [...new Set([...(p.colors || []), ...(p.sizes || [])].map(String))];
+    const d0 = String(p.description || ""); const m = /📋 CARACTÉRISTIQUES\n([\s\S]*?)\n\n/.exec(d0); const descEn = m ? m[1] : "";
+    let tr: any; try { tr = await trBundle(String(p.name || ""), keys, descEn); } catch (e) { errs.push(String(e).slice(0, 100)); if (/google|gemini/i.test(String(e))) break; continue; }
+    const mp: Record<string, string> = {}; keys.forEach((k, i) => mp[k] = cap(tr.keys[i] || k));
+    const T = (x: any) => (x != null && mp[String(x)] != null ? mp[String(x)] : x);
+    const remap = (o: any) => { if (!o || typeof o !== "object" || Array.isArray(o)) return o; const n: any = {}; for (const k of Object.keys(o)) n[T(k)] = o[k]; return n; };
+    const oldName = String(p.name || ""), name = cap(tr.name || oldName);
+    let desc = d0.split(oldName).join(name); if (descEn && tr.desc) desc = desc.replace(descEn, tr.desc);
+    keys.forEach((k) => { if (mp[k] !== k) desc = desc.split(k).join(mp[k]); });
+    const np = { ...p, name, description: desc, colors: (p.colors || []).map(T), sizes: (p.sizes || []).map(T), colorPrices: remap(p.colorPrices), colorImages: remap(p.colorImages), expressPrices: remap(p.expressPrices),
+      variants: Array.isArray(p.variants) ? p.variants.map((v: any) => ({ ...v, c: T(v.c), s: T(v.s) })) : p.variants,
+      cj: p.cj ? { ...p.cj, skus: (p.cj.skus || []).map((k: any) => ({ ...k, c: T(k.c), s: T(k.s) })) } : p.cj,
+      sea: p.sea && p.sea.prices ? { ...p.sea, prices: remap(p.sea.prices) } : p.sea,
+      moderationStatus: "approved", moderationReason: null, updatedAt: Date.now() };
+    delete np.needTr; await saveProduct(np); ok++;
+  }
+  return { ok, left: Math.max(0, (data || []).length - ok), errs: errs.slice(0, 3) };
+}
 async function cjBuild(pid: string, cat: string, c: any, old?: any) {
   if (old && old.needTr) old = undefined; // article importé sans traduction : on le traduit comme un nouveau
   let needTr = false;
@@ -864,6 +890,7 @@ Deno.serve(async (req) => {
       }
       return json({ success: true, done });
     }
+    if (b.op === "tr_backlog" && opsOk) return json({ success: true, ...(await trBacklog(Math.min(Number(b.limit) || 6, 12))) });
     if (b.op === "rebuild" && opsOk && Array.isArray(b.ids)) { const c = await pricingCfg(); let ok = 0; const errs: any[] = []; const t0 = Date.now(); for (const id of b.ids.slice(0, 40)) { if (Date.now() - t0 > 100000) break; try { const cur = await getDoc("products", id); if (!cur) continue; const np = await cjBuild(String(id).slice(3), cur.category, c, cur); if (np) { np.details = cur.details; np.likes = cur.likes; np.createdAt = cur.createdAt || np.createdAt; await saveProduct(np); ok++; } } catch (e) { errs.push(String(e).slice(0, 120)); if (/cj_api/.test(String(e))) break; } } return json({ success: true, ok, errs: errs.slice(0, 5) }); }
     if (b.op === "enrich_now" && opsOk) return json({ success: true, ...(await enrichDesc(Math.min(Number(b.limit) || 5, 20))) });
     if (b.op === "refresh_now") return json({ success: true, ...(await refreshProducts(Math.min(Number(b.limit) || 20, 30), b.prefix)) });
