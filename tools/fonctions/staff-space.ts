@@ -35,6 +35,12 @@ Deno.serve(async (req) => {
   try {
     const b = await req.json().catch(() => ({}));
     const op = String(b.op || "");
+    // Journal d'erreurs des téléphones (sans connexion) — pour diagnostiquer un écran bloqué.
+    if (op === "log_err") {
+      const id = "e" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); const S = (x: unknown, n: number) => String(x || "").slice(0, n);
+      await putDoc("clientErrorLogs", id, { at: Date.now(), type: S(b.type, 20), message: S(b.message, 500), detail: S(b.detail, 1500), view: S(b.view, 40), cat: S(b.cat, 60), ver: S(b.ver, 30), acc: S(b.acc, 40), name: S(b.name, 60), ua: S(b.ua, 120) });
+      return json({ success: true });
+    }
     const s = await session(req); if (!s) return json({ success: false, error: "session_required" }, 401);
     const uid = String(s.accountId);
 

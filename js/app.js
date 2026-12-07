@@ -4563,7 +4563,18 @@ let state = defaultState();
 function maskSecrets(txt) {
   return String(txt || "").replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, "[clé masquée]");
 }
+// Erreurs envoyées au serveur même sans le mode debug (07/12/2026), pour
+// diagnostiquer à distance un écran bloqué. 30 max par ouverture de l'appli.
+function snsSendErr(type, message, detail) {
+  try {
+    window._snsErrN = (window._snsErrN || 0) + 1; if (window._snsErrN > 30) return;
+    fetch(supabaseConfig.url + "/functions/v1/staff-space", { method: "POST", headers: { "Content-Type": "application/json", "apikey": supabaseConfig.anonKey },
+      body: JSON.stringify({ op: "log_err", type: type, message: maskSecrets(String(message || "")).slice(0, 500), detail: maskSecrets(String(detail || "")).slice(0, 1500),
+        view: state.view, cat: state.category, ver: window.SOUNSOUNI_VERSION || "", acc: (state.profile && state.profile.id) || "", name: (state.profile && state.profile.name) || "", ua: navigator.userAgent.slice(0, 120) }) }).catch(function () {});
+  } catch (e) {}
+}
 function pushDebugLog(type, message, detail) {
+  if (type === "error" || type === "promise" || type === "render") snsSendErr(type, message, detail);
   if (!state.debugLoggingEnabled) return;
   try {
     state.debugLog = state.debugLog || [];
@@ -13568,6 +13579,7 @@ function render() {
     window._handlingRenderError = true;
     setTimeout(function() { window._handlingRenderError = false; }, 0);
     console.error("Erreur de rendu :", err);
+    snsSendErr("render", err && err.message, err && err.stack);
     // Écran bloqué : plusieurs erreurs d'affichage de suite → on recharge une fois.
     try {
       var _rn = Date.now(); window._snsRenderErrs = (window._snsRenderErrs || []).filter(function (x) { return _rn - x < 15000; }); window._snsRenderErrs.push(_rn);
