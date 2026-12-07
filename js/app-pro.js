@@ -8168,9 +8168,9 @@ __lzPro.renderStaffSpace = function () {
       }
     }
   } else {
-    h = stfHead("Espace Informaticien", "Contrôler les articles, signaler les problèmes, aider les clients.");
-    h += stfTabs([["imp", "📦 Articles"], ["prob", "🐞 Problèmes"], ["aide", "💬 Aide"]]);
-    cur = state.staffTab;
+    // 07/12/2026 (décision d'Issa) : l'informaticien ne fait QUE l'aide aux utilisateurs.
+    h = stfHead("Espace Assistance", "Répondre aux demandes d'aide des clients et vendeurs du Mali.");
+    cur = "aide";
     if (cur === "imp") {
       var P = stfLoad("imp", { op: "imp_list" });
       h += '<div class="mc-module-sub">Vérifiez : la photo correspond au nom ? la catégorie est juste ? le nom est clair ?</div>';

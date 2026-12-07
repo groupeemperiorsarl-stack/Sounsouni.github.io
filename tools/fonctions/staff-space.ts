@@ -148,6 +148,8 @@ Deno.serve(async (req) => {
     }
 
     if (st.role === "info") {
+      // 07/12/2026 : l'informaticien ne fait que l'aide aux utilisateurs (contrôle des articles et signalements retirés).
+      if (op === "imp_list" || op === "imp_mark" || op === "prob_add") return json({ success: false, error: "not_allowed" }, 403);
       if (op === "imp_list") {
         const { data } = await db().from("app_data").select("id,data").eq("collection", "products").like("id", "cj_%").order("updated_at", { ascending: false }).range(num(b.offset), num(b.offset) + 149);
         const out: any[] = [];
