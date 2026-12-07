@@ -11477,6 +11477,38 @@ function sendAdminBroadcast(message) {
 
 // Réponse d'un utilisateur (depuis son fil) OU message ciblé de l'admin
 // (depuis la fiche d'un compte précis) dans un fil déjà ouvert.
+// Signaler un problème (07/12/2026) : va dans le fil « administration », vu par le support technique.
+function snsReportOpen() {
+  if (!state.profile) { showToast("Connectez-vous d'abord"); return; }
+  var old = document.getElementById("sns-report"); if (old) old.remove();
+  var types = ["L'appli bloque", "Code non reçu", "Connexion", "Mise à jour", "Autre"];
+  var d = document.createElement("div"); d.id = "sns-report";
+  d.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;";
+  d.innerHTML = '<div style="background:var(--bg-card,#fff);color:var(--text-main,#222);width:100%;max-width:100%;box-sizing:border-box;border-radius:18px 18px 0 0;padding:14px 14px 18px;">' +
+    '<div style="display:flex;justify-content:space-between;align-items:center;"><b style="font-size:16px;">🛠 Quel est le problème ?</b><button id="sns-rp-x" style="border:0;background:none;font-size:22px;color:inherit;">✕</button></div>' +
+    '<div id="sns-rp-types" style="display:flex;flex-wrap:wrap;gap:6px;margin:10px 0;">' + types.map(function (x, i) { return '<button data-i="' + i + '" style="border:1.5px solid #ff7a1a;border-radius:14px;padding:6px 10px;font-size:13px;background:' + (i ? 'transparent' : '#ff7a1a') + ';color:' + (i ? 'inherit' : '#fff') + ';">' + x + '</button>'; }).join("") + '</div>' +
+    '<textarea id="sns-rp-text" rows="3" placeholder="Expliquez en quelques mots…" style="width:100%;box-sizing:border-box;border:1px solid #ccc;border-radius:10px;padding:8px;font-size:14px;background:transparent;color:inherit;"></textarea>' +
+    '<div style="font-size:11.5px;color:#888;margin:4px 0 10px;">ℹ️ La version de votre appli est jointe automatiquement.</div>' +
+    '<button id="sns-rp-send" style="width:100%;border:0;border-radius:10px;padding:12px;background:#ff7a1a;color:#fff;font-weight:800;font-size:15px;">Envoyer</button></div>';
+  document.body.appendChild(d);
+  var sel = 0;
+  d.addEventListener("click", function (e) { if (e.target === d) d.remove(); });
+  d.querySelector("#sns-rp-x").onclick = function () { d.remove(); };
+  d.querySelectorAll("#sns-rp-types button").forEach(function (b) { b.onclick = function () { sel = Number(b.dataset.i); d.querySelectorAll("#sns-rp-types button").forEach(function (o, j) { o.style.background = j === sel ? "#ff7a1a" : "transparent"; o.style.color = j === sel ? "#fff" : "inherit"; }); }; });
+  d.querySelector("#sns-rp-send").onclick = function () {
+    var txt = d.querySelector("#sns-rp-text").value.trim();
+    if (!txt && sel === 4) { showToast("Expliquez le problème en quelques mots"); return; }
+    var go = function (build) {
+      var msg = "🛠 Problème signalé : " + types[sel] + (txt ? "\n" + txt : "") + "\n(Appli " + (build ? "Android version " + build : "site web") + " · " + (window.SOUNSOUNI_VERSION || "") + ")";
+      var conv = getOrCreateAdminConversation(state.profile.id, state.profile.name);
+      if (!conv.messages.length) { save(); saveDoc("adminConversations", conv); }
+      sendAdminConvMessage(conv.id, msg, false);
+      d.remove(); showToast("✅ Merci ! Notre équipe technique vous répond dans vos messages.");
+    };
+    var C = window.Capacitor, A = C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.App;
+    if (A && A.getInfo) A.getInfo().then(function (i) { go(Number(i && i.build) || 0); }, function () { go(0); }); else go(0);
+  };
+}
 function sendAdminConvMessage(convId, message, asAdmin) {
   var conv = null;
   for (var i = 0; i < state.adminConversations.length; i++) {
@@ -15024,6 +15056,7 @@ function renderProfileModal() {
     html += '<button class="vendor-hub-card" data-action="open-user-test-panel" style="background:rgba(46,158,79,0.1);border:1.5px solid var(--success);"><i class="fa-solid fa-flask" style="color:var(--success);"></i><div><div class="vh-title">Test</div><div class="vh-sub">Diagnostic complet de l\'app, à envoyer si on te le demande</div></div><i class="fa-solid fa-chevron-right"></i></button>';
   }
   html += '<button class="vendor-hub-card" data-action="open-profile-info" style="background:var(--bg-body);"><i class="fa-solid fa-id-card"></i><div><div class="vh-title">' + t("profile_my_info") + '</div><div class="vh-sub">' + t("profile_my_info_sub") + '</div></div><i class="fa-solid fa-chevron-right"></i></button>';
+  html += '<button class="vendor-hub-card" data-action="report-open" style="background:#fff3e8;"><i class="fa-solid fa-screwdriver-wrench" style="color:#ff7a1a;"></i><div><div class="vh-title">Signaler un problème</div><div class="vh-sub">L\'appli bloque, code non reçu, connexion…</div></div><i class="fa-solid fa-chevron-right"></i></button>';
   html += '<button class="vendor-hub-card" data-action="open-history" style="background:var(--bg-body);"><i class="fa-solid fa-clock-rotate-left"></i><div><div class="vh-title">' + t("profile_history") + '</div><div class="vh-sub">' + t("profile_history_sub") + '</div></div><i class="fa-solid fa-chevron-right"></i></button>';
   html += '<button class="vendor-hub-card" data-action="open-affiliate-program" style="background:var(--bg-body);"><i class="fa-solid fa-hand-holding-dollar"></i><div><div class="vh-title">' + t("profile_affiliate") + '</div><div class="vh-sub">' + t("profile_affiliate_sub") + '</div></div><i class="fa-solid fa-chevron-right"></i></button>';
   if (!isStandaloneApp()) {
@@ -22689,6 +22722,7 @@ root.addEventListener("click", function(e) {
     return;
   }
   if (action === "open-chat") { state.currentConversationId = value; state.currentAdminConvId = null; state.chatOpen = true; fetchConversationMessages(value); render(); return; }
+  if (action === "report-open") { snsReportOpen(); return; }
   if (action === "open-admin-chat") {
     var myConv = getOrCreateAdminConversation(state.profile.id, state.profile.name);
     myConv.unreadForUser = 0;
