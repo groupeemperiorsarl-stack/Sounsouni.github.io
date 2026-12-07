@@ -8154,6 +8154,26 @@ function stfVerHtml() {
   }
   return h;
 }
+var CPT_P = [["day", "Aujourd'hui"], ["7d", "7 jours"], ["month", "Ce mois"], ["prev", "Mois dernier"], ["year", "Cette année"]];
+function cptRange(p) { var n = new Date(), d0 = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime(); if (p === "day") return [d0, 0]; if (p === "7d") return [d0 - 6 * 86400000, 0]; if (p === "prev") return [new Date(n.getFullYear(), n.getMonth() - 1, 1).getTime(), new Date(n.getFullYear(), n.getMonth(), 1).getTime()]; if (p === "year") return [new Date(n.getFullYear(), 0, 1).getTime(), 0]; return [new Date(n.getFullYear(), n.getMonth(), 1).getTime(), 0]; }
+function stfCptHtml() {
+  var per = state.cptPer || "month", r = cptRange(per), R = stfLoad("cpt_" + per, { op: "cpt_report", from: r[0], to: r[1] }, function (j) { return j; });
+  var h = '<div style="display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 10px;">' + CPT_P.map(function (p) { return '<button class="' + (p[0] === per ? 'btn-primary' : 'btn-secondary') + '" style="width:auto;flex:1 1 auto;padding:6px 10px;font-size:12px;" data-action="stf-cpt-per" data-value="' + p[0] + '">' + p[1] + '</button>'; }).join("") + '</div>';
+  if (!R) return h + '<div class="card-row">Chargement…</div>';
+  if (!R.success) return h + stfCard("Erreur de chargement.");
+  var T = R.totals, big = function (l, v, c) { return '<div style="flex:1 1 30%;min-width:0;"><div style="font-size:11px;color:var(--text-dim);">' + l + '</div><div style="font-size:15px;font-weight:800;color:' + c + ';overflow-wrap:anywhere;">' + money(v) + '</div></div>'; };
+  h += stfCard('<div style="display:flex;gap:8px;flex-wrap:wrap;">' + big("Entrées", T.in, "#1a7f37") + big("Sorties", T.out + T.refunds, "#b42318") + big("Solde", T.balance, T.balance >= 0 ? "var(--accent)" : "#b42318") + '</div><div style="font-size:11.5px;color:var(--text-dim);">' + T.n + ' vente(s) payée(s)' + (T.refunds ? ' · remboursements : ' + money(T.refunds) : '') + '</div>');
+  var lines = function (o) { var k = Object.keys(o || {}); return k.length ? k.map(function (x) { return '<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;"><span>' + esc(x) + '</span><b>' + money(o[x]) + '</b></div>'; }).join("") : '<div style="font-size:12.5px;color:var(--text-dim);">Rien sur cette période.</div>'; };
+  h += stfCard('<div style="font-weight:800;">⬇️ Entrées par moyen de paiement</div>' + lines(R.byPay));
+  h += stfCard('<div style="font-weight:800;">⬆️ Sorties</div>' + lines(R.outBy) +
+    '<div style="border-top:1px solid var(--border-color);padding-top:8px;font-weight:700;font-size:13px;">➕ Ajouter une dépense</div><input id="cpt-lbl" class="input" placeholder="Ex. : transport des colis, loyer, carburant…" style="width:100%;box-sizing:border-box;"><div style="display:flex;gap:6px;"><input id="cpt-amt" class="input" type="number" inputmode="numeric" placeholder="Montant FCFA" style="flex:1;min-width:0;box-sizing:border-box;"><select id="cpt-cat" class="input" style="flex:1;min-width:0;box-sizing:border-box;"><option>Dépenses</option><option>Transport / livraison</option><option>Salaires</option><option>Loyer / charges</option><option>Achats fournisseurs</option><option>Remboursements clients</option></select></div><button class="btn-primary" data-action="stf-cpt-add">Enregistrer la dépense</button>');
+  var sl = (R.sales || []).slice(0, state.cptMore ? 400 : 30);
+  h += stfCard('<div style="display:flex;justify-content:space-between;align-items:center;"><b>🧾 Ventes payées</b><button class="btn-secondary" style="width:auto;flex:0 0 auto;padding:5px 9px;font-size:12px;" data-action="stf-cpt-csv">⬇ Excel</button></div>' + (sl.length ? sl.map(function (x) { return '<div style="display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--border-color);padding-top:5px;font-size:12.5px;"><div style="min-width:0;"><b>' + esc(x.ref) + '</b> · ' + esc(x.client) + '<br><span style="color:var(--text-dim);font-size:11.5px;">' + new Date(x.at).toLocaleDateString("fr-FR") + ' · ' + esc(x.pay) + ' · ' + esc(x.status) + '</span></div><b style="flex:0 0 auto;">' + money(x.amount) + '</b></div>'; }).join("") : '<div style="font-size:12.5px;color:var(--text-dim);">Aucune vente sur cette période.</div>') + ((R.sales || []).length > sl.length ? '<button class="btn-secondary" data-action="stf-cpt-more">Voir tout (' + R.sales.length + ')</button>' : ''));
+  if ((R.refunds || []).length) h += stfCard('<b>↩️ Commandes payées puis annulées (à rembourser)</b>' + R.refunds.map(function (x) { return '<div style="display:flex;justify-content:space-between;font-size:12.5px;border-top:1px solid var(--border-color);padding-top:5px;"><span>' + esc(x.ref) + ' · ' + esc(x.client) + '</span><b>' + money(x.amount) + '</b></div>'; }).join(""), 'border-left:3px solid #b42318;');
+  var ol = (R.out || []).slice(0, 40);
+  if (ol.length) h += stfCard('<b>📤 Détail des sorties</b>' + ol.map(function (x) { return '<div style="display:flex;justify-content:space-between;gap:8px;font-size:12.5px;border-top:1px solid var(--border-color);padding-top:5px;"><div style="min-width:0;">' + esc(x.label) + (x.note ? ' · ' + esc(x.note) : '') + (x.ref ? ' · ' + esc(x.ref) : '') + '<br><span style="color:var(--text-dim);font-size:11.5px;">' + new Date(x.at).toLocaleDateString("fr-FR") + (x.by ? ' · ' + esc(x.by) : '') + '</span></div><div style="flex:0 0 auto;text-align:right;"><b>' + money(x.amount) + '</b>' + (x.manual && Date.now() - x.at < 2 * 86400000 ? '<br><button class="link-btn" style="color:#b42318;font-size:11.5px;" data-action="stf-cpt-del" data-value="' + esc(x.id) + '">Supprimer</button>' : '') + '</div></div>'; }).join(""));
+  return h;
+}
 var CP_COL = { "Colis en retard / pas reçu": "#c62828", "Colis abîmé ou incomplet": "#ad1457", "Annuler une commande": "#ef6c00", "Retour / remboursement": "#5d4037", "Paiement Orange / Moov Money": "#6a1b9a", "Point de retrait / livreur": "#00838f" };
 function stfCpHtml(CP, cur) {
   if (!CP) return '<div class="card-row">Chargement…</div>';
@@ -8168,7 +8188,7 @@ function stfCpHtml(CP, cur) {
     if (p.state === "fwd") x += '<div style="font-size:12px;color:#6a1b9a;font-weight:700;">↗ Transmis à Issa' + (p.fwdNote ? ' : ' + esc(p.fwdNote) : '') + '</div>';
     if (p.state !== "ok") {
       x += '<textarea id="cp-t-' + esc(p.id) + '" class="input" rows="2" placeholder="Votre réponse au client…" style="width:100%;box-sizing:border-box;"></textarea>';
-      x += '<div style="display:flex;flex-wrap:wrap;gap:6px;"><button class="btn-primary" style="flex:1;padding:7px;font-size:12.5px;" data-action="stf-cp-reply" data-value="' + esc(p.id) + '">Répondre</button><button class="btn-secondary" style="flex:1;padding:7px;font-size:12.5px;" data-action="stf-cp-ok" data-value="' + esc(p.id) + '">✅ Réglé</button>' + (p.state !== "fwd" ? '<button class="btn-secondary" style="flex:1 1 100%;padding:7px;font-size:12.5px;" data-action="stf-cp-fwd" data-value="' + esc(p.id) + '">↗ Transmettre à Issa</button>' : '') + '</div>';
+      x += '<div style="display:flex;flex-wrap:wrap;gap:6px;"><button class="btn-primary" style="flex:1;padding:7px;font-size:12.5px;" data-action="stf-pb-reply" data-value="' + esc(p.id) + '">Répondre</button><button class="btn-secondary" style="flex:1;padding:7px;font-size:12.5px;" data-action="stf-pb-ok" data-value="' + esc(p.id) + '">✅ Réglé</button>' + (p.state !== "fwd" ? '<button class="btn-secondary" style="flex:1 1 100%;padding:7px;font-size:12.5px;" data-action="stf-pb-fwd" data-value="' + esc(p.id) + '">↗ Transmettre à Issa</button>' : '') + '</div>';
     }
     h += stfCard(x, p.state === "new" ? 'border-left:3px solid ' + (CP_COL[p.cat] || "#555") + ';' : '');
   });
@@ -8196,8 +8216,8 @@ __lzPro.renderStaffSpace = function () {
   if (!state.staffRole) return stfHead("Espace Agent") + '<div class="card-row">Votre accès agent n\'est pas actif. Demandez à la direction.</div></div></div>';
   var h, cur;
   if (state.staffRole === "compta") {
-    h = stfHead("Espace Comptable", "Vérifier que chaque commande payée a bien reçu son argent.");
-    h += stfTabs([["caisse", "🏦 Caisse du siège"], ["ctrl", "✅ Contrôle des paiements"]]);
+    h = stfHead("Espace Comptable", "Caisse du siège, reçus bancaires et comptabilité (entrées, sorties, solde).");
+    h += stfTabs([["caisse", "🏦 Caisse et reçus"], ["cpt", "📊 Comptabilité"]]);
     cur = state.staffTab;
     if (cur === "caisse") {
       var C = STF.caisse;
@@ -8211,21 +8231,7 @@ __lzPro.renderStaffSpace = function () {
         if (it.state === "submitted") x += '<div style="display:flex;gap:6px;flex-wrap:wrap;"><button class="btn-primary" style="flex:1 1 110px;" data-action="stf-cp-ok" data-value="' + esc(it.orderId) + '|caisse">✅ Payé caisse</button><button class="btn-primary" style="flex:1 1 110px;" data-action="stf-cp-ok" data-value="' + esc(it.orderId) + '|banque">✅ Payé banque</button><button class="btn-secondary" style="flex:1 1 90px;color:#b42318;" data-action="stf-cp-no" data-value="' + esc(it.orderId) + '">❌ Refuser</button></div>';
         h += stfCard(x);
       });
-    } else {
-      var L = stfLoad("ctrl", { op: "ctrl_list" });
-      if (!L) h += '<div class="card-row">Chargement…</div>';
-      else {
-        var todo = L.filter(function (i) { return !i.check; }), bad = L.filter(function (i) { return i.check && !i.check.ok; });
-        h += '<div class="mc-strip"><div class="mc-sys"><div class="mc-led green"></div><div><div class="mc-sys-label">Payées (3 jours)</div><div class="mc-sys-value">' + L.length + '</div></div></div><div class="mc-sys"><div class="mc-led ' + (todo.length ? 'amber' : 'green') + '"></div><div><div class="mc-sys-label">À vérifier</div><div class="mc-sys-value">' + todo.length + '</div></div></div><div class="mc-sys"><div class="mc-led ' + (bad.length ? 'red' : 'green') + '"></div><div><div class="mc-sys-label">Signalées</div><div class="mc-sys-value">' + bad.length + '</div></div></div></div>';
-        L.forEach(function (i) {
-          var x = '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><b>' + esc(i.ref) + ' · ' + money(i.paid) + '</b><span style="font-size:11.5px;color:var(--text-dim);">' + stfAgo(i.paidAt) + '</span></div>';
-          x += '<div style="font-size:12.5px;">' + esc(i.buyerName) + ' · ' + esc(i.method) + (i.payRef ? ' · réf. ' + esc(i.payRef) : '') + '</div>';
-          if (i.check) x += '<div style="font-size:12.5px;font-weight:700;color:' + (i.check.ok ? '#1a7f37' : '#b42318') + ';">' + (i.check.ok ? '✅ Vérifié' : '⚠️ Signalé' + (i.check.note ? ' : ' + esc(i.check.note) : '')) + '</div>';
-          else x += stfBtns("stf-ctrl-ok", "stf-ctrl-ko", i.orderId, "✓ Argent bien reçu", "⚠️ Signaler");
-          h += stfCard(x, i.check ? '' : 'border-left:3px solid #f0a500;');
-        });
-      }
-    }
+    } else h += stfCptHtml();
   } else if (state.staffRole === "colis") {
     h = stfHead("Gestion des colis", "Problèmes de commandes, colis, paiements et annulations signalés par les clients.");
     var CP = stfLoad("cp", { op: "cp_list" }) || null;
@@ -8342,13 +8348,18 @@ function stfAction(e, btn, action, value) {
   var drop = function (k) { delete STF[k]; render(); };
   if (action === "stf-exit") { state.view = "market"; render(); return; }
   if (action === "stf-tab") { state.staffTab = value; render(); return; }
-  if (action === "stf-cp-reply") { var ec = document.getElementById("cp-t-" + value), tc2 = ec ? ec.value.trim() : ""; if (!tc2) { showToast("Écrivez la réponse"); return; } stfCall({ op: "cp_reply", id: value, text: tc2 }).then(function (j) { showToast(j && j.success ? "✅ Réponse envoyée au client" : "Échec"); delete STF.cp; render(); }); return; }
-  if (action === "stf-cp-ok" || action === "stf-cp-fwd") { var nf = action === "stf-cp-fwd" ? prompt("Note pour Issa (ex. : client a payé, veut être remboursé) :") : ""; if (nf === null) return; stfCall({ op: "cp_state", id: value, state: action === "stf-cp-fwd" ? "fwd" : "ok", note: nf || "" }).then(function (j) { showToast(j && j.success ? (action === "stf-cp-fwd" ? "↗ Transmis à Issa" : "✅ Réglé") : "Échec"); delete STF.cp; render(); }); return; }
+  if (action === "stf-pb-reply") { var ec = document.getElementById("cp-t-" + value), tc2 = ec ? ec.value.trim() : ""; if (!tc2) { showToast("Écrivez la réponse"); return; } stfCall({ op: "cp_reply", id: value, text: tc2 }).then(function (j) { showToast(j && j.success ? "✅ Réponse envoyée au client" : "Échec"); delete STF.cp; render(); }); return; }
+  if (action === "stf-pb-ok" || action === "stf-pb-fwd") { var nf = action === "stf-pb-fwd" ? prompt("Note pour Issa (ex. : client a payé, veut être remboursé) :") : ""; if (nf === null) return; stfCall({ op: "cp_state", id: value, state: action === "stf-pb-fwd" ? "fwd" : "ok", note: nf || "" }).then(function (j) { showToast(j && j.success ? (action === "stf-pb-fwd" ? "↗ Transmis à Issa" : "✅ Réglé") : "Échec"); delete STF.cp; render(); }); return; }
+  if (action === "stf-cpt-per") { state.cptPer = value; state.cptMore = false; render(); return; }
+  if (action === "stf-cpt-more") { state.cptMore = true; render(); return; }
+  if (action === "stf-cpt-add") { var la = (document.getElementById("cpt-lbl") || {}).value || "", am = Number((document.getElementById("cpt-amt") || {}).value || 0), ca = (document.getElementById("cpt-cat") || {}).value || "Dépenses"; if (!la.trim() || !(am > 0)) { showToast("Écrivez la dépense et le montant"); return; } stfCall({ op: "cpt_exp_add", label: la.trim(), amount: am, cat: ca }).then(function (j) { showToast(j && j.success ? "✅ Dépense enregistrée" : "Échec"); Object.keys(STF).forEach(function (k) { if (k.indexOf("cpt_") === 0) delete STF[k]; }); render(); }); return; }
+  if (action === "stf-cpt-del") { if (!confirm("Supprimer cette dépense ?")) return; stfCall({ op: "cpt_exp_del", id: value }).then(function (j) { showToast(j && j.success ? "Supprimée" : "Impossible"); Object.keys(STF).forEach(function (k) { if (k.indexOf("cpt_") === 0) delete STF[k]; }); render(); }); return; }
+  if (action === "stf-cpt-csv") { var Rc = STF["cpt_" + (state.cptPer || "month")]; if (!Rc || !Rc.sales) return; var q = function (v) { return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"'; }; var rows = [["Type", "Date", "Référence", "Client / libellé", "Moyen / catégorie", "Statut", "Montant FCFA"]]; Rc.sales.forEach(function (x) { rows.push(["Entrée", new Date(x.at).toLocaleDateString("fr-FR"), x.ref, x.client, x.pay, x.status, x.amount]); }); (Rc.refunds || []).forEach(function (x) { rows.push(["Remboursement", new Date(x.at).toLocaleDateString("fr-FR"), x.ref, x.client, x.pay, "Annulée", -x.amount]); }); (Rc.out || []).forEach(function (x) { rows.push(["Sortie", new Date(x.at).toLocaleDateString("fr-FR"), x.ref || "", x.note || "", x.label, "", -x.amount]); }); var csv = "\ufeff" + rows.map(function (r) { return r.map(q).join(";"); }).join("\n"); var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a.download = "comptabilite-sounsouni-" + (state.cptPer || "month") + ".csv"; document.body.appendChild(a); a.click(); a.remove(); return; }
   if (action === "stf-quick") { var tq = document.getElementById("stf-aide-text"); if (tq) { tq.value = STF_QUICK[Number(value)][1]; tq.focus(); } return; }
   if (action === "stf-bug-ok" || action === "stf-bug-fwd") { var nb = action === "stf-bug-fwd" ? (prompt("Note pour Issa (facultatif) :") || "") : ""; stfCall({ op: "bug_mark", key: value, state: action === "stf-bug-fwd" ? "fwd" : "ok", note: nb }).then(function () { showToast(action === "stf-bug-fwd" ? "↗ Transmis à Issa" : "✅ Marqué réglé"); delete STF.bugs; render(); }); return; }
   if (action === "stf-ver-remind") { if (!confirm("Envoyer un rappel de mise à jour à tous les utilisateurs en retard ?")) return; stfCall({ op: "ver_remind" }).then(function (j) { showToast(j && j.success ? "🔔 Rappel envoyé à " + j.sent + " utilisateur(s)" : "Échec"); }); return; }
   if (action === "stf-umsg") { var pu = String(value).split("|"); var tu = prompt("Message pour " + (pu[1] || "l'utilisateur") + " (il le recevra dans son aide Sounsouni) :"); if (!tu || !tu.trim()) return; stfCall({ op: "user_msg", acc: pu[0], text: tu.trim() }).then(function (j) { showToast(j && j.success ? "✅ Message envoyé" : "Échec"); delete STF.aide; }); return; }
-  if (action === "stf-reload") { ["caisse", "ctrl", "imp", "aide", "bugs", "vers", "cp", "admCp"].forEach(function (k) { delete STF[k]; }); render(); return; }
+  if (action === "stf-reload") { ["caisse", "ctrl", "imp", "aide", "bugs", "vers", "cp", "admCp"].concat(Object.keys(STF).filter(function (k) { return k.indexOf("cpt_") === 0; })).forEach(function (k) { delete STF[k]; }); render(); return; }
   if (action === "stf-cp-ok") { var pa = String(value).split("|"); if (!confirm("Confirmer que la commande SN-" + pa[0].slice(-5).toUpperCase() + " est payée (" + pa[1] + ") ?")) return; admCaisseCall({ op: "admin_decide", orderId: pa[0], decision: "approve", channel: pa[1] }).then(function (j) { showToast(j && j.success ? "✅ Paiement confirmé" : "Échec"); drop("caisse"); }); return; }
   if (action === "stf-cp-no") { var nt = prompt("Pourquoi refuser ce reçu ?", "Reçu illisible ou montant incorrect"); if (nt === null) return; admCaisseCall({ op: "admin_decide", orderId: value, decision: "reject", note: nt }).then(function () { showToast("Reçu refusé, client prévenu"); drop("caisse"); }); return; }
   if (action === "stf-ctrl-ok") { stfCall({ op: "ctrl_mark", orderId: value, ok: true }).then(function () { drop("ctrl"); }); return; }

@@ -164,6 +164,46 @@ Deno.serve(async (req) => {
         }
         return json({ success: true, items: out });
       }
+      // 07/12/2026 : tableau de comptabilité (entrées, sorties, solde) — sans marges ni bénéfices.
+      if (op === "cpt_report") {
+        const from = num(b.from), to = num(b.to) || Date.now() + 86400000;
+        const inR = (t: number) => t >= from && t < to;
+        const { data: os } = await db().from("app_data").select("id,data").eq("collection", "orders").limit(5000);
+        const { data: ds } = await db().from("app_data").select("id,data").eq("collection", "orderDetails").limit(5000);
+        const dm: Record<string, any> = {}; (ds || []).forEach((r: any) => dm[r.id] = r.data);
+        const PAY: Record<string, string> = { ligdicash: "Mobile Money (Orange / Moov)", paiement_livraison: "Espèces (livraison / siège)", manuel_international: "Virement / reçu bancaire" };
+        const sales: any[] = [], refunds: any[] = []; const byPay: Record<string, number> = {};
+        for (const r of os || []) {
+          const o = r.data || {}; const d = dm[r.id] || {};
+          const amt = num(d.total || o.paidAmount || o.total); const st = String(o.status || "");
+          const paid = o.paymentStatus === "paid" || ((st === "Livrée" || st === "Récupérée") && o.payment === "paiement_livraison");
+          const at = num(o.paidAt || o.deliveredAt || o.createdAt);
+          if (!paid || !inR(at)) continue;
+          const pay = PAY[o.payment] || String(o.payment || "Autre");
+          const row = { ref: short(r.id), at, client: o.buyerName || "", amount: amt, pay, status: st, items: (d.items || []).length };
+          if (st === "Annulée") { refunds.push(row); continue; }
+          sales.push(row); byPay[pay] = (byPay[pay] || 0) + amt;
+        }
+        const out: any[] = []; const outBy: Record<string, number> = {};
+        const RS: Record<string, string> = { vente: "Paiements aux vendeurs", parrainage: "Commissions de parrainage" };
+        const { data: ls } = await db().from("app_data").select("data").eq("collection", "earningsLedgers").limit(500);
+        for (const r of ls || []) for (const t of (r.data && r.data.transactions) || []) { const at = num(t.createdAt); if (!inR(at)) continue; const k = RS[t.reason] || "Autres versements"; outBy[k] = (outBy[k] || 0) + num(t.amount); out.push({ at, label: k, ref: t.orderId ? short(t.orderId) : "", amount: num(t.amount) }); }
+        const { data: es } = await db().from("app_data").select("id,data").eq("collection", "comptaExpenses").limit(2000);
+        for (const r of es || []) { const e = r.data || {}; if (!inR(num(e.at))) continue; const k = e.cat || "Dépenses"; outBy[k] = (outBy[k] || 0) + num(e.amount); out.push({ id: r.id, at: num(e.at), label: k, note: e.label || "", amount: num(e.amount), by: e.name || "", manual: true }); }
+        const tin = sales.reduce((a, x) => a + x.amount, 0), tref = refunds.reduce((a, x) => a + x.amount, 0), tout = out.reduce((a, x) => a + x.amount, 0);
+        sales.sort((a, b) => b.at - a.at); out.sort((a, b) => b.at - a.at);
+        return json({ success: true, totals: { in: tin, out: tout, refunds: tref, balance: tin - tout - tref, n: sales.length }, byPay, outBy, sales: sales.slice(0, 400), refunds, out: out.slice(0, 400) });
+      }
+      if (op === "cpt_exp_add") {
+        const amount = Math.round(num(b.amount)), label = String(b.label || "").trim().slice(0, 120), cat = String(b.cat || "Dépenses").slice(0, 40);
+        if (!(amount > 0) || !label) return json({ success: false, error: "empty" });
+        const id = "x" + Date.now().toString(36); await putDoc("comptaExpenses", id, { at: num(b.at) || Date.now(), amount, label, cat, by: uid, name: st.name });
+        await log(st, "depense", label, true, String(amount)); return json({ success: true });
+      }
+      if (op === "cpt_exp_del") {
+        const e = await getDoc("comptaExpenses", String(b.id || "")); if (!e || e.by !== uid || Date.now() - num(e.at) > 2 * 86400000) return json({ success: false, error: "not_allowed" });
+        await db().from("app_data").delete().eq("collection", "comptaExpenses").eq("id", e.id); await log(st, "depense_suppr", e.label, true, String(e.amount)); return json({ success: true });
+      }
       if (op === "ctrl_mark") {
         const id = String(b.orderId || ""); const ok = !!b.ok;
         await putDoc("staffChecks", "ord_" + id, { ok, note: String(b.note || "").slice(0, 300), by: uid, name: st.name, at: Date.now() });
