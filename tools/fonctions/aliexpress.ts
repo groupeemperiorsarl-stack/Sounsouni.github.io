@@ -466,6 +466,8 @@ async function cjDomestic(vid: string) {
   return o ? { usd: Number(o.logisticPrice), name: String(o.logisticName), maxD: Number(String(o.logisticAging || "3").split("-").pop()) || 3 } : null;
 }
 async function cjBuild(pid: string, cat: string, c: any, old?: any) {
+  if (old && old.needTr) old = undefined; // article importé sans traduction : on le traduit comme un nouveau
+  let needTr = false;
   const r = await cj("product/query", undefined, { pid }); if (!r || (r.success === false && /limit|too many|frequen|quota|points|busy|timeout|token/i.test(String(r.message || "")))) throw new Error("cj_api_" + (r && r.code) + " " + (r && r.message)); const d = r && r.data; if (!d || !Array.isArray(d.variants) || !d.variants.length) return null;
   const vs = d.variants.filter((v: any) => Number(v.variantSellPrice) > 0); if (!vs.length) return null;
   const cheap = vs.slice().sort((a: any, b: any) => a.variantSellPrice - b.variantSellPrice)[0];
@@ -482,7 +484,12 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
     const byVid: Record<string, any> = {}; (old.skus || []).forEach((k: any) => byVid[k.vid] = k);
     vs.forEach((v: any) => { const parts = String(v.variantKey || "").split("-"); const o = byVid[v.vid]; if (o) { if (parts[0]) trMap[parts[0]] = o.c || parts[0]; if (parts[1]) trMap[parts[1]] = o.s || parts[1]; } });
     tr = { name: old.name, keys: uniq.map((u) => trMap[u] || u), desc: "" };
-  } else tr = await trBundle(String(d.productNameEn || ""), uniq, plain);
+  } else {
+    // Traduction épuisée la nuit (07/12/2026) : on importe quand même, en anglais et caché ;
+    // la reprise du matin (cron « tr-backlog ») le traduit puis le publie.
+    try { tr = await trBundle(String(d.productNameEn || ""), uniq, plain); }
+    catch (e) { if (!/google|gemini/i.test(String(e))) throw e; tr = { name: String(d.productNameEn || ""), keys: uniq, desc: plain }; needTr = true; }
+  }
   uniq.forEach((u, i) => trMap[u] = (tr.keys[i] || u).trim());
   let minP = Infinity, minE = Infinity; const colorImages: Record<string, string> = {}; const expPrices: Record<string, number> = {}; const pubVars: any[] = []; const seaVol: Record<string, number> = {}; const seaUsd: any[] = [];
   for (const v of vs) {
@@ -540,7 +547,7 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
     variants: (colors.length > 1 || sizes.length > 1) ? pubVars.slice(0, 120).map((v: any) => ({ c: colors.length > 1 ? v.c : "", s: sizes.length > 1 ? v.s : "" })) : undefined,
     description: old && !old.keyMap ? old.description : name + "\n\n" + (descFr ? "📋 CARACTÉRISTIQUES\n" + descFr + "\n\n" : "") + (colors.length > 1 ? "🎨 Choix : " + colors.slice(0, 15).join(", ") + "\n" : "") + (sizes.length > 1 ? "📏 Taille : " + sizes.slice(0, 15).join(", ") + "\n\n" : "\n") + "✈️ IMPORTÉ DE CHINE PAR SOUNSOUNI\nPrix tout compris jusqu'à Bamako (achat et transport). Délai : " + delayTxt + ". Livraison à domicile ou en Point de Retrait.\n\n📍 Sounsouni — Bamako, Mali",
     sellerId: "sounsouni-officiel", shopName: "Sounsouni Officiel", sellerName: "Sounsouni Officiel", sellerType: "entreprise", sellerSector: "boutique", sellerPhone: "+22393010123",
-    moderationStatus: "approved", moderationReason: null, reportedBy: [], reportReasons: [], reportCount: 0, isQuantifiable: true,
+    moderationStatus: needTr ? "hidden" : "approved", moderationReason: needTr ? "En attente de traduction" : null, needTr: needTr ? 1 : undefined, reportedBy: [], reportReasons: [], reportCount: 0, isQuantifiable: true,
     tieredPricing: tiers.length ? tiers : undefined,
     createdAt: now, updatedAt: now, postedBy: "cj", video: (() => { const v: any = d.productVideo; const u = Array.isArray(v) ? v.find((x: any) => typeof x === "string" ? /^https?:/.test(x) : x && (x.videoUrl || x.url)) : v; const url = typeof u === "string" ? u : u && (u.videoUrl || u.url); return url && /^https?:\/\//.test(url) ? String(url).replace(/^http:/, "https:") : undefined; })(), originCountry: "Chine", deliveryMaxDays: maxD, importDelay: delayTxt,
     express: { price: minE, delay: c.cnExpMinD + " à " + c.cnExpMaxD + " jours" }, source: "cj", cj: { pid, skus: skus.slice(0, 200), dom: dom.name, domUsd: dom.usd, syncedAt: now },
