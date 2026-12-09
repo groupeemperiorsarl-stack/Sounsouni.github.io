@@ -8135,7 +8135,7 @@ function stfBugHtml() {
       '<div style="font-size:12px;color:var(--text-dim);">' + g.n + ' fois · ' + g.nUsers + ' utilisateur' + (g.nUsers > 1 ? 's' : '') + (g.state ? ' · ' + (g.state === "fwd" ? '↗ transmis à Issa' : '✅ réglé') : '') + '</div>';
     g.items.forEach(function (it) {
       x += '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;border-top:1px solid var(--border-color);padding-top:5px;font-size:12px;"><div style="min-width:0;"><b>' + esc(it.name) + '</b> · ' + esc(it.phone) + ' · ' + esc(it.ver) + '<br><span style="color:var(--text-dim);">Page : ' + esc(it.view) + ' · ' + stfAgo(it.at) + '</span></div>' +
-        (it.acc ? '<button class="btn-secondary" style="padding:5px 9px;font-size:12px;flex:0 0 auto;" data-action="stf-umsg" data-value="' + esc(it.acc) + '|' + esc(it.name) + '">Écrire</button>' : '') + '</div>';
+        (it.acc ? '<button class="btn-secondary" style="width:auto;padding:5px 9px;font-size:12px;flex:0 0 auto;" data-action="stf-umsg" data-value="' + esc(it.acc) + '|' + esc(it.name) + '">Écrire</button>' : '') + '</div>';
     });
     if (!g.state) x += '<div style="display:flex;gap:6px;"><button class="btn-primary" style="flex:1;padding:7px;font-size:12.5px;" data-action="stf-bug-ok" data-value="' + esc(g.key) + '">✅ Réglé</button><button class="btn-secondary" style="flex:1;padding:7px;font-size:12.5px;" data-action="stf-bug-fwd" data-value="' + esc(g.key) + '">↗ Transmettre à Issa</button></div>';
     h += stfCard(x, g.type === "stuck" && !g.state ? 'border-left:3px solid #c62828;' : '');
@@ -8149,7 +8149,7 @@ function stfVerHtml() {
     (V.late ? '<button class="btn-primary" data-action="stf-ver-remind">🔔 Envoyer un rappel de mise à jour</button>' : '') + '<div style="font-size:11.5px;color:var(--text-dim);">Utilisateurs vus ces 30 derniers jours.</div>');
   if (V.list && V.list.length) {
     var x = '<div style="font-weight:800;">Utilisateurs en retard</div>';
-    V.list.forEach(function (u) { x += '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;border-top:1px solid var(--border-color);padding-top:5px;font-size:12.5px;"><div><b>' + esc(u.name || "Utilisateur") + '</b> · version ' + u.build + '<br><span style="color:var(--text-dim);">vu ' + stfAgo(u.seen) + '</span></div><button class="btn-secondary" style="padding:5px 9px;font-size:12px;" data-action="stf-umsg" data-value="' + esc(u.acc) + '|' + esc(u.name || "") + '">Aider</button></div>'; });
+    V.list.forEach(function (u) { x += '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;border-top:1px solid var(--border-color);padding-top:5px;font-size:12.5px;"><div><b>' + esc(u.name || "Utilisateur") + '</b> · version ' + u.build + '<br><span style="color:var(--text-dim);">vu ' + stfAgo(u.seen) + '</span></div><button class="btn-secondary" style="width:auto;flex:0 0 auto;padding:5px 9px;font-size:12px;" data-action="stf-umsg" data-value="' + esc(u.acc) + '|' + esc(u.name || "") + '">Aider</button></div>'; });
     h += stfCard(x);
   }
   return h;
@@ -8266,7 +8266,7 @@ __lzPro.renderStaffSpace = function () {
         var open = state.staffConv === c.id;
         var x = '<div style="display:flex;justify-content:space-between;gap:8px;cursor:pointer;" data-action="stf-aide-open" data-value="' + esc(c.id) + '"><b>' + esc(c.name || "Client") + '</b><span style="font-size:11.5px;color:var(--text-dim);">' + (c.unread ? '🔴 ' : '') + stfAgo(c.last) + '</span></div>';
         if (open) {
-          c.messages.forEach(function (m) { var me = m.senderRole === "admin"; x += '<div style="align-self:' + (me ? 'flex-end' : 'flex-start') + ';max-width:85%;background:' + (me ? 'var(--accent)' : 'var(--bg-secondary,#eee)') + ';color:' + (me ? '#fff' : 'inherit') + ';padding:6px 10px;border-radius:12px;font-size:12.5px;overflow-wrap:anywhere;">' + esc(m.message) + '</div>'; });
+          c.messages.forEach(function (m) { var me = m.senderRole === "admin"; x += '<div style="align-self:' + (me ? 'flex-end' : 'flex-start') + ';max-width:85%;background:' + (me ? 'var(--accent)' : 'rgba(127,127,127,.22)') + ';color:' + (me ? '#fff' : 'inherit') + ';padding:6px 10px;border-radius:12px;font-size:12.5px;overflow-wrap:anywhere;">' + esc(m.message) + '</div>'; });
           var tc = c.tech || {};
           x += '<div style="font-size:11.5px;color:var(--text-dim);background:var(--bg-secondary,#f2f2f2);border-radius:8px;padding:5px 7px;">📱 ' + esc(tc.app || "Appareil inconnu") + (tc.build ? ' · version ' + tc.build : '') + (tc.ver ? ' · ' + esc(tc.ver) : '') + (tc.err ? '<br>⚠️ Dernière erreur : ' + esc(tc.err) + ' (' + stfAgo(tc.errAt) + ')' : '') + '</div>';
           x += '<div style="display:flex;flex-wrap:wrap;gap:4px;">' + STF_QUICK.map(function (q, qi) { return '<button class="btn-secondary" style="padding:4px 8px;font-size:11.5px;" data-action="stf-quick" data-value="' + qi + '">' + q[0] + '</button>'; }).join("") + '</div>';
