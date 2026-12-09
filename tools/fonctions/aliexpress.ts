@@ -518,7 +518,10 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
   }
   uniq.forEach((u, i) => trMap[u] = (tr.keys[i] || u).trim());
   // 09/12/2026 : les accessoires (papier photo, carte mémoire…) ne fixent plus le prix affiché ni le transport.
-  const maxUsd = Math.max(...vs.map((v: any) => Number(v.variantSellPrice) || 0)); const isMain = (v: any) => (Number(v.variantSellPrice) || 0) >= 0.35 * maxUsd;
+  // On écarte seulement les petits prix isolés très loin du suivant (ex. papier photo 1 $ face à un appareil 8 $), jamais les lots 1/2/4 pièces.
+  const ups = [...new Set(vs.map((v: any) => Number(v.variantSellPrice) || 0))].sort((a, b) => a - b); let cut = 0;
+  while (cut < ups.length - 1 && ups[cut] < 0.35 * ups[cut + 1]) cut++;
+  const floorUsd = ups[cut] || 0; const isMain = (v: any) => (Number(v.variantSellPrice) || 0) >= floorUsd;
   const mainVs = vs.filter(isMain).length ? vs.filter(isMain) : vs;
   let minP = Infinity, minE = Infinity; const colorImages: Record<string, string> = {}; const expPrices: Record<string, number> = {}; const pubVars: any[] = []; const seaVol: Record<string, number> = {}; const seaUsd: any[] = [];
   for (const v of vs) {
