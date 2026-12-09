@@ -25,6 +25,14 @@ const ROLES: Record<string, string> = { compta: "Comptable", info: "Informaticie
 const digits = (p: string) => String(p || "").replace(/\D/g, "").slice(-8);
 const short = (id: string) => "SN-" + String(id).slice(-5).toUpperCase();
 const dayStart = () => { const d = new Date(); d.setUTCHours(0, 0, 0, 0); return d.getTime(); };
+async function cptJournal(st: any, kind: string, expId: string, before: any, after: any, status: string, why = "") {
+  const id = "j" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  await putDoc("comptaJournal", id, { at: Date.now(), kind, expId, before, after, status, why, by: st && st.name || "" });
+}
+async function cptApply(e: any, after: any) {
+  if (after) { delete after.pending; await putDoc("comptaExpenses", e.id, after); }
+  else await db().from("app_data").delete().eq("collection", "comptaExpenses").eq("id", e.id);
+}
 async function log(staff: any, kind: string, ref: string, ok: boolean, note = "") {
   const id = "l" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   await putDoc("staffLogs", id, { at: Date.now(), by: staff.accountId, name: staff.name, role: staff.role, kind, ref, ok, note: String(note || "").slice(0, 400) });
@@ -124,6 +132,21 @@ Deno.serve(async (req) => {
           return json({ success: true });
         }
         if (op === "adm_cn_clear") { const c = await getDoc("conversations", String(b.id || "")); if (c) { c.aiAlert = ""; await putDoc("conversations", c.id, c); } return json({ success: true }); }
+        if (op === "adm_cpt_list") {
+          const cfg = (await getDoc("settings", "compta")) || {};
+          const { data: rq } = await db().from("app_data").select("data").eq("collection", "comptaRequests").eq("data->>state", "pending").limit(100);
+          const { data: jr } = await db().from("app_data").select("data").eq("collection", "comptaJournal").order("updated_at", { ascending: false }).limit(150);
+          return json({ success: true, auto: !!cfg.auto, pending: (rq || []).map((r: any) => r.data).sort((a: any, b: any) => b.at - a.at), journal: (jr || []).map((r: any) => r.data) });
+        }
+        if (op === "adm_cpt_auto") { await putDoc("settings", "compta", { auto: !!b.on }); return json({ success: true }); }
+        if (op === "adm_cpt_decide") {
+          const r = await getDoc("comptaRequests", String(b.id || "")); if (!r || r.state !== "pending") return json({ success: false, error: "not_found" });
+          const e = await getDoc("comptaExpenses", r.expId); const ok = !!b.ok;
+          if (e) { if (ok) await cptApply(e, r.after); else { delete e.pending; await putDoc("comptaExpenses", e.id, e); } }
+          r.state = ok ? "approved" : "refused"; r.decidedAt = Date.now(); await putDoc("comptaRequests", r.id, r);
+          await cptJournal({ name: "Issa (administration)" }, r.kind, r.expId, r.before, r.after, ok ? "approuvé" : "refusé", r.why);
+          return json({ success: true });
+        }
         if (op === "adm_cp_list") { const { data } = await db().from("app_data").select("data").eq("collection", "clientProblems").eq("data->>state", "fwd").limit(100); return json({ success: true, items: (data || []).map((r: any) => r.data) }); }
         if (op === "adm_cp_done") { const p = await getDoc("clientProblems", String(b.id || "")); if (p) { p.state = "ok"; p.upd = Date.now(); await putDoc("clientProblems", p.id, p); } return json({ success: true }); }
         if (op === "adm_cn_global") { await putDoc("settings", "shop_bot", { off: !b.on, at: Date.now() }); return json({ success: true }); }
@@ -189,20 +212,33 @@ Deno.serve(async (req) => {
         const { data: ls } = await db().from("app_data").select("data").eq("collection", "earningsLedgers").limit(500);
         for (const r of ls || []) for (const t of (r.data && r.data.transactions) || []) { const at = num(t.createdAt); if (!inR(at)) continue; const k = RS[t.reason] || "Autres versements"; outBy[k] = (outBy[k] || 0) + num(t.amount); out.push({ at, label: k, ref: t.orderId ? short(t.orderId) : "", amount: num(t.amount) }); }
         const { data: es } = await db().from("app_data").select("id,data").eq("collection", "comptaExpenses").limit(2000);
-        for (const r of es || []) { const e = r.data || {}; if (!inR(num(e.at))) continue; const k = e.cat || "Dépenses"; outBy[k] = (outBy[k] || 0) + num(e.amount); out.push({ id: r.id, at: num(e.at), label: k, note: e.label || "", amount: num(e.amount), by: e.name || "", manual: true }); }
+        for (const r of es || []) { const e = r.data || {}; if (!inR(num(e.at))) continue; const k = e.cat || "Dépenses"; outBy[k] = (outBy[k] || 0) + num(e.amount); out.push({ id: r.id, at: num(e.at), label: k, cat: e.cat || "", note: e.label || "", amount: num(e.amount), by: e.name || "", manual: true, mine: e.by === uid, pending: e.pending || "" }); }
         const tin = sales.reduce((a, x) => a + x.amount, 0), tref = refunds.reduce((a, x) => a + x.amount, 0), tout = out.reduce((a, x) => a + x.amount, 0);
         sales.sort((a, b) => b.at - a.at); out.sort((a, b) => b.at - a.at);
         return json({ success: true, totals: { in: tin, out: tout, refunds: tref, balance: tin - tout - tref, n: sales.length }, byPay, outBy, sales: sales.slice(0, 400), refunds, out: out.slice(0, 400) });
       }
+      // 09/12/2026 : chaque ajout / modification / suppression va au journal ; modif et suppression
+      // attendent l'accord d'Issa, sauf s'il a mis le mode automatique.
       if (op === "cpt_exp_add") {
         const amount = Math.round(num(b.amount)), label = String(b.label || "").trim().slice(0, 120), cat = String(b.cat || "Dépenses").slice(0, 40);
         if (!(amount > 0) || !label) return json({ success: false, error: "empty" });
-        const id = "x" + Date.now().toString(36); await putDoc("comptaExpenses", id, { at: num(b.at) || Date.now(), amount, label, cat, by: uid, name: st.name });
+        const id = "x" + Date.now().toString(36); const e = { at: num(b.at) || Date.now(), amount, label, cat, by: uid, name: st.name };
+        await putDoc("comptaExpenses", id, e); await cptJournal(st, "Ajout", id, null, e, "appliqué");
         await log(st, "depense", label, true, String(amount)); return json({ success: true });
       }
-      if (op === "cpt_exp_del") {
-        const e = await getDoc("comptaExpenses", String(b.id || "")); if (!e || e.by !== uid || Date.now() - num(e.at) > 2 * 86400000) return json({ success: false, error: "not_allowed" });
-        await db().from("app_data").delete().eq("collection", "comptaExpenses").eq("id", e.id); await log(st, "depense_suppr", e.label, true, String(e.amount)); return json({ success: true });
+      if (op === "cpt_exp_del" || op === "cpt_exp_edit") {
+        const e = await getDoc("comptaExpenses", String(b.id || "")); if (!e || e.by !== uid) return json({ success: false, error: "not_allowed" });
+        if (e.pending) return json({ success: false, error: "already_pending" });
+        let after: any = null;
+        if (op === "cpt_exp_edit") { const amount = Math.round(num(b.amount)), label = String(b.label || "").trim().slice(0, 120); if (!(amount > 0) || !label) return json({ success: false, error: "empty" }); after = { ...e, amount, label, cat: String(b.cat || e.cat).slice(0, 40) }; }
+        const kind = op === "cpt_exp_del" ? "Suppression" : "Modification"; const why = String(b.why || "").slice(0, 200);
+        const cfg = (await getDoc("settings", "compta")) || {};
+        if (cfg.auto) { await cptApply(e, after); await cptJournal(st, kind, e.id, e, after, "appliqué (automatique)", why); return json({ success: true, applied: true }); }
+        const rid = "r" + Date.now().toString(36);
+        await putDoc("comptaRequests", rid, { at: Date.now(), kind, expId: e.id, before: e, after, by: uid, name: st.name, why, state: "pending" });
+        e.pending = kind; await putDoc("comptaExpenses", e.id, e); await cptJournal(st, kind, e.id, e, after, "en attente", why);
+        fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/send-push-fcm", { method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") }, body: JSON.stringify({ userId: "id-mskemhh7m7qd5", title: "Comptable : " + kind + " à valider", body: (e.label + " — " + e.amount + " FCFA").slice(0, 120), data: { target: "admin-staff" } }) }).catch(() => {});
+        return json({ success: true, pending: true });
       }
       if (op === "ctrl_mark") {
         const id = String(b.orderId || ""); const ok = !!b.ok;

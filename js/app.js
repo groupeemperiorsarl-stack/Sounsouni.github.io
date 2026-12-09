@@ -27465,6 +27465,8 @@ root.addEventListener("keydown", function(e) {
 root.addEventListener("change", function(e) {
   var el = e.target;
   if (el.type === "file") { handleFileInput(el); return; }
+  if (el.dataset.change === "stf-cpt-month") { if (el.value) { state.cptPer = el.value; state.cptMore = false; render(); } return; }
+  if (el.dataset.change === "stf-adm-cpt-auto") { var on = el.checked; if (!confirm(on ? "Activer le mode automatique ? Le comptable pourra modifier et supprimer sans votre accord (tout reste dans le journal)." : "Désactiver le mode automatique ? Chaque modification devra être approuvée.")) { el.checked = !on; return; } fetch(supabaseConfig.url + "/functions/v1/staff-space", { method: "POST", headers: { "Content-Type": "application/json", "X-Session-Token": (typeof secureWriteToken === "function" ? secureWriteToken() : state.sessionToken) || "" }, body: JSON.stringify({ op: "adm_cpt_auto", on: on }) }).then(function (r) { return r.json(); }).then(function (j) { showToast(j && j.success ? (on ? "Mode automatique activé" : "Validation manuelle activée") : "Échec"); }); return; }
   if (el.dataset.action === "admin-rename-quartier") {
     var renameData = getQuartiersData();
     var communeR = el.dataset.commune;
