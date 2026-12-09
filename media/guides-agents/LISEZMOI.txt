@@ -1,0 +1,5 @@
+Guides vidéo des agents (9 décembre 2026)
+- guide-comptable.mp4 : espace Comptable (caisse, reçus, comptabilité)
+- guide-informaticien.mp4 : espace Support technique (bugs, versions, demandes)
+- texte-*.txt : texte de la voix
+Pas encore intégrées dans l'application.

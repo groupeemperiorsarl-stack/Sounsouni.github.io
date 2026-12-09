@@ -1,0 +1,31 @@
+Bonjour, et bienvenue chez Sounsouni. Cette vidéo vous montre, pas à pas, comment utiliser votre espace de support technique. Pour commencer, ouvrez l'application Sounsouni et connectez-vous avec votre numéro. Ensuite, appuyez sur le bouton menu, en haut à gauche de l'écran.
+
+Le menu s'ouvre. Appuyez sur : Espace Agent, Informaticien.
+
+Voici votre espace. Il a trois onglets : Bugs, Versions, et Demandes. Votre rôle : aider les utilisateurs quand l'application ne marche pas bien chez eux. Commençons par les bugs.
+
+Les bugs arrivent tout seuls. Quand l'application d'un utilisateur plante ou se bloque, son téléphone nous envoie un rapport automatiquement. Le badge rouge, Bloqué, veut dire que l'utilisateur a appuyé plusieurs fois sur un bouton, sans réponse.
+
+Vous voyez le message de l'erreur, combien de fois elle est arrivée, et combien d'utilisateurs sont touchés. Pour chaque personne : son nom, son téléphone, sa version de l'application, et la page où le problème est arrivé.
+
+Appuyez sur Écrire pour envoyer un message à cet utilisateur. Il le recevra dans les messages de son application. Par exemple, pour lui demander de mettre à jour l'application.
+
+Quand le problème est réglé, appuyez sur : Réglé.
+
+Si vous ne pouvez pas le régler vous-même, appuyez sur : Transmettre à Issa, et écrivez une petite note pour expliquer. La direction s'en occupera.
+
+Passons à l'onglet Versions. Vous voyez combien d'utilisateurs ont la dernière version de l'application, et combien sont en retard. Une vieille version peut causer des bugs.
+
+Le bouton : Envoyer un rappel de mise à jour, prévient tous les utilisateurs en retard qu'une nouvelle version est disponible. Ne l'utilisez pas plus d'une fois par semaine.
+
+Plus bas, la liste des utilisateurs en retard. Appuyez sur Aider pour écrire à une personne, et l'accompagner dans la mise à jour.
+
+Le troisième onglet, Demandes, contient les messages des clients qui ont signalé un problème avec l'application, depuis le bouton : Signaler un problème, dans leur profil. Le point rouge indique un nouveau message.
+
+Appuyez sur une demande pour l'ouvrir. Vous voyez le message du client, et en gris : son téléphone, sa version de l'application, et sa dernière erreur. Ces informations vous aident à comprendre le problème.
+
+Les boutons de réponse rapide écrivent un message tout prêt : mettre à jour, vider le cache, fermer et rouvrir, code non reçu, ou connexion. Ici, le client ne reçoit pas son code : appuyez sur Code non reçu.
+
+Le message s'écrit tout seul. Vous pouvez le modifier si besoin, puis appuyez sur : Répondre. Le client reçoit votre réponse dans ses messages.
+
+Attention : vous traitez seulement les problèmes de l'application. Les colis, les commandes et les paiements sont gérés par le service colis. Le bouton Actualiser recharge les dernières informations. Merci, et bon travail.
