@@ -5296,3 +5296,6 @@ html.sns-has-header main { padding-top: calc(var(--sns-header-h, 100px) + 14px) 
 .sns-peek-h b{display:block;font-size:14px;line-height:1.3}
 .sns-peek-p{color:#1b5e20;font-weight:800;font-size:14px}.sns-peek-s{font-size:11.5px;color:#777}
 .sns-peek-d{overflow-y:auto;font-size:13.5px;line-height:1.55;white-space:pre-line;flex:1 1 auto;min-height:60px;-webkit-overflow-scrolling:touch}
+
+/* 09/12/2026 : Android 15 (plein écran) — l'en-tête ne doit pas cacher l'heure ni la batterie */
+.gems-header{padding-top:calc(14px + max(var(--sns-sb,0px), env(safe-area-inset-top, 0px)))}

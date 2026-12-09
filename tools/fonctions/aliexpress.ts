@@ -517,10 +517,13 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
     catch (e) { if (!/google|gemini/i.test(String(e))) throw e; tr = { name: String(d.productNameEn || ""), keys: uniq, desc: plain }; needTr = true; }
   }
   uniq.forEach((u, i) => trMap[u] = (tr.keys[i] || u).trim());
+  // 09/12/2026 : les accessoires (papier photo, carte mémoire…) ne fixent plus le prix affiché ni le transport.
+  const maxUsd = Math.max(...vs.map((v: any) => Number(v.variantSellPrice) || 0)); const isMain = (v: any) => (Number(v.variantSellPrice) || 0) >= 0.35 * maxUsd;
+  const mainVs = vs.filter(isMain).length ? vs.filter(isMain) : vs;
   let minP = Infinity, minE = Infinity; const colorImages: Record<string, string> = {}; const expPrices: Record<string, number> = {}; const pubVars: any[] = []; const seaVol: Record<string, number> = {}; const seaUsd: any[] = [];
   for (const v of vs) {
     const parts = String(v.variantKey || "").split("-"); const cap = (x: string) => { x = String(x || "").trim(); return x ? x[0].toUpperCase() + x.slice(1) : x; }; const c1 = cap(trMap[parts[0]] || parts[0] || ""), s1 = parts[1] ? cap(trMap[parts[1]] || parts[1]) : "";
-    const px = cjPrice(Number(v.variantSellPrice), dom.usd, cjKg(v, d), c); minP = Math.min(minP, px); minE = Math.min(minE, cjPrice(Number(v.variantSellPrice), dom.usd, cjKg(v, d), c, true));
+    const px = cjPrice(Number(v.variantSellPrice), dom.usd, cjKg(v, d), c); if (isMain(v)) { minP = Math.min(minP, px); minE = Math.min(minE, cjPrice(Number(v.variantSellPrice), dom.usd, cjKg(v, d), c, true)); }
     if (c1 && !colors.includes(c1)) colors.push(c1); if (s1 && !sizes.includes(s1)) sizes.push(s1);
     if (c1) colorPrices[c1] = Math.min(colorPrices[c1] || Infinity, px);
     if (c1 && v.variantImage && !colorImages[c1]) colorImages[c1] = String(v.variantImage);
@@ -532,7 +535,7 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
   // Prix dégressif : la livraison CJ → agent est payée une fois par commande, donc partagée entre les pièces.
   // Référence = la variante dont le prix affiché (article + transport) est le plus bas,
   // pour que « prix de l'article » + « transport » = prix affiché (jamais négatif).
-  const ref = vs.slice().sort((a: any, b: any) => cjPrice(Number(a.variantSellPrice), 0, cjKg(a, d), c) - cjPrice(Number(b.variantSellPrice), 0, cjKg(b, d), c))[0] || cheap;
+  const ref = mainVs.slice().sort((a: any, b: any) => cjPrice(Number(a.variantSellPrice), 0, cjKg(a, d), c) - cjPrice(Number(b.variantSellPrice), 0, cjKg(b, d), c))[0] || cheap;
   const kg0 = cjKg(ref, d), u0 = Number(ref.variantSellPrice); const tiers: any[] = [];
   // Prix dégressif : la marge baisse avec la quantité (réglable : tierCuts = points de marge retirés à 3, 5 et 10 pièces).
   const cuts = c.tierCuts || [0.03, 0.05, 0.08];

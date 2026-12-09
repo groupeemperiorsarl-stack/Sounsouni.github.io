@@ -9902,6 +9902,21 @@ function snsPingVersion(tries) {
   if (A && A.getInfo) A.getInfo().then(function (i) { send(Number(i && i.build) || 0); }, function () { send(0); }); else send(0);
 }
 setTimeout(snsPingVersion, 6000);
+// Barre d'état du téléphone (heure, batterie) : si l'appli s'affiche dessous (Android 15), on descend l'en-tête.
+(function snsStatusBarGap() {
+  try {
+    var C = window.Capacitor; if (!(C && C.isNativePlatform && C.isNativePlatform())) return;
+    var SB = C.Plugins && C.Plugins.StatusBar;
+    if (SB && SB.setOverlaysWebView) { try { SB.setOverlaysWebView({ overlay: false }); } catch (e) {} }
+    var check = function () {
+      var envTop = 0; try { var t = document.createElement("div"); t.style.cssText = "position:fixed;top:0;height:env(safe-area-inset-top,0px);visibility:hidden"; document.body.appendChild(t); envTop = t.offsetHeight; t.remove(); } catch (e) {}
+      var gap = (screen.height - window.innerHeight);
+      var under = envTop === 0 && gap < 20;
+      document.documentElement.style.setProperty("--sns-sb", under ? "28px" : "0px");
+    };
+    setTimeout(check, 300); setTimeout(check, 1500); window.addEventListener("resize", check);
+  } catch (e) {}
+})();
 // Aperçu de la description depuis le marché (option B, 06/12/2026).
 function snsPlainDesc(p) {
   var d = String(p.description || "").replace(/<br\s*\/?>|<\/(p|div|li)>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
