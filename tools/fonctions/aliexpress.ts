@@ -485,7 +485,7 @@ async function descStep(limit: number) {
     "4) colis : ce qu'il y a dans le colis si le texte le dit (sinon \"\").\n" +
     "N'invente rien, ne mets aucun prix. Réponds UNIQUEMENT en JSON : [{\"i\":0,\"intro\":\"…\",\"choix\":[{\"k\":\"A\",\"t\":\"…\"}],\"specs\":[[\"…\",\"…\"]],\"colis\":\"…\"}]\n" + JSON.stringify(items);
   let out: any[] | null = null;
-  const gms = await geminiModels(gk); const order = gms.filter((m: string) => !/lite/.test(m));
+  const gms = await geminiModels(gk); const order = [...gms.filter((m: string) => !/lite/.test(m)), ...gms.filter((m: string) => /lite/.test(m))];
   for (const model of order) {
     try {
       const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": gk }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.2 } }), signal: AbortSignal.timeout(100000) });
