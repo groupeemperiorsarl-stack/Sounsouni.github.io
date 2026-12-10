@@ -5128,6 +5128,8 @@ function subscribeToFcmIfCapacitor(silent) {
     // une vraie notification qui vient d'arriver.
     PushNotifications.addListener("pushNotificationActionPerformed", function(ev) {
       var d = (ev && ev.notification && ev.notification.data) || {};
+      // 10/12/2026 : on saute l'animation d'ouverture et on va droit au but.
+      try { window._snsPushOpenAt = Date.now(); if (typeof _splashFinished !== "undefined" && !_splashFinished) { _splashMinTimeDone = true; trySplashFinish(); } if (typeof snsSplashOverlayHide === "function") setTimeout(snsSplashOverlayHide, 50); } catch (eP) {}
       // Appui sur une notification de message (05/12/2026) : on ouvre
       // directement la conversation (ou la page visée), plus seulement l'appli.
       if (d.target) setTimeout(function() { snsOpenPushTarget(d.target); }, 700);
@@ -27785,7 +27787,8 @@ function renderSplashScreen() {
 // (requestAnimationFrame), sans bibliothèque. Scène dessinée pour 390×844,
 // mise à l'échelle de l'écran ; ciel et terre débordent sur les côtés.
 var SNS_SP_IMG = { fruit: "img/e/16fcc21b503f.webp", leaf: "img/e/46edff4ff165.webp", sound: "img/e/83d96455068c.mp3", video: "img/e/dabe307e121f.mp4", poster: "img/e/9e38dc9ad8bd.webp", end: "img/e/e58989f1d2f9.webp" };
-var SNS_SPLASH_MIN_MS = 8000;
+var SNS_SPLASH_MIN_MS = 3500; // 10/12/2026 : animation jouée en 3,5 s au lieu de 8 s
+var SNS_SP_SPEED = 8 / 3.4;
 // Le grand écran d'accueil (marché animé, 8 s) ne se rejoue qu'après 2 heures
 // d'absence. En dessous : la petite mascotte seulement, le temps du chargement.
 var SNS_AWAY_SPLASH_MS = 2 * 60 * 60 * 1000;
@@ -27847,6 +27850,7 @@ function snsSplashStartVideo(el, q) {
   var go = function () { if (started) return; started = true; t0 = performance.now(); };
   try {
     vid.muted = true; vid.defaultMuted = true;
+    try { vid.playbackRate = SNS_SP_SPEED; vid.defaultPlaybackRate = SNS_SP_SPEED; vid.addEventListener("loadedmetadata", function () { vid.playbackRate = SNS_SP_SPEED; }); vid.addEventListener("play", function () { vid.playbackRate = SNS_SP_SPEED; }); } catch (eR) {}
     vid.addEventListener("playing", go);
     vid.addEventListener("ended", function () { el.classList.add("sns-v-live"); });
     vid.addEventListener("error", function () { vid.poster = SNS_SP_IMG.end; go(); el.classList.add("sns-v-live"); });
@@ -27857,7 +27861,7 @@ function snsSplashStartVideo(el, q) {
   var draw = function () {
     if (!el.parentNode || el.classList.contains("sns-sp-static")) { el._snsRun = false; try { vid.pause(); } catch (e) {} return; }
     if (el.clientWidth !== W || el.clientHeight !== H) fit();
-    var t = started ? (performance.now() - t0) / 1000 : 0, E = SNS_EASE;
+    var t = started ? SNS_SP_SPEED * (performance.now() - t0) / 1000 : 0, E = SNS_EASE;
     for (var i = 0; i < letters.length; i++) {
       var s0 = 3.15 + i * .07, bk = E.back(2);
       letters[i].style.opacity = snsTw(t, s0, .5, 0, 1);
@@ -27892,7 +27896,7 @@ function snsSplashStart(el) {
   var draw = function () {
     if (!el.parentNode || el.classList.contains("sns-sp-static")) { el._snsRun = false; return; }
     if (el.clientWidth !== W || el.clientHeight !== H) fit();
-    var t = (performance.now() - t0) / 1000, E = SNS_EASE;
+    var t = SNS_SP_SPEED * (performance.now() - t0) / 1000, E = SNS_EASE;
     // graine qui tombe, éclair d'impact
     seed.style.transform = "translateY(" + snsTw(t, .25, .85, -40, 540, E.in3) + "px) scale(" + snsTw(t, 1.1, .15, 1, 2.5) + ")";
     seed.style.opacity = t < 1.1 ? 1 : snsTw(t, 1.1, .15, 1, 0);
@@ -27963,7 +27967,7 @@ function snsSplashOverlayShow() {
 }
 function snsSplashOverlayHide() {
   if (!_snsSplashOv) return;
-  var el = _snsSplashOv, wait = Math.max(0, SNS_SPLASH_MIN_MS - (Date.now() - _snsSplashOvAt));
+  var el = _snsSplashOv, wait = (window._snsPushOpenAt && Date.now() - window._snsPushOpenAt < 20000) ? 0 : Math.max(0, SNS_SPLASH_MIN_MS - (Date.now() - _snsSplashOvAt));
   setTimeout(function () { if (_snsSplashOv !== el) return; _snsSplashOv = null; clearTimeout(_snsSplashSlowT); snsSplashFadeOut(el); }, wait);
 }
 // Absence : on note quand l'application passe en arrière-plan.
