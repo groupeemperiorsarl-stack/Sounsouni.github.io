@@ -467,6 +467,51 @@ async function cjDomestic(vid: string) {
 }
 // Traduction des articles importés la nuit sans traduction (07/12/2026) — sans appel CJ :
 // on traduit le nom, les couleurs/tailles et les caractéristiques déjà enregistrés, puis on publie.
+// 10/12/2026 (demande d'Issa) : descriptions claires pour TOUS les articles — chaque choix expliqué
+// (longueur, nombre, piles…), caractéristiques communes seulement, aucun choix fantôme, rien d'inventé.
+async function descStep(limit: number) {
+  const gk = Deno.env.get("GEMINI_API_KEY") || ""; if (!gk) return { success: false, error: "no_key" };
+  const { data } = await db().from("app_data").select("id,data").eq("collection", "products").or("id.like.cj_%,id.like.ae_%").is("data->>dv", null).is("data->>needTr", null).order("updated_at", { ascending: false }).limit(limit);
+  const rows = (data || []).filter((r: any) => r.data && r.data.name);
+  if (!rows.length) return { success: true, done: true, n: 0 };
+  const items = rows.map((r: any, i: number) => {
+    const p = r.data; const d = String(p.description || ""); const m = /📋 CARACTÉRISTIQUES\n([\s\S]*?)(\n\n🎨|\n\n✈️|$)/.exec(d);
+    return { i, nom: p.name, choix: [...new Set([...(p.colors || []), ...(p.sizes || [])].map(String))], texte: (m ? m[1] : d).slice(0, 2500) };
+  });
+  const prompt = "Tu rédiges les fiches d'une boutique en ligne au Mali (clients simples, français facile). Pour CHAQUE article ci-dessous (nom, liste exacte des choix en vente, texte du fournisseur) :\n" +
+    "1) intro : 2 ou 3 phrases simples qui disent ce qu'est l'objet et à quoi il sert.\n" +
+    "2) choix : pour CHAQUE choix de la liste (garde la clé exacte « k »), explique clairement ce qu'il contient en t (longueur, taille, nombre de pièces, couleur, type de piles/alimentation, matière…) en reprenant les infos du texte du fournisseur ; si un choix est un lot (ex. « 6pcs C »), dis « Lot de 6 … ». Si le texte ne dit rien de plus que le nom, traduis simplement le nom (ex. « Noir », « Taille M »). N'ajoute JAMAIS de choix absent de la liste.\n" +
+    "3) specs : les caractéristiques VRAIES POUR TOUS LES CHOIX seulement, en paires [nom, valeur] en français. Une valeur qui change selon le choix (longueur, nombre de lampes…) va dans les choix, pas ici. Supprime les lignes A/B/C…, les listes de choix, les infos douteuses ou contradictoires (ex. USB si aucun choix n'est USB), le « domaine d'utilisation » marketing, les noms de boutiques.\n" +
+    "4) colis : ce qu'il y a dans le colis si le texte le dit (sinon \"\").\n" +
+    "N'invente rien, ne mets aucun prix. Réponds UNIQUEMENT en JSON : [{\"i\":0,\"intro\":\"…\",\"choix\":[{\"k\":\"A\",\"t\":\"…\"}],\"specs\":[[\"…\",\"…\"]],\"colis\":\"…\"}]\n" + JSON.stringify(items);
+  let out: any[] | null = null;
+  const gms = await geminiModels(gk); const order = gms.filter((m: string) => !/lite/.test(m));
+  for (const model of order) {
+    try {
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": gk }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.2 } }), signal: AbortSignal.timeout(100000) });
+      if (!r.ok) { console.log("desc", model, r.status); continue; }
+      const j = await r.json(); const o = JSON.parse(j.candidates[0].content.parts[0].text);
+      if (Array.isArray(o) && o.length) { out = o; break; }
+    } catch (e) { console.log("desc err", String(e)); }
+  }
+  if (!out) return { success: false, error: "gemini_unavailable" };
+  let ok = 0;
+  for (const o of out) {
+    const r = rows[Number(o.i)]; if (!r) continue; const p = r.data;
+    const keys = new Set(items[Number(o.i)].choix);
+    const ch = (Array.isArray(o.choix) ? o.choix : []).filter((c: any) => c && keys.has(String(c.k)) && c.t);
+    const old = String(p.description || ""); const foot = old.indexOf("✈️") >= 0 ? old.slice(old.indexOf("✈️")) : "";
+    let d = String(p.name) + "\n\n" + String(o.intro || "").trim();
+    if (ch.length) d += "\n\n🎨 LES CHOIX\n" + ch.map((c: any) => "• " + c.k + " — " + String(c.t).trim()).join("\n");
+    const sp = (Array.isArray(o.specs) ? o.specs : []).filter((x: any) => Array.isArray(x) && x[0] && x[1]);
+    if (sp.length) d += "\n\n📋 CARACTÉRISTIQUES\n" + sp.map((x: any) => String(x[0]).trim() + " : " + String(x[1]).trim()).join("\n");
+    if (o.colis) d += "\n\n📦 DANS LE COLIS\n" + String(o.colis).trim();
+    if (foot) d += "\n\n" + foot;
+    p.description = d; p.choiceInfo = Object.fromEntries(ch.map((c: any) => [String(c.k), String(c.t).trim()])); p.dv = 2;
+    await db().from("app_data").update({ data: p, updated_at: new Date().toISOString() }).eq("collection", "products").eq("id", r.id); ok++;
+  }
+  return { success: true, ok, n: rows.length };
+}
 async function trBacklog(limit: number) {
   const { data } = await db().from("app_data").select("id,data").eq("collection", "products").eq("data->>needTr", "1").order("updated_at", { ascending: true }).limit(limit);
   let ok = 0; const errs: string[] = []; const t0 = Date.now();
@@ -879,6 +924,7 @@ Deno.serve(async (req) => {
     // File d'import : traitée par petits morceaux par la tâche automatique (toutes les 3 min).
     if (b.op === "queue_add" && Array.isArray(b.items)) { const q = (await getDoc("settings", "import_queue")) || { id: "import_queue", items: [] }; for (const it of b.items) q.items.push({ source: it.source || "cj", kw: String(it.kw), cat: String(it.cat), n: Number(it.n) || 50, got: 0, maxUsd: Number(it.maxUsd) || 0, minUsd: Number(it.minUsd) || 0, must: it.must || undefined }); await putDoc("settings", "import_queue", q); return json({ success: true, pending: q.items.filter((x: any) => !x.done).length }); }
     if (b.op === "shop_bot_step") return json(await shopBotStep());
+    if (b.op === "desc_step" && opsOk) return json(await descStep(Math.min(8, Number(b.limit) || 5)));
     if (b.op === "classify_step") return json(await classifyStep(Number(b.limit) || 100));
     if (b.op === "queue_step") {
       // Plusieurs petits mots-clés par passage (≈ 100 s max), pour aller plus vite.
