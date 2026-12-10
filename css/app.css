@@ -5299,3 +5299,9 @@ html.sns-has-header main { padding-top: calc(var(--sns-header-h, 100px) + 14px) 
 
 /* 09/12/2026 : Android 15 (plein écran) — l'en-tête ne doit pas cacher l'heure ni la batterie */
 .gems-header{padding-top:calc(14px + max(var(--sns-sb,0px), env(safe-area-inset-top, 0px)))}
+
+/* 10/12/2026 : bouton « agent Sounsouni sur WhatsApp » (choix C) */
+.sns-wa-agent{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;margin-top:10px;background:#eafaf0;border:1px solid #bfeccf;border-radius:14px;padding:10px 12px;text-align:left;cursor:pointer;font:inherit}
+.sns-wa-agent .sns-wa-ic{width:40px;height:40px;border-radius:50%;background:#25D366;color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;flex:0 0 auto}
+.sns-wa-agent .sns-wa-tx{flex:1;min-width:0}.sns-wa-agent b{display:block;color:#0f5132;font-size:13.5px;line-height:1.3}.sns-wa-agent small{display:block;color:#3c7a52;font-size:11.5px;font-weight:600;margin-top:2px}
+.sns-wa-agent .sns-wa-ar{color:#25D366;font-size:22px;font-weight:900;flex:0 0 auto}

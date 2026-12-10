@@ -55,10 +55,17 @@ return price;
 Deno.serve(async (req) => {
 if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 try {
-const session = await verifySession(req);
+const body = await req.json().catch(() => ({}));
+let session: any = await verifySession(req);
+// 10/12/2026 : lien de paiement envoyé sur WhatsApp par un agent — le client paie sans compte ni connexion.
+if (!session && body.payToken && body.orderId) {
+  const dbt = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const { data: or } = await dbt.from("app_data").select("data").eq("collection", "orders").eq("id", String(body.orderId)).maybeSingle();
+  const od: any = or ? (or as any).data : null;
+  if (od && od.payToken && od.payToken === String(body.payToken)) session = { accountId: od.buyerId }; 
+}
 if (!session) return json({ success: false, error: "session_required" }, 401);
 const callerId: string = session.accountId;
-const body = await req.json().catch(() => ({}));
 const kind = body.kind === "boost" ? "boost" : body.kind === "wallet" ? "wallet" : body.kind === "booking" ? "booking" : body.kind === "gestion" ? "gestion" : "order";
 let refId = String((kind === "boost" ? body.boostId : kind === "wallet" ? "wallet" : kind === "booking" ? body.bookingId : kind === "gestion" ? body.companyId : body.orderId) || "");
 if (!refId && !(Array.isArray(body.orderIds) && body.orderIds.length)) return json({ success: false, error: "missing_id" }, 400);
@@ -179,7 +186,7 @@ const transactionId = "SNS" + (kind === "boost" ? "B" : kind === "wallet" ? "W" 
 const txn: Record<string, unknown> = { transactionId, kind, refId, extraRefs: extraRefs.length ? extraRefs : undefined, buyerId: callerId, amount, status: "pending", ligdicashToken: null, createdAt: Date.now(), mode, phone: phone8, walletPhone: walletPhone || undefined, days: gestionDays || undefined };
 const { error: insErr } = await db.from("app_data").insert({ collection: "ligdicashTransactions", id: transactionId, data: txn, updated_at: new Date().toISOString() });
 if (insErr) throw insErr;
-const back = site + "/?ligdicash=retour&txn=" + transactionId;
+const back = body.payToken ? site + "/?cmd=" + encodeURIComponent(String(body.orderId) + "." + String(body.payToken)) + "&txn=" + transactionId : site + "/?ligdicash=retour&txn=" + transactionId;
 const callCreate = (useDirect: boolean) => fetch(base + (useDirect ? "/pay/v01/straight/checkout-invoice/create" : "/pay/v01/redirect/checkout-invoice/create"), {
 method: "POST",
 headers: { "Apikey": apiKey, "Authorization": "Bearer " + authToken, "Accept": "application/json", "Content-Type": "application/json" },

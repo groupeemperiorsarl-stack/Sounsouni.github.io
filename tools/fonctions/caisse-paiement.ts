@@ -89,7 +89,7 @@ Deno.serve(async (req) => {
       const orderId = String(b.orderId || ""); const o = await getDoc("orders", orderId);
       if (!o) return json({ success: false, error: "order_not_found" }, 404);
       const acc = await getDoc("accounts", s.accountId); const ids = [s.accountId, acc && acc.phone].filter(Boolean);
-      if (!ids.includes(o.buyerId) && !isAdmin(s)) return json({ success: false, error: "not_your_order" }, 403);
+      if (!ids.includes(o.buyerId) && !isAdmin(s) && !(o.agentId && o.agentId === s.accountId)) return json({ success: false, error: "not_your_order" }, 403);
       let cp = (await getDoc("cashPayments", orderId)) || { id: orderId, orderId, buyerId: o.buyerId, receipts: [], state: "waiting", createdAt: Date.now() };
       if (op === "my_status") return json({ success: true, state: cp.state, receipts: (cp.receipts || []).length, lastAt: cp.lastReceiptAt || null, note: cp.note || "", paymentStatus: o.paymentStatus, status: o.status });
       if (o.payment !== "siege_banque" || o.paymentStatus === "paid" || o.status === "Annulée") return json({ success: false, error: "not_waiting_payment" }, 409);
@@ -119,7 +119,7 @@ Deno.serve(async (req) => {
         const cp = await getDoc("cashPayments", r.id); const ct = await getDoc("orderContacts", r.id); const dt = await getDoc("orderDetails", r.id);
         const rec = cp && cp.receipts && cp.receipts.length ? cp.receipts[cp.receipts.length - 1] : null;
         let url = null; if (rec) { const sg = await db().storage.from("receipts").createSignedUrl(rec.path, 3600); url = sg.data ? sg.data.signedUrl : null; }
-        out.push({ orderId: r.id, total: num(dt && dt.total), buyerName: o.buyerName || "", phone: (ct && (ct.contactPhone || ct.buyerPhone)) || "", createdAt: o.createdAt, deadline: num(o.createdAt) + num(st.holdHours) * 3600000, state: cp ? cp.state : "waiting", receiptAt: rec ? rec.at : null, receiptType: rec ? rec.type : null, receiptUrl: url, receipts: cp && cp.receipts ? cp.receipts.length : 0 });
+        out.push({ agentName: o.agentName || "", agentPay: o.agentPay || "", payRef: o.payRef || "", orderId: r.id, total: num(dt && dt.total), buyerName: o.buyerName || "", phone: (ct && (ct.contactPhone || ct.buyerPhone)) || "", createdAt: o.createdAt, deadline: num(o.createdAt) + num(st.holdHours) * 3600000, state: cp ? cp.state : "waiting", receiptAt: rec ? rec.at : null, receiptType: rec ? rec.type : null, receiptUrl: url, receipts: cp && cp.receipts ? cp.receipts.length : 0 });
       }
       out.sort((a, b2) => (b2.state === "submitted" ? 1 : 0) - (a.state === "submitted" ? 1 : 0));
       return json({ success: true, items: out });
@@ -133,8 +133,8 @@ Deno.serve(async (req) => {
       if (b.decision === "approve") {
         if (o.paymentStatus === "paid") return json({ success: true, already: true });
         const dtA = await getDoc("orderDetails", orderId);
-        await patchOrder(orderId, { paymentStatus: "paid", paidAt: now, paymentOperator: b.channel === "caisse" ? "caisse_siege" : "banque", paymentRef: "SB-" + orderId.slice(-6).toUpperCase(), paidAmount: num(dtA && dtA.total), verifiedBy: s.accountId });
-        cp.state = "approved"; cp.decidedAt = now; cp.decidedBy = s.accountId; await putDoc("cashPayments", orderId, cp);
+        await patchOrder(orderId, { paymentStatus: "paid", paidAt: now, paymentOperator: b.channel === "caisse" ? "caisse_siege" : b.channel === "om" ? "orange_money_direct" : "banque", paymentRef: "SB-" + orderId.slice(-6).toUpperCase(), paidAmount: num(dtA && dtA.total), verifiedBy: s.accountId });
+        cp.state = "approved"; cp.decidedAt = now; cp.decidedBy = s.accountId; cp.decidedByName = isAdmin(s) ? "Administration" : "Comptable"; await putDoc("cashPayments", orderId, cp);
         await notify("ntf_cp_ok_" + orderId, o.buyerId, "✅ Paiement confirmé pour la commande " + short(orderId) + ". Merci ! Nous lançons votre commande.", "orders");
         return json({ success: true });
       }

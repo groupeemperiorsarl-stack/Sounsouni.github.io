@@ -21,7 +21,7 @@ async function session(req: Request) {
 const isAdmin = (s: any) => !!s && (s.accountId === "admin_owner" || String(s.accountId).startsWith("national_admin_"));
 async function getDoc(c: string, id: string) { const { data } = await db().from("app_data").select("data").eq("collection", c).eq("id", id).maybeSingle(); return data ? data.data : null; }
 async function putDoc(c: string, id: string, d: any) { await db().from("app_data").upsert({ collection: c, id, data: { ...d, id }, updated_at: new Date().toISOString() }, { onConflict: "collection,id" }); }
-const ROLES: Record<string, string> = { compta: "Comptable", info: "Informaticien", colis: "Gestionnaire colis" };
+const ROLES: Record<string, string> = { compta: "Comptable", info: "Informaticien", colis: "Gestionnaire colis", commercial: "Commercial" };
 const digits = (p: string) => String(p || "").replace(/\D/g, "").slice(-8);
 const short = (id: string) => "SN-" + String(id).slice(-5).toUpperCase();
 const dayStart = () => { const d = new Date(); d.setUTCHours(0, 0, 0, 0); return d.getTime(); };
@@ -43,6 +43,21 @@ Deno.serve(async (req) => {
   try {
     const b = await req.json().catch(() => ({}));
     const op = String(b.op || "");
+    // 10/12/2026 : commandes WhatsApp — réglages publics (numéro des agents, numéro Orange Money, banque).
+    if (op === "wa_cfg") {
+      const c = (await getDoc("settings", "whatsapp_cmd")) || {}; const cp = (await getDoc("settings", "caisse_paiement")) || {};
+      return json({ success: true, phone: c.phone || "+22393010123", on: c.on !== false, omNumber: c.omNumber || "", omName: c.omName || "SOUNSOUNI", bank: { name: cp.bankName || "", holder: cp.holder || "", account: cp.account || "" } });
+    }
+    // Lien envoyé au client (payer / suivre sa commande) : sans compte, protégé par un jeton.
+    if (op === "cmd_info") {
+      const o = await getDoc("orders", String(b.id || "")); if (!o || !o.payToken || o.payToken !== String(b.token || "")) return json({ success: false, error: "not_found" });
+      const d = (await getDoc("orderDetails", o.id)) || {}; const cp = await getDoc("cashPayments", o.id);
+      const paid = o.paymentStatus === "paid";
+      return json({ success: true, ref: short(o.id), name: o.buyerName, status: o.status, paid, payment: o.payment, agentPay: o.agentPay, cashState: cp ? cp.state : null,
+        items: (d.items || []).map((it: any) => ({ name: it.name, color: it.color || "", size: it.size || "", qty: it.qty, price: it.price, ship: it.impShip || "standard" })),
+        subtotal: num(d.subtotal), fee: num(o.deliveryFee), total: num(d.total), mode: o.deliveryMode, zone: o.zone || "", relais: o.relaisShopName || "",
+        code: paid ? (o.codeRetrait || o.otp || null) : null, createdAt: o.createdAt });
+    }
     // Version de l'appli de chaque utilisateur connecté (07/12/2026) — pour le support technique.
     if (op === "ping") {
       const s0 = await session(req); if (!s0) return json({ success: true });
@@ -132,6 +147,11 @@ Deno.serve(async (req) => {
           return json({ success: true });
         }
         if (op === "adm_cn_clear") { const c = await getDoc("conversations", String(b.id || "")); if (c) { c.aiAlert = ""; await putDoc("conversations", c.id, c); } return json({ success: true }); }
+        if (op === "adm_wa_set") {
+          const cur = (await getDoc("settings", "whatsapp_cmd")) || {}; const S = (x: unknown) => String(x || "").replace(/[^\d+]/g, "").slice(0, 16);
+          const n = { ...cur, phone: b.phone != null ? S(b.phone) : cur.phone, omNumber: b.omNumber != null ? S(b.omNumber) : cur.omNumber, omName: b.omName != null ? String(b.omName).slice(0, 60) : cur.omName, on: b.on != null ? !!b.on : cur.on !== false };
+          await putDoc("settings", "whatsapp_cmd", n); return json({ success: true, cfg: n });
+        }
         if (op === "adm_cpt_list") {
           const cfg = (await getDoc("settings", "compta")) || {};
           const { data: rq } = await db().from("app_data").select("data").eq("collection", "comptaRequests").eq("data->>state", "pending").limit(100);
@@ -195,7 +215,7 @@ Deno.serve(async (req) => {
         const { data: ds } = await db().from("app_data").select("id,data").eq("collection", "orderDetails").limit(5000);
         const dm: Record<string, any> = {}; (ds || []).forEach((r: any) => dm[r.id] = r.data);
         const PAY: Record<string, string> = { ligdicash: "Mobile Money (Orange / Moov)", paiement_livraison: "Espèces (livraison / siège)", manuel_international: "Virement / reçu bancaire" };
-        const sales: any[] = [], refunds: any[] = []; const byPay: Record<string, number> = {};
+        const sales: any[] = [], refunds: any[] = []; const byPay: Record<string, number> = {}; const byAcc: Record<string, number> = { "Orange Money Sounsouni": 0, "Ligdicash": 0, "Banque": 0, "Caisse espèces": 0 };
         for (const r of os || []) {
           const o = r.data || {}; const d = dm[r.id] || {};
           const amt = num(d.total || o.paidAmount || o.total); const st = String(o.status || "");
@@ -203,6 +223,8 @@ Deno.serve(async (req) => {
           const at = num(o.paidAt || o.deliveredAt || o.createdAt);
           if (!paid || !inR(at)) continue;
           const pay = PAY[o.payment] || String(o.payment || "Autre");
+          const acct = o.payment === "ligdicash" ? "Ligdicash" : o.payment === "siege_banque" ? (o.paymentOperator === "caisse_siege" ? "Caisse espèces" : o.paymentOperator === "orange_money_direct" ? "Orange Money Sounsouni" : "Banque") : o.payment === "manuel_international" ? "Banque" : "Caisse espèces";
+          if (st !== "Annulée") byAcc[acct] = (byAcc[acct] || 0) + amt;
           const row = { ref: short(r.id), at, client: o.buyerName || "", amount: amt, pay, status: st, items: (d.items || []).length };
           if (st === "Annulée") { refunds.push(row); continue; }
           sales.push(row); byPay[pay] = (byPay[pay] || 0) + amt;
@@ -212,19 +234,31 @@ Deno.serve(async (req) => {
         const { data: ls } = await db().from("app_data").select("data").eq("collection", "earningsLedgers").limit(500);
         for (const r of ls || []) for (const t of (r.data && r.data.transactions) || []) { const at = num(t.createdAt); if (!inR(at)) continue; const k = RS[t.reason] || "Autres versements"; outBy[k] = (outBy[k] || 0) + num(t.amount); out.push({ at, label: k, ref: t.orderId ? short(t.orderId) : "", amount: num(t.amount) }); }
         const { data: es } = await db().from("app_data").select("id,data").eq("collection", "comptaExpenses").limit(2000);
-        for (const r of es || []) { const e = r.data || {}; if (!inR(num(e.at))) continue; const k = e.cat || "Dépenses"; outBy[k] = (outBy[k] || 0) + num(e.amount); out.push({ id: r.id, at: num(e.at), label: k, cat: e.cat || "", note: e.label || "", amount: num(e.amount), by: e.name || "", manual: true, mine: e.by === uid, pending: e.pending || "" }); }
+        for (const r of es || []) { const e = r.data || {}; if (!inR(num(e.at))) continue; const k = e.cat || "Dépenses"; outBy[k] = (outBy[k] || 0) + num(e.amount); out.push({ acct: e.acct || "Caisse espèces", id: r.id, at: num(e.at), label: k, cat: e.cat || "", note: e.label || "", amount: num(e.amount), by: e.name || "", manual: true, mine: e.by === uid, pending: e.pending || "" }); }
+        const { data: trs } = await db().from("app_data").select("id,data").eq("collection", "comptaTransfers").limit(2000);
+        const transfers: any[] = [];
+        for (const r of trs || []) { const t = r.data || {}; if (!inR(num(t.at))) continue; if (byAcc[t.from] != null) byAcc[t.from] -= num(t.amount); if (byAcc[t.to] != null) byAcc[t.to] += num(t.amount); transfers.push({ ...t, id: r.id }); }
+        for (const x of out) if (x.manual && x.acct && byAcc[x.acct] != null) byAcc[x.acct] -= x.amount;
+        transfers.sort((a, b2) => b2.at - a.at);
         const tin = sales.reduce((a, x) => a + x.amount, 0), tref = refunds.reduce((a, x) => a + x.amount, 0), tout = out.reduce((a, x) => a + x.amount, 0);
         sales.sort((a, b) => b.at - a.at); out.sort((a, b) => b.at - a.at);
-        return json({ success: true, totals: { in: tin, out: tout, refunds: tref, balance: tin - tout - tref, n: sales.length }, byPay, outBy, sales: sales.slice(0, 400), refunds, out: out.slice(0, 400) });
+        return json({ success: true, totals: { in: tin, out: tout, refunds: tref, balance: tin - tout - tref, n: sales.length }, byPay, outBy, sales: sales.slice(0, 400), byAcc, transfers: transfers.slice(0, 50), refunds, out: out.slice(0, 400) });
       }
       // 09/12/2026 : chaque ajout / modification / suppression va au journal ; modif et suppression
       // attendent l'accord d'Issa, sauf s'il a mis le mode automatique.
       if (op === "cpt_exp_add") {
         const amount = Math.round(num(b.amount)), label = String(b.label || "").trim().slice(0, 120), cat = String(b.cat || "Dépenses").slice(0, 40);
         if (!(amount > 0) || !label) return json({ success: false, error: "empty" });
-        const id = "x" + Date.now().toString(36); const e = { at: num(b.at) || Date.now(), amount, label, cat, by: uid, name: st.name };
+        const id = "x" + Date.now().toString(36); const ACC = ["Orange Money Sounsouni", "Ligdicash", "Banque", "Caisse espèces"]; const e = { at: num(b.at) || Date.now(), amount, label, cat, acct: ACC.includes(b.acct) ? b.acct : "Caisse espèces", by: uid, name: st.name };
         await putDoc("comptaExpenses", id, e); await cptJournal(st, "Ajout", id, null, e, "appliqué");
         await log(st, "depense", label, true, String(amount)); return json({ success: true });
+      }
+      if (op === "cpt_transfer_add") {
+        const ACC = ["Orange Money Sounsouni", "Ligdicash", "Banque", "Caisse espèces"]; const amount = Math.round(num(b.amount));
+        if (!ACC.includes(b.from) || !ACC.includes(b.to) || b.from === b.to || !(amount > 0)) return json({ success: false, error: "bad" });
+        const id = "t" + Date.now().toString(36); const t = { at: Date.now(), from: b.from, to: b.to, amount, note: String(b.note || "").slice(0, 120), by: uid, name: st.name };
+        await putDoc("comptaTransfers", id, t); await cptJournal(st, "Transfert", id, null, { label: b.from + " → " + b.to, amount }, "appliqué");
+        return json({ success: true });
       }
       if (op === "cpt_exp_del" || op === "cpt_exp_edit") {
         const e = await getDoc("comptaExpenses", String(b.id || "")); if (!e || e.by !== uid) return json({ success: false, error: "not_allowed" });
@@ -246,6 +280,17 @@ Deno.serve(async (req) => {
         await log(st, "paiement", short(id), ok, b.note);
         return json({ success: true });
       }
+    }
+
+    if (st.role === "commercial") {
+      if (op === "com_list") {
+        const { data } = await db().from("app_data").select("id,data").eq("collection", "orders").eq("data->>agentId", uid).order("updated_at", { ascending: false }).limit(80);
+        const out: any[] = [];
+        for (const r of data || []) { const o = r.data || {}; const d = (await getDoc("orderDetails", r.id)) || {}; const cp = o.payment === "siege_banque" ? await getDoc("cashPayments", r.id) : null; const it = (d.items || [])[0] || {};
+          out.push({ id: r.id, ref: short(r.id), at: o.createdAt, client: o.buyerName, phone: o.buyerPhone || "", total: num(d.total), status: o.status, paid: o.paymentStatus === "paid", agentPay: o.agentPay, cash: cp ? cp.state : null, note: cp && cp.note || "", item: (it.name || "") + (it.color ? " · " + it.color : "") + " ×" + (it.qty || 1), token: o.payToken || "" }); }
+        return json({ success: true, items: out });
+      }
+      return json({ success: false, error: "op" }, 400);
     }
 
     if (st.role === "colis") {

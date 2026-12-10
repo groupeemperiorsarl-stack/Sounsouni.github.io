@@ -6636,6 +6636,60 @@ var PUBLIC_SITE_URL = "https://sounsouni.pro";
 // Lien d'un article : ouvre directement la fiche, et porte le code de
 // parrainage de la personne qui partage (chaque partage est aussi un lien
 // d'affiliation).
+// ---------- Commandes WhatsApp (10/12/2026) ----------
+var SNS_STAFF_URL = "https://oyavnyflqnvqiysgvefl.supabase.co/functions/v1/staff-space";
+function snsWaCfg() {
+  if (window._snsWaCfg) return Promise.resolve(window._snsWaCfg);
+  return fetch(SNS_STAFF_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"op":"wa_cfg"}' }).then(function (r) { return r.json(); })
+    .then(function (j) { window._snsWaCfg = j && j.success ? j : { phone: "+22393010123", on: true }; return window._snsWaCfg; })
+    .catch(function () { return { phone: "+22393010123", on: true }; });
+}
+function snsWaAgent(pid) {
+  var p = (state.products || []).find(function (x) { return x.id === pid; }) || {};
+  var lines = [];
+  try {
+    if (state.impD && state.impD.pid === pid) {
+      var ship = { standard: "Avion standard", express: "Avion express", sea: "Bateau" }[state.impD.ship] || "";
+      snsImpVariants(p).forEach(function (v) { var q = Number(state.impD.qty[snsImpKey(v)]) || 0; if (q) lines.push("• " + snsImpLabel(v) + " × " + q); });
+      if (lines.length && ship) lines.push("Transport : " + ship);
+    } else if (state.selectedQty > 1) lines.push("Quantité : " + state.selectedQty);
+  } catch (e) {}
+  var w = window.open("", "_blank");
+  snsWaCfg().then(function (c) {
+    if (c.on === false) { if (w) w.close(); showToast(t("toast_service_coming_soon")); return; }
+    var msg = "Bonjour Sounsouni 👋\nJe voudrais commander cet article :\n*" + (p.name || "Article") + "*\n" + (lines.length ? lines.join("\n") + "\n" : "") + "🔗 " + productShareUrl({ id: pid });
+    var url = "https://wa.me/" + String(c.phone || "+22393010123").replace(/\D/g, "") + "?text=" + encodeURIComponent(msg);
+    if (w) w.location.href = url; else location.href = url;
+  });
+}
+// Page « ma commande » ouverte depuis le lien envoyé par l'agent (payer / suivre, sans compte).
+function snsCmdPage() {
+  var q = new URLSearchParams(location.search), raw = q.get("cmd"); if (!raw) return false;
+  var i = raw.lastIndexOf("."); var id = raw.slice(0, i), tok = raw.slice(i + 1);
+  var box = document.createElement("div"); box.id = "sns-cmd";
+  box.style.cssText = "position:fixed;inset:0;z-index:2147483600;background:#f4f7f2;overflow-y:auto;font-family:inherit;color:#1d2b1f";
+  box.innerHTML = '<div style="max-width:480px;margin:0 auto;padding:18px 16px;"><div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;"><img src="/favicon-192.png" onerror="this.style.display=\'none\'" style="width:40px;height:40px;border-radius:10px"><b style="font-size:19px;">Sounsouni</b></div><div id="sns-cmd-in">Chargement…</div></div>';
+  document.body.appendChild(box);
+  var M = function (v) { return Math.round(Number(v) || 0).toLocaleString("fr-FR").replace(/ | /g, " ") + " FCFA"; };
+  var load = function () {
+    fetch(SNS_STAFF_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "cmd_info", id: id, token: tok }) }).then(function (r) { return r.json(); }).then(function (o) {
+      var el = document.getElementById("sns-cmd-in"); if (!el) return;
+      if (!o || !o.success) { el.innerHTML = '<div style="background:#fff;border-radius:14px;padding:16px;">Ce lien n\'est pas valable. Contactez votre agent Sounsouni sur WhatsApp.</div>'; return; }
+      var card = function (x) { return '<div style="background:#fff;border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 1px 4px rgba(0,0,0,.06)">' + x + '</div>'; };
+      var st = o.paid ? '<div style="background:#e6f4ea;color:#1a7f37;border-radius:10px;padding:10px;font-weight:800;">✅ Paiement reçu — commande ' + esc(o.status || "") + '</div>' : (o.agentPay === "link" ? '<div style="background:#fff4e5;color:#9a5b00;border-radius:10px;padding:10px;font-weight:800;">⏳ En attente de votre paiement</div>' : '<div style="background:#fff4e5;color:#9a5b00;border-radius:10px;padding:10px;font-weight:800;">⏳ Paiement en cours de vérification par Sounsouni</div>');
+      var h = card('<div style="font-size:13px;color:#667">Commande ' + esc(o.ref) + ' · ' + esc(o.name || "") + '</div><div style="margin-top:8px">' + st + '</div>');
+      var it = (o.items || []).map(function (x) { return '<div style="display:flex;justify-content:space-between;gap:8px;padding:4px 0"><span>' + esc(x.name) + (x.color ? ' · ' + esc(x.color) : '') + (x.size ? ' · ' + esc(x.size) : '') + ' × ' + x.qty + '<br><small style="color:#667">transport ' + ({ express: "avion express", sea: "bateau" }[x.ship] || "avion standard") + ' compris</small></span><b>' + M(x.price * x.qty) + '</b></div>'; }).join("");
+      h += card('<b>Votre commande</b>' + it + '<div style="display:flex;justify-content:space-between;padding:4px 0"><span>' + (o.mode === "siege" ? "Retrait au siège (Bougouba)" : o.mode === "relais" ? "Point de retrait : " + esc(o.relais) : "Livraison : " + esc(o.zone)) + '</span><b>' + (o.fee ? M(o.fee) : "Gratuit") + '</b></div><div style="display:flex;justify-content:space-between;border-top:1px solid #e3e8e1;margin-top:6px;padding-top:8px;font-size:17px"><b>Total</b><b style="color:#1f6b2c">' + M(o.total) + '</b></div>');
+      if (o.paid && o.code) h += card('<b>🔑 Votre code de retrait / livraison</b><div style="font-size:30px;font-weight:900;letter-spacing:6px;text-align:center;margin:8px 0">' + esc(o.code) + '</div><small style="color:#667">Donnez-le seulement quand vous recevez votre colis.</small>');
+      if (!o.paid && o.agentPay === "link") h += '<button id="sns-cmd-pay" style="width:100%;border:0;border-radius:12px;padding:15px;background:#1f7a3a;color:#fff;font-weight:800;font-size:16px">Payer ' + M(o.total) + ' avec Orange Money / Moov Money</button>';
+      el.innerHTML = h;
+      var pb = document.getElementById("sns-cmd-pay");
+      if (pb) pb.onclick = function () { pb.disabled = true; pb.textContent = "Ouverture du paiement…"; fetch(supabaseConfig.url + "/functions/v1/ligdicash-create-payment", { method: "POST", headers: { "Content-Type": "application/json", "apikey": supabaseConfig.anonKey }, body: JSON.stringify({ kind: "order", orderId: id, payToken: tok }) }).then(function (r) { return r.json(); }).then(function (j) { var u = j && (j.paymentUrl || j.url || j.redirectUrl); if (u) location.href = u; else { pb.disabled = false; pb.textContent = "Réessayer le paiement"; alert("Le paiement n'a pas pu démarrer (" + ((j && j.error) || "erreur") + "). Contactez votre agent."); } }).catch(function () { pb.disabled = false; pb.textContent = "Réessayer le paiement"; }); };
+    }).catch(function () { var el = document.getElementById("sns-cmd-in"); if (el) el.textContent = "Pas de connexion. Réessayez."; });
+  };
+  load(); if (q.get("txn")) { setTimeout(load, 6000); setTimeout(load, 15000); }
+  return true;
+}
 function productShareUrl(p) {
   // Lien court vers la page de partage de l'article (p/<id>) : WhatsApp,
   // Facebook… y lisent la photo, le prix et la description pour l'aperçu,
@@ -9839,6 +9893,7 @@ function getReferralCode() {
 // dès que les articles sont chargés (voir render()).
 try {
   var _linkParams = new URLSearchParams(window.location.search);
+  if (_linkParams.get("cmd")) setTimeout(function () { try { snsCmdPage(); } catch (e) {} }, 300);
   if (_linkParams.get("product")) window._pendingProductLink = _linkParams.get("product");
   // Article ouvert depuis une vitrine en ligne (sounsouni.pro/<boutique>) :
   // on retient la boutique pour que « Retour » y ramène.
@@ -12103,7 +12158,7 @@ var GUEST_ALLOWED_ACTIONS = {
   "toggle-filter-panel": 1, "close-filter-panel": 1, "apply-filter-panel": 1, "reset-market-filters": 1,
   "set-category": 1, "set-market-sort": 1, "set-market-delay": 1, "set-sector-filter": 1, "toggle-market-filter": 1,
   "clear-category-filter": 1, "clear-sector-filter": 1, "clear-shop-filter": 1, "open-new-arrivals-all": 1,
-  "close-category-page": 1, "close-search-page": 1, "whatsapp-coming-soon": 1,
+  "close-category-page": 1, "close-search-page": 1, "whatsapp-coming-soon": 1, "wa-agent": 1,
   "guest-open-auth": 1, "guest-close-auth-prompt": 1, "guest-open-install": 1, "guest-close-install": 1, "guest-install-download": 1, "guest-close-nudge": 1, "pick-initial-language": 1, "intro-next": 1, "intro-prev": 1, "intro-finish": 1, "guest-open-language": 1, "guest-close-language": 1, "guest-set-language": 1
 };
 
@@ -14872,7 +14927,7 @@ function renderRoleMenuModal() {
   // invisible ici, texte blanc sur ce fond clair) pour rester lisible dans
   // cette fenêtre claire.
   html += '<button type="button" class="glass-card" style="display:flex;align-items:center;gap:10px;padding:11px 12px;width:100%;text-align:left;margin-bottom:14px;color:var(--text-primary);font-weight:700;font-size:13.5px;" data-action="switch-role" data-value="admin"><i class="fa-solid fa-shield-halved" style="color:var(--accent);width:20px;text-align:center;"></i> ' + t("chat_administration") + '</button>';
-  if (state.staffRole) html += '<button type="button" class="glass-card" style="display:flex;align-items:center;gap:10px;padding:11px 12px;width:100%;text-align:left;margin-bottom:14px;color:var(--text-primary);font-weight:700;font-size:13.5px;" data-action="stf-open"><i class="fa-solid fa-id-badge" style="color:var(--accent);width:20px;text-align:center;"></i> Espace Agent · ' + ({ compta: "Comptable", info: "Informaticien", colis: "Gestionnaire colis" }[state.staffRole] || "") + '</button>';
+  if (state.staffRole) html += '<button type="button" class="glass-card" style="display:flex;align-items:center;gap:10px;padding:11px 12px;width:100%;text-align:left;margin-bottom:14px;color:var(--text-primary);font-weight:700;font-size:13.5px;" data-action="stf-open"><i class="fa-solid fa-id-badge" style="color:var(--accent);width:20px;text-align:center;"></i> Espace Agent · ' + ({ compta: "Comptable", info: "Informaticien", colis: "Gestionnaire colis", commercial: "Commercial" }[state.staffRole] || "") + '</button>';
   var linkedActivityAccount2 = findLinkedAccountWithActivity(state.profile);
   if (linkedActivityAccount2) {
     html += '<button type="button" class="glass-card" style="display:flex;align-items:center;gap:10px;padding:10px 12px;width:100%;text-align:left;margin-bottom:14px;border:1.5px solid var(--danger);" data-action="switch-to-linked-account" data-value="' + linkedActivityAccount2.id + '">';
@@ -20720,7 +20775,8 @@ function renderProductModal() {
   }
   }
   html += '<button class="link-btn" style="margin-top:8px;width:100%;text-align:center;" data-action="chat-seller" data-value="' + p.id + '"><i class="fa-solid fa-comment"></i> ' + t("pd_contact_seller") + '</button>';
-  html += '<button class="btn-whatsapp" data-action="whatsapp-coming-soon"><i class="fa-brands fa-whatsapp"></i> ' + t("pd_whatsapp") + '</button>';
+  // 10/12/2026 : commande assistée par un agent commercial Sounsouni (choix C validé par Issa).
+  html += '<button class="sns-wa-agent" data-action="wa-agent" data-value="' + esc(p.id) + '"><span class="sns-wa-ic"><i class="fa-brands fa-whatsapp"></i></span><span class="sns-wa-tx"><b>Discuter avec un agent de Sounsouni pour qu\'il commande pour vous</b><small>Réponse rapide sur WhatsApp</small></span><span class="sns-wa-ar">›</span></button>';
   html += '</div></div>';
   
   // Avis
@@ -24779,6 +24835,7 @@ root.addEventListener("click", function(e) {
       break;
     }
     case "whatsapp-coming-soon": showToast(t("toast_service_coming_soon")); break;
+    case "wa-agent": snsWaAgent(value); break;
     case "open-vip-ad-link": {
       if (value) window.open(value, "_blank");
       break;
@@ -27466,7 +27523,9 @@ root.addEventListener("keydown", function(e) {
 
 root.addEventListener("change", function(e) {
   var el = e.target;
-  if (el.type === "file") { handleFileInput(el); return; }
+  if (el.type === "file" && !(el.dataset && el.dataset.comFile)) { handleFileInput(el); return; }
+  if (el.dataset.change === "stf-com-f") { var cf = state.com || (state.com = {}); var fk = el.dataset.f; if (fk === "fee") { cf.fee = el.value; cf.feeEdited = true; } else { cf[fk] = el.value; if (fk === "commune") cf.quartier = ""; } if (fk === "commune" || fk === "quartier" || fk === "relaisId" || fk === "fee") render(); return; }
+  if (el.dataset && el.dataset.comFile && el.files && el.files[0]) { var fr = new FileReader(); var fl = el.files[0]; if (fl.size > 6 * 1024 * 1024) { showToast("Fichier trop lourd (6 Mo max)"); return; } fr.onload = function () { (state.com || (state.com = {})).file = fr.result; render(); }; fr.readAsDataURL(fl); return; }
   if (el.dataset.change === "stf-cpt-month") { if (el.value) { state.cptPer = el.value; state.cptMore = false; render(); } return; }
   if (el.dataset.change === "stf-adm-cpt-auto") { var on = el.checked; if (!confirm(on ? "Activer le mode automatique ? Le comptable pourra modifier et supprimer sans votre accord (tout reste dans le journal)." : "Désactiver le mode automatique ? Chaque modification devra être approuvée.")) { el.checked = !on; return; } fetch(supabaseConfig.url + "/functions/v1/staff-space", { method: "POST", headers: { "Content-Type": "application/json", "X-Session-Token": (typeof secureWriteToken === "function" ? secureWriteToken() : state.sessionToken) || "" }, body: JSON.stringify({ op: "adm_cpt_auto", on: on }) }).then(function (r) { return r.json(); }).then(function (j) { showToast(j && j.success ? (on ? "Mode automatique activé" : "Validation manuelle activée") : "Échec"); }); return; }
   if (el.dataset.action === "admin-rename-quartier") {

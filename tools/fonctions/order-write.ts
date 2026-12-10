@@ -61,7 +61,7 @@ async function verifySession(req: Request) {
 const CONTENT_FIELDS = ["items", "subtotal", "total", "subtotalInr", "shippingCostInr", "totalInr", "exchangeRate", "commissionTotal", "affiliateAmount", "platformCommissionAmount"];
 const LOCKED_AFTER_CREATION = ["country", "intlCountry", "intlCurrency", "buyerId", "sellerIds", "commissionRate", "commissionMode", "affiliateId", "isDigital", "isInternational", "deliveryMode", "relaisShopId", "createdAt"];
 // Champs que seul le serveur écrit (jamais un téléphone, même l'Admin).
-const SERVER_ONLY = ["otp", "codeRetrait", "codeDepot", "deliveryVerified", "deliveryVerifiedAt", "deliveryVerifiedBy", "stockReserved", "stockReleased", "walletPaid", "paymentIssue",
+const SERVER_ONLY = ["agentId", "agentName", "agentPay", "payRef", "payToken", "feeByAgent", "otp", "codeRetrait", "codeDepot", "deliveryVerified", "deliveryVerifiedAt", "deliveryVerifiedBy", "stockReserved", "stockReleased", "walletPaid", "paymentIssue",
   "affiliateCommissionCredited", "sellerPayoutSettled", "commissionAmount", "commissionSettled", "commissionSettledAt", "payoutId"];
 const PAYMENT_FIELDS = ["payment", "paymentStatus", "paidAt", "paymentRef", "paymentOperator", "paidAmount"];
 const PAYMENTS = ["paiement_livraison", "portefeuille", "ligdicash", "manuel_international", "siege_banque"];
@@ -152,6 +152,27 @@ Deno.serve(async (req) => {
     }
 
     const existingOrder: any = await getDoc("orders", docId);
+    // ---- 10/12/2026 : commande passée par un agent commercial pour un client WhatsApp (sans compte) ----
+    let agent: any = null;
+    if (!existingOrder && body.agentOrder === true) {
+      const st: any = await getDoc("staff", callerId);
+      const okAgent = (st && st.active && st.role === "commercial") || isStaff;
+      if (!okAgent) return fail(403, "not_commercial_agent");
+      const cPhone = normP(body.clientPhone), cName = String(body.clientName || "").trim().slice(0, 80);
+      if (!/^\+?\d{8,15}$/.test(cPhone) || !cName) return fail(400, "client_missing");
+      const full = cPhone.startsWith("+") ? cPhone : (cPhone.length === 8 ? "+223" + cPhone : "+" + cPhone);
+      const { data: accRows } = await db.from("app_data").select("id,data").eq("collection", "accounts").in("data->>phone", [full, full.replace("+", ""), full.slice(4)]).limit(1);
+      let buyerId = accRows && accRows[0] ? (accRows[0] as any).id : "";
+      if (!buyerId) {
+        buyerId = "g" + full.replace(/\D/g, "");
+        if (!(await getDoc("accounts", buyerId))) await db.from("app_data").upsert({ collection: "accounts", id: buyerId, data: { id: buyerId, name: cName, phone: full, role: "acheteur", guest: true, createdByAgent: callerId, createdAt: now }, updated_at: new Date().toISOString() }, { onConflict: "collection,id" });
+      }
+      const pay = ["link", "om", "banque"].includes(body.agentPay) ? body.agentPay : "link";
+      agent = { id: callerId, name: (st && st.name) || (callerAcc && callerAcc.name) || "Administration", pay, ref: String(body.payRef || "").slice(0, 60), phone: full, cName, feeByAgent: body.feeByAgent === true };
+      data.buyerId = buyerId; data.buyerName = cName; data.buyerPhone = full; data.contactPhone = full;
+      data.payment = pay === "link" ? "ligdicash" : "siege_banque";
+      callerIds.length = 0; callerIds.push(buyerId);
+    }
     const contentPayload: Record<string, any> = {};
     for (const f of CONTENT_FIELDS) { if (data[f] !== undefined) contentPayload[f] = data[f]; delete data[f]; }
 
@@ -200,13 +221,14 @@ Deno.serve(async (req) => {
         data.deliveryFee = 0;
       }
       // Pas d'achat à soi-même, même avec un autre compte du même numéro.
-      if (callerPhone) {
+      if (callerPhone && !agent) {
         for (const sid of sellerIds) {
           const s = await getDoc("accounts", sid);
           if (s && s.phone && normP(s.phone) === normP(callerPhone)) return fail(409, "own_product");
         }
       }
       if (isRelais && callerIds.includes(String(data.relaisShopId || ""))) return fail(409, "own_product");
+
 
       // ---- Montants recalculés ----
       let total: number;
@@ -309,6 +331,7 @@ Deno.serve(async (req) => {
         }
       }
 
+      if (agent) { data.agentId = agent.id; data.agentName = agent.name; data.agentPay = agent.pay; data.payRef = agent.ref; data.feeByAgent = agent.feeByAgent; data.payToken = crypto.randomUUID().replace(/-/g, "").slice(0, 20); }
       const { error } = await db.from("app_data").upsert({ collection: "orders", id: docId, data, updated_at: new Date().toISOString() }, { onConflict: "collection,id" });
       if (error) {
         if (walletDebited) {
@@ -318,6 +341,7 @@ Deno.serve(async (req) => {
         return fail(500, error.message);
       }
       await db.from("app_data").upsert({ collection: "orderDetails", id: docId, data: contentPayload, updated_at: new Date().toISOString() }, { onConflict: "collection,id" });
+      if (agent) await db.from("app_data").upsert({ collection: "orderContacts", id: docId, data: { id: docId, buyerPhone: agent.phone, contactPhone: agent.phone, contactName: agent.cName, repere: String(body.agentRepere || data.repere || "").slice(0, 200) }, updated_at: new Date().toISOString() }, { onConflict: "collection,id" });
       // Stock retiré par le serveur (plus par le téléphone).
       if (!isDigital) {
         for (const pid of Object.keys(qtyByProduct)) {
@@ -330,7 +354,7 @@ Deno.serve(async (req) => {
         }
         await db.rpc("sns_doc_patch", { p_collection: "orders", p_id: docId, p_patch: { stockReserved: true }, p_expect: null });
       }
-      return json({ success: true, created: true, newTotal: total, paymentStatus: data.paymentStatus, codes: { otp: data.otp || null, codeRetrait: data.codeRetrait || null, codeDepot: data.codeDepot || null } });
+      return json({ success: true, created: true, newTotal: total, paymentStatus: data.paymentStatus, payToken: data.payToken || null, buyerId: data.buyerId, codes: { otp: data.otp || null, codeRetrait: data.codeRetrait || null, codeDepot: data.codeDepot || null } });
     }
 
     // =========================== MODIFICATION ===========================
