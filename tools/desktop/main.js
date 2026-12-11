@@ -3,6 +3,7 @@
 // fichiers sur l'ordinateur (marche sans connexion une fois ouvert une fois).
 // Les mises à jour du site arrivent toutes seules : il ne faut refabriquer
 // ce programme que pour une fonction propre à l'ordinateur.
+// Version 1.2 : ouverture des liens d'articles (sounsouni://).
 // Version 1.1 : impression (imprimante normale ou à tickets 58/80 mm, sans
 // fenêtre si une imprimante est choisie) et fenêtre de paiement intégrée
 // (LigdiCash, Orange Money, Moov…) avec retour automatique.
@@ -15,6 +16,20 @@ const PAY = /^https:\/\/([a-z0-9-]+\.)*(ligdicash\.com|orange-money\.com|orange\
 const EXTERNAL = /^(mailto:|tel:|sms:|whatsapp:|intent:)|^https:\/\/(wa\.me|api\.whatsapp\.com|github\.com|([a-z0-9-]+\.)*(facebook\.com|instagram\.com|tiktok\.com|youtube\.com|google\.com))(\/|$)/i;
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
+// Version 1.2 (11/12/2026) : liens « sounsouni:// » — un article partagé, ouvert dans le
+// navigateur, s'ouvre dans l'application (bouton « Ouvrir dans l'application Sounsouni »).
+if (process.defaultApp) { if (process.argv.length >= 2) app.setAsDefaultProtocolClient("sounsouni", process.execPath, [path.resolve(process.argv[1])]); }
+else app.setAsDefaultProtocolClient("sounsouni");
+function linkTarget(argv) {
+  const raw = (argv || []).find((a) => /^sounsouni:\/\//i.test(String(a))); if (!raw) return "";
+  try {
+    const u = new URL(raw);
+    const inner = u.searchParams.get("u"); if (inner && OWN.test(inner)) return inner;
+    const m = /^sounsouni:\/\/p\/([\w.-]+)/i.exec(raw); if (m) return SITE + "?product=" + encodeURIComponent(m[1]);
+  } catch (e) {}
+  return SITE;
+}
+let pendingLink = linkTarget(process.argv);
 let win = null, payWin = null;
 function offlinePage() { return "file://" + path.join(__dirname, "offline.html"); }
 function sendToMain(ch, arg) { try { if (win && !win.isDestroyed()) win.webContents.send(ch, arg); } catch (e) {} }
@@ -71,14 +86,14 @@ function create() {
   win.webContents.on("did-fail-load", (e, code, desc, url, isMain) => {
     if (isMain && code !== -3 && !String(url).startsWith("file://")) win.loadURL(offlinePage());
   });
-  win.loadURL(SITE);
+  win.loadURL(pendingLink || SITE); pendingLink = "";
 }
 ipcMain.handle("app-version", () => app.getVersion());
 ipcMain.handle("printers", async () => { try { return (await win.webContents.getPrintersAsync()).map((p) => ({ name: p.name, displayName: p.displayName || p.name, isDefault: !!p.isDefault })); } catch (e) { return []; } });
 ipcMain.handle("print", async (_e, html, opts) => { try { return await printHtml(html, opts || {}); } catch (e) { return { ok: false, error: String(e && e.message || e) }; } });
 ipcMain.handle("pay-open", (_e, url) => (/^https:\/\//i.test(url) || (TEST && /^http:\/\/localhost:/.test(url)) ? openPayment(url) : false));
 ipcMain.handle("pay-close", () => { try { if (payWin && !payWin.isDestroyed()) payWin.close(); } catch (e) {} return true; });
-app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+app.on("second-instance", (_e, argv) => { if (win) { const t = linkTarget(argv); if (t) win.loadURL(t); if (win.isMinimized()) win.restore(); win.focus(); } });
 app.whenReady().then(() => {
   if (process.env.SNS_SELFTEST) setTimeout(() => require(process.env.SNS_SELFTEST)(win), 6000);
   Menu.setApplicationMenu(null);

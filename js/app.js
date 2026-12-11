@@ -9894,6 +9894,16 @@ function getReferralCode() {
 try {
   var _linkParams = new URLSearchParams(window.location.search);
   if (_linkParams.get("cmd")) setTimeout(function () { try { snsCmdPage(); } catch (e) {} }, 300);
+  // 11/12/2026 : sur un ordinateur Windows (navigateur), proposer d'ouvrir l'article dans l'application Sounsouni.
+  try {
+    if ((_linkParams.get("product") || _linkParams.get("cmd")) && /Windows/i.test(navigator.userAgent) && !/SounsouniDesktop/.test(navigator.userAgent) && !window.SnsDesktop && !sessionStorage.getItem("sns_win_bar")) setTimeout(function () {
+      var bar = document.createElement("div"); bar.id = "sns-win-bar";
+      bar.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:2147483000;background:#0f5132;color:#fff;border-radius:14px;padding:10px 12px;display:flex;align-items:center;gap:10px;box-shadow:0 6px 24px rgba(0,0,0,.3);max-width:calc(100% - 32px);font:600 14px/1.3 inherit";
+      bar.innerHTML = '<span>💻 Vous avez l\'application Sounsouni pour Windows ?</span><a href="sounsouni://open?u=' + encodeURIComponent(location.href) + '" style="background:#25D366;color:#fff;text-decoration:none;border-radius:10px;padding:8px 12px;white-space:nowrap;font-weight:800">Ouvrir dans l\'application</a><a href="https://github.com/groupeemperiorsarl-stack/Sounsouni.github.io/releases/latest/download/Sounsouni-Setup.exe" style="color:#cfe9d8;font-size:12px;white-space:nowrap">Installer</a><button aria-label="Fermer" style="background:none;border:0;color:#fff;font-size:18px;cursor:pointer">✕</button>';
+      bar.querySelector("button").onclick = function () { bar.remove(); try { sessionStorage.setItem("sns_win_bar", "1"); } catch (e) {} };
+      document.body.appendChild(bar);
+    }, 2500);
+  } catch (eW) {}
   if (_linkParams.get("product")) window._pendingProductLink = _linkParams.get("product");
   // Article ouvert depuis une vitrine en ligne (sounsouni.pro/<boutique>) :
   // on retient la boutique pour que « Retour » y ramène.

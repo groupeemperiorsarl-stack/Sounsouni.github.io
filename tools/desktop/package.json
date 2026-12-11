@@ -1,7 +1,7 @@
 {
   "name": "sounsouni-desktop",
   "productName": "Sounsouni",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Sounsouni pour ordinateur",
   "author": "Sounsouni",
   "main": "main.js",
@@ -38,6 +38,14 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Sounsouni"
-    }
+    },
+    "protocols": [
+      {
+        "name": "Sounsouni",
+        "schemes": [
+          "sounsouni"
+        ]
+      }
+    ]
   }
 }
