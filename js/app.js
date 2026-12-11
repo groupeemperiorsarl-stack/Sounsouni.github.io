@@ -9893,6 +9893,8 @@ function getReferralCode() {
 // dès que les articles sont chargés (voir render()).
 try {
   var _linkParams = new URLSearchParams(window.location.search);
+  // 11/12/2026 : lien direct vers le marché (sounsouni.pro/?marche) : pas d'accueil ni de choix de langue (français).
+  if (_linkParams.has("marche")) { try { if (!localStorage.getItem("sounsouni_language")) { localStorage.setItem("sounsouni_language", "fr"); state.language = "fr"; } } catch (eM) {} try { state.forceSkipLanguagePicker = true; state.introSeen = true; } catch (eM2) {} }
   if (_linkParams.get("cmd")) setTimeout(function () { try { snsCmdPage(); } catch (e) {} }, 300);
   // 11/12/2026 : sur un ordinateur Windows (navigateur), proposer d'ouvrir l'article dans l'application Sounsouni.
   try {
