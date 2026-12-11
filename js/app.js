@@ -12128,6 +12128,8 @@ function syncDiagnosticsMirror() {
 // message au vendeur...). L'application installée (Capacitor) garde son
 // fonctionnement habituel : inscription dès le démarrage.
 function isNativeAppForGuest() {
+  // 11/12/2026 : l'application Windows se comporte comme l'application mobile (pas de site vitrine).
+  if (window.SnsDesktop || /SounsouniDesktop/.test(navigator.userAgent || "")) return true;
   return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 }
 // Mode visiteur autorisé : toujours sur le site ; dans l'application
