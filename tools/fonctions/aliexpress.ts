@@ -586,8 +586,20 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
   const ref = mainVs.slice().sort((a: any, b: any) => cjPrice(Number(a.variantSellPrice), 0, cjKg(a, d), c) - cjPrice(Number(b.variantSellPrice), 0, cjKg(b, d), c))[0] || cheap;
   const kg0 = cjKg(ref, d), u0 = Number(ref.variantSellPrice); const tiers: any[] = [];
   // Prix dégressif : la marge baisse avec la quantité (réglable : tierCuts = points de marge retirés à 3, 5 et 10 pièces).
-  const cuts = c.tierCuts || [0.03, 0.05, 0.08];
-  [3, 5, 10].forEach((q, i) => { const pq = cjPrice(u0, 0, kg0, c, false, Math.max(0.05, c.margin - cuts[i]), 50); if (pq < (tiers.length ? tiers[tiers.length - 1].price : minP)) tiers.push({ minQty: q, price: pq }); });
+  // 12/12/2026 (décision d'Issa) : 1 à 9 pièces = marge normale (20 %) ; dès 10 pièces = marge plancher 15 % ;
+  // dès 100, 1000, 2000… pièces = prix de gros CJ (fiche détaillée) avec la même marge plancher.
+  const mFloor = Math.min(c.margin, c.tierFloor ?? 0.15);
+  { const p10 = cjPrice(u0, 0, kg0, c, false, mFloor, 50); if (p10 < minP) tiers.push({ minQty: 10, price: p10 }); }
+  try {
+    const wd = await cj("product/productDetail/query", { id: pid }); const dd = wd && wd.data; let wl: any[] = [];
+    if (dd) { const sp = (dd.stanProducts || []).find((x: any) => x && x.wholesalePrice && Array.isArray(x.wholesalePrice.cjWholesalePrice) && x.wholesalePrice.cjWholesalePrice.length); wl = Array.isArray(dd.tradePrice) && dd.tradePrice.length ? dd.tradePrice : sp ? sp.wholesalePrice.cjWholesalePrice : []; }
+    const top = Math.max(...wl.map((t: any) => Number(t.wholePrice) || 0), 0);
+    wl.slice().sort((a: any, b: any) => a.minimumOrderQuantity - b.minimumOrderQuantity).forEach((t: any) => {
+      const q = Number(t.minimumOrderQuantity) || 0, wp = Number(t.wholePrice) || 0; if (q <= 10 || !(wp > 0) || !(top > 0)) return;
+      const pq = cjPrice(u0 * Math.min(1, wp / top), 0, kg0, c, false, mFloor, 50);
+      if (pq < (tiers.length ? tiers[tiers.length - 1].price : minP)) tiers.push({ minQty: q, price: pq });
+    });
+  } catch (_e) { /* pas de prix de gros : on garde le palier 10 */ }
   const realKg0 = (Number(ref.variantWeight) || Number(d.packingWeight) || 300) / 1000;
   const transport = { std: cjShip(kg0, c), exp: cjShip(kg0, c, true), kgReal: Math.round(realKg0 * 1000) / 1000, kgBilled: Math.round(kg0 * 1000) / 1000, art: cjArt(u0, c) };
   // 🚢 Maritime : volume × tarif au m³ + part du trajet CJ → agent (vrai prix CJ pour la quantité minimale) + marge sur l'article.
