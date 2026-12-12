@@ -537,6 +537,34 @@ async function trBacklog(limit: number) {
   }
   return { ok, left: Math.max(0, (data || []).length - ok), errs: errs.slice(0, 3) };
 }
+// 12/12/2026 : passage du prix ARTICLE au franc près sans appel CJ (prix CJ en $ déjà enregistrés dans importMeta).
+// On retire l'ancien arrondi à 50 F de l'article ; le transport ne change pas. Palier 10 pièces = marge plancher 15 %.
+async function repriceLocal(limit: number) {
+  const c = await pricingCfg(); const st = (await getDoc("settings", "reprice_local")) || { id: "reprice_local", after: "" };
+  const { data } = await db().from("app_data").select("id,data").eq("collection", "products").like("id", "cj_%").gt("id", st.after || "").order("id").limit(limit);
+  let ok = 0; const t0 = Date.now(); let last = st.after || "";
+  for (const r of data || []) {
+    if (Date.now() - t0 > 100000) break; last = r.id; const p = r.data; if (!p || p.artExact) continue;
+    const m = await getDoc("importMeta", r.id); const skus: any[] = ((m && m.cj && m.cj.skus) || (p.cj && p.cj.skus) || []).filter((k: any) => Number(k.usd) > 0); if (!skus.length) continue;
+    const a50 = (u: number, mg = c.margin) => Math.ceil((u * c.usdToXof * (1 + mg) + (c.fixedFee || 0)) / 50) * 50;
+    const a1 = (u: number, mg = c.margin) => Math.ceil(u * c.usdToXof * (1 + mg) + (c.fixedFee || 0));
+    const byC: Record<string, number> = {}; skus.forEach((k: any) => { const key = String(k.c || ""); byC[key] = Math.min(byC[key] ?? Infinity, Number(k.usd)); });
+    const dOf = (u: number) => a50(u) - a1(u);
+    const fix = (o: any) => { if (!o || typeof o !== "object" || Array.isArray(o)) return o; const n: any = {}; for (const k of Object.keys(o)) { const u = byC[k]; n[k] = u != null && Number(o[k]) > 0 ? Math.max(1, Number(o[k]) - dOf(u)) : o[k]; } return n; };
+    const artOld = Number(p.transport && p.transport.art) || 0;
+    const ref = skus.slice().sort((a: any, b: any) => Math.abs(a50(a.usd) - artOld) - Math.abs(a50(b.usd) - artOld) || a.usd - b.usd)[0]; const u0 = Number(ref.usd);
+    const d0 = dOf(u0), np: any = { ...p };
+    np.price = Math.max(1, Number(p.price) - d0); if (Number(p.expressPrice) > 0) np.expressPrice = Math.max(1, Number(p.expressPrice) - d0);
+    np.colorPrices = fix(p.colorPrices); np.expressPrices = fix(p.expressPrices);
+    if (p.sea && Number(p.sea.price) > 0) np.sea = { ...p.sea, price: Math.max(1, Number(p.sea.price) - d0), prices: fix(p.sea.prices) };
+    if (p.transport) np.transport = { ...p.transport, art: a1(u0) };
+    const mF = Math.min(c.margin, c.tierFloor ?? 0.15); const p10 = np.price - (a1(u0) - a1(u0, mF));
+    np.tieredPricing = p10 < np.price ? [{ minQty: 10, price: p10 }] : undefined; np.artExact = 1;
+    await db().from("app_data").update({ data: np, updated_at: new Date().toISOString() }).eq("collection", "products").eq("id", r.id); ok++;
+  }
+  st.after = last; await putDoc("settings", "reprice_local", st);
+  return { ok, after: last, end: (data || []).length < limit };
+}
 async function cjBuild(pid: string, cat: string, c: any, old?: any) {
   if (old && old.needTr) old = undefined; // article importé sans traduction : on le traduit comme un nouveau
   let needTr = false;
@@ -638,7 +666,7 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
     description: old && !old.keyMap ? old.description : name + "\n\n" + (descFr ? "📋 CARACTÉRISTIQUES\n" + descFr + "\n\n" : "") + (colors.length > 1 ? "🎨 Choix : " + colors.slice(0, 15).join(", ") + "\n" : "") + (sizes.length > 1 ? "📏 Taille : " + sizes.slice(0, 15).join(", ") + "\n\n" : "\n") + "✈️ IMPORTÉ DE CHINE PAR SOUNSOUNI\nPrix tout compris jusqu'à Bamako (achat et transport). Délai : " + delayTxt + ". Livraison à domicile ou en Point de Retrait.\n\n📍 Sounsouni — Bamako, Mali",
     sellerId: "sounsouni-officiel", shopName: "Sounsouni Officiel", sellerName: "Sounsouni Officiel", sellerType: "entreprise", sellerSector: "boutique", sellerPhone: "+22393010123",
     moderationStatus: needTr ? "hidden" : "approved", moderationReason: needTr ? "En attente de traduction" : null, needTr: needTr ? 1 : undefined, reportedBy: [], reportReasons: [], reportCount: 0, isQuantifiable: true,
-    tieredPricing: tiers.length ? tiers : undefined,
+    tieredPricing: tiers.length ? tiers : undefined, artExact: 1,
     createdAt: now, updatedAt: now, postedBy: "cj", video: (() => { const v: any = d.productVideo; const u = Array.isArray(v) ? v.find((x: any) => typeof x === "string" ? /^https?:/.test(x) : x && (x.videoUrl || x.url)) : v; const url = typeof u === "string" ? u : u && (u.videoUrl || u.url); return url && /^https?:\/\//.test(url) ? String(url).replace(/^http:/, "https:") : undefined; })(), originCountry: "Chine", deliveryMaxDays: maxD, importDelay: delayTxt,
     express: { price: minE, delay: c.cnExpMinD + " à " + c.cnExpMaxD + " jours" }, source: "cj", cj: { pid, skus: skus.slice(0, 200), dom: dom.name, domUsd: dom.usd, syncedAt: now },
   };
@@ -966,6 +994,7 @@ Deno.serve(async (req) => {
     if (b.op === "env_check" && opsOk) return json({ gemini: !!Deno.env.get("GEMINI_API_KEY"), len: (Deno.env.get("GEMINI_API_KEY") || "").length, names: Object.keys(Deno.env.toObject()).filter((k) => /GEMINI|GOOGLE|API_KEY/i.test(k)) });
     if (b.op === "tr_test" && opsOk) { try { return json({ out: await trBundle("Wireless earbuds with charging case", ["Black", "Rose Gold"], "Material: ABS") }); } catch (e) { return json({ error: String(e) }); } }
     if (b.op === "retranslate" && opsOk) { const { data } = await db().from("app_data").select("id,data").eq("collection", "products").like("id", "cj\\_%").eq("data->>moderationReason", "Traduction à refaire").limit(Math.min(Number(b.limit) || 10, 25)); let ok = 0; const c = await pricingCfg(); for (const r of data || []) { try { const np = await cjBuild(r.data.cj.pid, r.data.category, c); if (np) { await saveProduct({ ...np, createdAt: r.data.createdAt || np.createdAt }); ok++; } } catch (e) { return json({ success: false, ok, error: String(e) }); } await sleep(400); } return json({ success: true, ok, left: (data || []).length - ok }); }
+    if (b.op === "reprice_local" && opsOk) return json(await repriceLocal(Math.min(400, Number(b.limit) || 200)));
     if (b.op === "cj_raw" && opsOk) return json(await cj(b.path, b.body, b.query));
     if (b.op === "raw" && opsOk) { const at = await accessToken(); return json(await call(null, { ...b.params, access_token: at || "" })); }
     if (!KEY() || !SECRET()) return json({ success: false, error: "missing_keys" });
