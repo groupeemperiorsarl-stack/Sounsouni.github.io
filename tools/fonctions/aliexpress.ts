@@ -457,7 +457,8 @@ function cjKg(v: any, d: any) { const real = (Number(v.variantWeight) || Number(
 function cjM3(v: any, d: any) { const l = Number(v.variantLength) || 0, w = Number(v.variantWidth) || 0, h = Number(v.variantHeight) || 0; if (l && w && h) return (l * w * h) / 1e9; return ((Number(v.variantWeight) || Number(d.packingWeight) || 300) / 1000) / 200; }
 // Tarif au kg TOUT COMPRIS (usine → agent → Bamako) : la livraison CJ vers l'agent n'est plus ajoutée.
 // Prix = ARTICLE (prix CJ + marge, arrondi à 50 F) + TRANSPORT (poids compté × tarif au kg, sans marge — décision d'Issa 01/12/2026).
-function cjArt(usd: number, c: any, margin?: number) { return Math.ceil((usd * c.usdToXof * (1 + (margin ?? c.margin)) + (c.fixedFee || 0)) / 50) * 50; }
+// 12/12/2026 (décision d'Issa) : le prix de l'ARTICLE n'est plus arrondi à 50 F (au franc près), pour ne pas effacer les réductions de quantité ; le transport reste arrondi à 50 F.
+function cjArt(usd: number, c: any, margin?: number) { return Math.ceil(usd * c.usdToXof * (1 + (margin ?? c.margin)) + (c.fixedFee || 0)); }
 function cjShip(kg: number, c: any, exp = false) { return Math.ceil(kg * (exp ? c.cnExpRatePerKg : c.cnRatePerKg) / 50) * 50; }
 function cjPrice(usd: number, _domUsd: number, kg: number, c: any, exp = false, margin?: number, _step = 100) { return cjArt(usd, c, margin) + cjShip(kg, c, exp); }
 async function cjDomestic(vid: string) {
@@ -610,7 +611,7 @@ async function cjBuild(pid: string, cat: string, c: any, old?: any) {
       const fq = await cj("logistic/freightCalculate", { startCountryCode: "CN", endCountryCode: "CN", products: [{ quantity: minQ, vid: cheap.vid }] });
       const o = ((fq && fq.data) || []).filter((x: any) => x.logisticPrice != null).sort((a: any, b: any) => a.logisticPrice - b.logisticPrice)[0];
       const share = o ? Number(o.logisticPrice) / minQ : dom.usd;
-      const sp = (usd: number, vm: number) => Math.ceil((usd * c.usdToXof * (1 + c.margin) + share * c.usdToXof + vm * (c.seaRatePerCbm || 350000) + (c.fixedFee || 0)) / 50) * 50;
+      const sp = (usd: number, vm: number) => Math.ceil(usd * c.usdToXof * (1 + c.margin) + (c.fixedFee || 0)) + Math.ceil((share * c.usdToXof + vm * (c.seaRatePerCbm || 350000)) / 50) * 50;
       const byC: Record<string, number> = {}; let mn = Infinity;
       for (const x of seaUsd) { const pz = sp(x.usd, x.m3 || m3); mn = Math.min(mn, pz); if (x.c) byC[x.c] = Math.min(byC[x.c] || Infinity, pz); }
       sea = { price: mn, prices: colors.length > 1 ? byC : undefined, ship: Math.max(0, mn - cjArt(u0, c)), minQty: minQ, delay: c.seaDelay || "45 à 60 jours", m3: Math.round(m3 * 1e6) / 1e6 };
