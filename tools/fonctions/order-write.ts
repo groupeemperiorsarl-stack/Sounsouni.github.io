@@ -80,12 +80,16 @@ function expressDelta(prod: any, color: unknown, base: number): number {
   const ep = color && prod.expressPrices && Number(prod.expressPrices[String(color)]) > 0 ? Number(prod.expressPrices[String(color)]) : num(prod.expressPrice);
   return ep > 0 ? Math.max(0, ep - base) : 0;
 }
-function seaUnit(prod: any, color: unknown): number {
+function seaUnit(prod: any, color: unknown, qty = 1): number {
   const sp = prod.sea || {}; const v = color && sp.prices && Number(sp.prices[String(color)]) > 0 ? Number(sp.prices[String(color)]) : num(sp.price);
-  return v > 0 ? v : 0;
+  if (!(v > 0)) return 0;
+  // 12/12/2026 : bateau = grosse quantité, le meilleur palier dégressif s'applique (comme dans l'app).
+  const tp = Array.isArray(prod.tieredPricing) ? prod.tieredPricing : []; const sq = Math.max(1, num(qty), num(sp.minQty)); let d = 0;
+  for (const t of tp) if (sq >= num(t.minQty)) d = Math.max(d, num(prod.price) - num(t.price));
+  return d > 0 ? Math.max(1, v - d) : v;
 }
 function unitPrice(prod: any, qty: number, color: unknown, ship?: unknown): number {
-  if (ship === "sea" && isImport(prod.id)) { const su = seaUnit(prod, color); if (su > 0) return su; }
+  if (ship === "sea" && isImport(prod.id)) { const su = seaUnit(prod, color, qty); if (su > 0) return su; }
   const u = unitPrice0(prod, qty, color);
   if (ship !== "express" || !isImport(prod.id)) return u;
   let base = num(prod.price); const cp = prod.colorPrices;

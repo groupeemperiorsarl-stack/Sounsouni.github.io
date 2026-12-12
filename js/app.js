@@ -5512,6 +5512,12 @@ function getTieredPrice(product, qty, color, ship) {
   var sh0 = ship !== undefined ? ship : product.impShip;
   if (imp && sh0 === "sea" && product.sea && Number(product.sea.price) > 0) {
     var sp = col && product.sea.prices && Number(product.sea.prices[col]) > 0 ? Number(product.sea.prices[col]) : Number(product.sea.price);
+    // 12/12/2026 : le bateau impose une grosse quantité (minimum 1 m³), donc le meilleur palier dégressif s'applique toujours.
+    if (product.tieredPricing && product.tieredPricing.length) {
+      var sq = Math.max((product.lineId && snsCartQtyFor(product.id)) || Number(qty) || 1, Number(product.sea.minQty) || 1), sdisc = 0;
+      product.tieredPricing.forEach(function(t) { if (sq >= t.minQty) sdisc = Math.max(sdisc, product.price - t.price); });
+      if (sdisc > 0) sp = Math.max(1, sp - sdisc);
+    }
     return sp;
   }
   // Article importé dans le panier : le palier suit la quantité TOTALE de
