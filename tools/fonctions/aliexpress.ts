@@ -755,14 +755,13 @@ async function assignChinaShops(): Promise<any> {
   for (const cat of Object.keys(byCat)) {
     const shops = list.filter((s: any) => s.cat === cat && s.style !== "gros");
     if (!shops.length) continue;
-    const st = (k: string) => shops.find((s: any) => s.style === k);
-    const prices = byCat[cat].map((p: any) => Number(p.price) || 0).sort((a, b) => a - b);
-    const q = (f: number) => prices[Math.min(prices.length - 1, Math.floor(prices.length * f))] || 0;
-    const lo = q(0.34), hi = q(0.67);
+    // 12/12/2026 : plusieurs boutiques par niveau (eco, eco2, exp, exp2, top…) — tranches de prix égales, de la moins chère à la plus chère.
+    const rk = (x: string) => (/^eco/.test(x) ? 0 : /^exp/.test(x) ? 1 : 2) * 10 + (Number(String(x).replace(/\D/g, "")) || 1);
+    const ord = [...shops].sort((a: any, b: any) => rk(a.style) - rk(b.style));
+    const sorted = [...byCat[cat]].sort((a: any, b: any) => (Number(a.price) || 0) - (Number(b.price) || 0));
+    const pos: Record<string, number> = {}; sorted.forEach((p: any, i: number) => { pos[p.id] = i; });
     for (const p of byCat[cat]) {
-      const pr = Number(p.price) || 0;
-      let shop = pr <= lo ? st("eco") : pr >= hi ? st("top") : st("exp");
-      if (!shop) { let h = 0; for (const ch of String(p.id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; shop = shops[h % shops.length]; }
+      const shop = ord[Math.min(ord.length - 1, Math.floor(pos[p.id] * ord.length / sorted.length))];
       if (p.cnShop === shop.id && p.shopName === shop.name) continue;
       p.cnShop = shop.id; p.shopName = shop.name;
       await db().from("app_data").update({ data: p, updated_at: new Date().toISOString() }).eq("collection", "products").eq("id", p.id);
