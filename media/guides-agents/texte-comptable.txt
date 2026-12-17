@@ -1,0 +1,39 @@
+Bonjour, et bienvenue chez Sounsouni. Cette vidéo vous montre, pas à pas, comment utiliser votre espace comptable. Pour commencer, ouvrez l'application Sounsouni et connectez-vous avec votre numéro. Ensuite, appuyez sur le bouton menu, en haut à gauche de l'écran.
+
+Le menu s'ouvre. Appuyez sur : Espace Agent, Comptable.
+
+Voici votre espace de travail. Il a deux onglets. Le premier : Caisse et reçus. Le deuxième : Comptabilité. Commençons par la caisse.
+
+Dans Caisse et reçus, vous voyez les clients qui paient au siège, ou par virement bancaire. Chaque commande affiche son numéro, son montant, le nom du client, et son téléphone.
+
+Quand le client a envoyé la photo de son reçu, elle s'affiche ici. Appuyez dessus pour l'agrandir. Vérifiez bien le montant, la date, et le nom de Sounsouni comme bénéficiaire.
+
+Si le client vous a payé en espèces, ici au siège, appuyez sur : Payé caisse.
+
+Si l'argent est bien arrivé sur le compte bancaire de Sounsouni, appuyez sur : Payé banque. La commande passe alors en payée.
+
+Si le reçu est faux, illisible, ou si le montant ne correspond pas, appuyez sur : Refuser. Règle importante : ne validez jamais un paiement sans avoir vu l'argent.
+
+Une commande marquée : en attente du reçu, veut dire que le client n'a pas encore envoyé sa preuve de paiement. Vous pouvez l'appeler en touchant son numéro de téléphone.
+
+Passons maintenant au deuxième onglet : Comptabilité.
+
+En haut, choisissez la période à afficher : aujourd'hui, les sept derniers jours, ce mois, le mois dernier, ou cette année.
+
+Pour voir un mois précis, par exemple le mois de février, touchez la liste : Choisir un autre mois, puis choisissez le mois et l'année. Vous pouvez remonter jusqu'à trois ans en arrière.
+
+Ici, vous voyez le total de l'argent entré, le total de l'argent sorti, et le solde, pour la période choisie.
+
+Les entrées sont rangées par moyen de paiement : mobile money, espèces, et virement bancaire.
+
+Les sorties montrent les paiements aux vendeurs, les commissions de parrainage, et les dépenses de l'entreprise.
+
+Pour enregistrer une dépense, écrivez ce que c'est, par exemple : carburant des motos de livraison. Écrivez le montant, choisissez la catégorie, puis appuyez sur : Enregistrer la dépense. Gardez toujours le reçu papier de chaque dépense.
+
+Plus bas, vous avez la liste des ventes payées. Le bouton Excel télécharge toute la liste dans un tableau, que vous pouvez ouvrir sur un ordinateur.
+
+Ici, les commandes payées puis annulées. Ce sont des clients à rembourser. Attention : ne remboursez jamais sans l'accord de la direction.
+
+Enfin, le détail de toutes les sorties. Si vous vous êtes trompé sur une dépense que vous avez ajoutée, appuyez sur Modifier ou sur Supprimer, et expliquez pourquoi. Votre demande part à la direction, qui doit l'approuver. En attendant, la dépense affiche : en attente de validation. Attention : chaque ajout, modification ou suppression est enregistré dans un journal que la direction consulte.
+
+Le bouton Actualiser, tout en bas, recharge les dernières informations. Si vous avez un problème ou une question, contactez la direction. Merci, et bon travail.

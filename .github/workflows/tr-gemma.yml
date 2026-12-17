@@ -1,0 +1,40 @@
+name: Traduction des articles (Gemma 12B)
+on:
+  schedule:
+    - cron: "40 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: tr-gemma
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.c.outputs.matrix }}
+      of: ${{ steps.c.outputs.of }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: tools/tr-gemma.py
+          sparse-checkout-cone-mode: false
+      - id: c
+        run: python3 tools/tr-gemma.py 0 1 count
+  tr:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: tools/tr-gemma.py
+          sparse-checkout-cone-mode: false
+      - run: pip install --quiet huggingface_hub && pip install --quiet llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+      - run: python3 tools/tr-gemma.py ${{ matrix.shard }} ${{ needs.plan.outputs.of }}
