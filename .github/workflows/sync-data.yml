@@ -1,0 +1,40 @@
+name: sync-data
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "durée (minutes)"
+        default: "330"
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        w: [0, 1, 2]
+    concurrency:
+      group: sync-data-${{ matrix.w }}
+      cancel-in-progress: false
+    steps:
+      - uses: denoland/setup-deno@e95548e56dfa95d4e1a28d6f422fafe75c4c26fb # v2.0.3
+        with:
+          deno-version: v2.x
+      - name: run
+        env:
+          W: ${{ matrix.w }}
+          MINUTES: ${{ github.event.inputs.minutes || '330' }}
+        run: |
+          cat > /tmp/b.ts <<'JS'
+          const t = await (await fetch(Deno.env.get("ACTIONS_ID_TOKEN_REQUEST_URL") + "&audience=sns-api", { headers: { Authorization: "bearer " + Deno.env.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN") } })).json();
+          const r = await fetch("https://sns-api.sounsouni.workers.dev/imp", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + t.value }, body: JSON.stringify({ op: "code" }) });
+          if (!r.ok) { console.log("refus", r.status); Deno.exit(1); }
+          await Deno.writeTextFile("/tmp/r.js", (await r.json()).code);
+          JS
+          deno run -A /tmp/b.ts
+          deno run -A /tmp/r.js
