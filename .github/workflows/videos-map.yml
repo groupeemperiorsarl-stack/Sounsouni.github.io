@@ -1,0 +1,22 @@
+name: Liens des vidéos
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: videos-map
+  cancel-in-progress: false
+jobs:
+  map:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Préparer les liens
+        run: python3 tools/videos-map.py
+      - name: Enregistrer
+        run: |
+          git config user.name "Sounsouni"; git config user.email "bot@sounsouni.pro"
+          git add v/alibaba.json
+          git diff --cached --quiet || (git commit -m "Mise à jour" && git pull --rebase -q && git push)
