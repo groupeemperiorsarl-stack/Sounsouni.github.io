@@ -1,5 +1,5 @@
 import html, json, os, re, sys, time, urllib.request
-FN = 'https://oyavnyflqnvqiysgvefl.supabase.co/functions/v1/catalogue-sync'
+FN = os.environ.get('SNS_FN') or 'https://oyavnyflqnvqiysgvefl.supabase.co/functions/v1/catalogue-sync'
 SHARD, OF = (int(sys.argv[1]), int(sys.argv[2]))
 END = time.time() + float(os.environ.get('BUDGET_MIN', '320')) * 60
 

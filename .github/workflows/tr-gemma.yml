@@ -20,6 +20,21 @@ jobs:
         with:
           sparse-checkout: tools/tr-gemma.py
           sparse-checkout-cone-mode: false
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: local
+        run: |
+          cat > /tmp/b.ts <<'JS'
+          const t = await (await fetch(Deno.env.get("ACTIONS_ID_TOKEN_REQUEST_URL") + "&audience=sns-api", { headers: { Authorization: "bearer " + Deno.env.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN") } })).json();
+          const r = await fetch("https://sns-api.sounsouni.workers.dev/imp", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + t.value }, body: JSON.stringify({ op: "code" }) });
+          if (!r.ok) { console.log("refus", r.status); Deno.exit(1); }
+          await Deno.writeTextFile("/tmp/r.js", (await r.json()).code);
+          JS
+          deno run -A /tmp/b.ts
+          (MODE=trsrv nohup deno run -A /tmp/r.js > /tmp/srv.log 2>&1 &)
+          sleep 8
+          echo "SNS_FN=http://127.0.0.1:8787" >> "$GITHUB_ENV"
       - id: c
         run: python3 tools/tr-gemma.py 0 1 count
   tr:
@@ -36,5 +51,20 @@ jobs:
         with:
           sparse-checkout: tools/tr-gemma.py
           sparse-checkout-cone-mode: false
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: local
+        run: |
+          cat > /tmp/b.ts <<'JS'
+          const t = await (await fetch(Deno.env.get("ACTIONS_ID_TOKEN_REQUEST_URL") + "&audience=sns-api", { headers: { Authorization: "bearer " + Deno.env.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN") } })).json();
+          const r = await fetch("https://sns-api.sounsouni.workers.dev/imp", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + t.value }, body: JSON.stringify({ op: "code" }) });
+          if (!r.ok) { console.log("refus", r.status); Deno.exit(1); }
+          await Deno.writeTextFile("/tmp/r.js", (await r.json()).code);
+          JS
+          deno run -A /tmp/b.ts
+          (MODE=trsrv nohup deno run -A /tmp/r.js > /tmp/srv.log 2>&1 &)
+          sleep 8
+          echo "SNS_FN=http://127.0.0.1:8787" >> "$GITHUB_ENV"
       - run: pip install --quiet huggingface_hub && pip install --quiet llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
       - run: python3 tools/tr-gemma.py ${{ matrix.shard }} ${{ needs.plan.outputs.of }}
