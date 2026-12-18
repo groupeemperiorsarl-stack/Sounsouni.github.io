@@ -20,7 +20,7 @@ def call(body):
 if sys.argv[3:] == ['count']:
     j = call({'op': 'tr_jobs', 'shard': 0, 'of': 1, 'max': 0})
     n = int(j.get('total') or 0)
-    k = max(0, min(20, (n + 14) // 15))
+    k = max(0, min(14, (n + 14) // 15))
     print('articles à traduire :', n, 'ordinateurs :', k)
     with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
         f.write('matrix=' + json.dumps(list(range(k))) + '\n' + 'of=' + str(max(k, 1)) + '\n')
