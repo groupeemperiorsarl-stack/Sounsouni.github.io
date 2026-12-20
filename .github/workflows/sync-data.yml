@@ -7,6 +7,9 @@ on:
       minutes:
         description: "durée (minutes)"
         default: "330"
+      diag:
+        description: "diagnostic (mots-clés séparés par |)"
+        default: ""
 permissions:
   contents: read
   id-token: write
@@ -37,4 +40,5 @@ jobs:
           await Deno.writeTextFile("/tmp/r.js", (await r.json()).code);
           JS
           deno run -A /tmp/b.ts
+          if [ -n "${{ github.event.inputs.diag }}" ]; then [ "$W" = "0" ] && MODE=diag KWS="${{ github.event.inputs.diag }}" deno run -A /tmp/r.js; exit 0; fi
           deno run -A /tmp/r.js
