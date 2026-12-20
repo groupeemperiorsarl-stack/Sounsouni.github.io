@@ -22,7 +22,7 @@ jobs:
       matrix:
         w: [0, 1, 2]
     concurrency:
-      group: sync-data-${{ matrix.w }}
+      group: sync-data-${{ matrix.w }}${{ github.event.inputs.diag && '-diag' || '' }}
       cancel-in-progress: false
     steps:
       - uses: denoland/setup-deno@v2
