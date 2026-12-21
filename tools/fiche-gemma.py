@@ -60,14 +60,14 @@ def trier(it):
         if t and not o.get('contact') and o.get('type') in ('produit', 'caracteristiques'): notes.append(t[:900])
     return kept, notes
 
-GEM = {'key': '', 'models': ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest'], 'dead': set(), 'at': 0}
+GEM = {'key': '', 'models': ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-3.8-flash'], 'dead': set(), 'at': 0}
 PROMPT = ('Tu es rédacteur pour Sounsouni, boutique en ligne au Mali. Les clients lisent un français simple. '
           'Écris la fiche de cet article à partir des informations ci-dessous et des images jointes (photos du produit, tableaux de caractéristiques). '
           'RÈGLES : n\'invente RIEN — chaque information doit venir du texte ou des images ; si une information manque, ne la mets pas. '
           'Ne cite jamais le nom, la ville, le site ni les contacts du fournisseur ou de l\'usine. Pas de prix, pas de livraison, pas de délai, pas de minimum de commande (déjà affichés ailleurs). '
-          'Unités en système métrique (cm, kg, °C…), avec l\'équivalent en pouces seulement si l\'image le donne ainsi. '
+          'TOUT en français (aucun mot anglais : traduis « water resistant », « assembled », « for a US quarter »…). Unités métriques (convertis les pouces en cm, les livres en kg). Pas de doublon (une caractéristique une seule fois). « Nom du produit » n\'est pas une caractéristique : écris plutôt « Modèle : … ». '
           'Pour les CHOIX proposés : donne leur vrai nom (« Couleur » seulement si ce sont vraiment des couleurs ; sinon Modèle, Taille, Longueur, Puissance, Capacité, Tension, Quantité, Lot…) '
-          'et explique chaque valeur, telle qu\'elle est écrite, en une phrase claire pour le client ; si le texte et les images ne permettent pas de savoir, écris exactement « Information non précisée par l\'usine ». '
+          'et explique chaque valeur, telle qu\'elle est écrite, en une phrase claire et utile pour le client (ce qui change concrètement) ; si le texte et les images ne permettent pas de le savoir avec certitude, écris exactement « Information non précisée par l\'usine » — ne réponds jamais par une phrase vide comme « Option 3 M ». '
           'Réponds UNIQUEMENT en JSON : {"resume": "2 à 4 phrases : ce que c\'est, à quoi ça sert, pour qui", '
           '"caracteristiques": ["Nom : valeur"] (8 à 14, les plus utiles d\'abord), "dans_le_colis": ["…"] (seulement si connu), '
           '"choix": {"nom": "…", "explications": [{"valeur": "…", "explication": "…"}]} (seulement s\'il y a des choix 1), '
