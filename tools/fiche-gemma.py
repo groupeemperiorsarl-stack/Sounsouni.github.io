@@ -88,12 +88,12 @@ def rediger(it):
     for u in ((it.get('tri') or {}).get('kept') or [])[:6]:
         b = small(u)
         if b: parts.append({'inline_data': {'mime_type': 'image/jpeg', 'data': base64.b64encode(b).decode()}})
-    body = {'contents': [{'parts': parts}], 'generationConfig': {'temperature': 0.2, 'responseMimeType': 'application/json', 'maxOutputTokens': 3000}}
+    body = {'contents': [{'parts': parts}], 'generationConfig': {'temperature': 0.2, 'responseMimeType': 'application/json', 'maxOutputTokens': 12000}}
     for m in GEM['models']:
         if m in GEM['dead']: continue
         try:
             r = urllib.request.Request('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', data=json.dumps(body).encode(), headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
-            j = json.load(urllib.request.urlopen(r, timeout=180))
+            j = json.load(urllib.request.urlopen(r, timeout=300))
             t = ''.join(p.get('text', '') for p in j['candidates'][0]['content']['parts'] if not p.get('thought'))
             return json.loads(t)
         except urllib.error.HTTPError as e:
@@ -102,7 +102,7 @@ def rediger(it):
                 if re.search('PerDay|per day|daily', msg, re.I): GEM['dead'].add(m); print('  quota du jour fini pour', m); continue
                 time.sleep(30); continue
             if e.code == 404: GEM['dead'].add(m); continue
-            if e.code in (500, 503): continue
+            if e.code in (500, 503): time.sleep(20); continue
             print('  gemini', m, e.code, msg[:160]); return None
         except Exception as e:
             print('  gemini', m, str(e)[:120]); return None
