@@ -60,7 +60,7 @@ def trier(it):
         if t and not o.get('contact') and o.get('type') in ('produit', 'caracteristiques'): notes.append(t[:900])
     return kept, notes
 
-GEM = {'key': '', 'models': ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'], 'dead': set(), 'at': 0}
+GEM = {'key': '', 'models': ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest'], 'dead': set(), 'at': 0}
 PROMPT = ('Tu es rédacteur pour Sounsouni, boutique en ligne au Mali. Les clients lisent un français simple. '
           'Écris la fiche de cet article à partir des informations ci-dessous et des images jointes (photos du produit, tableaux de caractéristiques). '
           'RÈGLES : n\'invente RIEN — chaque information doit venir du texte ou des images ; si une information manque, ne la mets pas. '
@@ -94,14 +94,15 @@ def rediger(it):
         try:
             r = urllib.request.Request('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', data=json.dumps(body).encode(), headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
             j = json.load(urllib.request.urlopen(r, timeout=180))
-            t = j['candidates'][0]['content']['parts'][0]['text']
+            t = ''.join(p.get('text', '') for p in j['candidates'][0]['content']['parts'] if not p.get('thought'))
             return json.loads(t)
         except urllib.error.HTTPError as e:
             msg = e.read().decode()[:300]
             if e.code == 429:
                 if re.search('PerDay|per day|daily', msg, re.I): GEM['dead'].add(m); print('  quota du jour fini pour', m); continue
                 time.sleep(30); continue
-            if e.code in (400, 404) and 'not found' in msg.lower(): GEM['dead'].add(m); continue
+            if e.code == 404: GEM['dead'].add(m); continue
+            if e.code in (500, 503): continue
             print('  gemini', m, e.code, msg[:160]); return None
         except Exception as e:
             print('  gemini', m, str(e)[:120]); return None
