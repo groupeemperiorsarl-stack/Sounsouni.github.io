@@ -4,7 +4,7 @@ on:
     - cron: "23 */5 * * *"
   workflow_dispatch:
     inputs:
-      n: { description: "nombre d'ordinateurs", default: "4" }
+      n: { description: "nombre d'ordinateurs", default: "8" }
 permissions:
   id-token: write
   contents: read
@@ -15,7 +15,7 @@ jobs:
       m: ${{ steps.m.outputs.m }}
     steps:
       - id: m
-        run: python3 -c "import json;print('m='+json.dumps(list(range(int('${{ inputs.n || 4 }}')))))" >> $GITHUB_OUTPUT
+        run: python3 -c "import json;print('m='+json.dumps(list(range(int('${{ inputs.n || 8 }}')))))" >> $GITHUB_OUTPUT
   fiche:
     needs: plan
     runs-on: ubuntu-latest
