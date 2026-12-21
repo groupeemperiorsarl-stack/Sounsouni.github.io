@@ -72,7 +72,8 @@ PROMPT = ('Tu es rédacteur pour Sounsouni, boutique en ligne au Mali. Les clien
           '"caracteristiques": ["Nom : valeur"] (8 à 14, les plus utiles d\'abord), "dans_le_colis": ["…"] (seulement si connu), '
           '"choix": {"nom": "…", "explications": [{"valeur": "…", "explication": "…"}]} (seulement s\'il y a des choix 1), '
           '"choix_taille": {"nom": "…", "explications": [{"valeur": "…", "explication": "…"}]} (seulement s\'il y a des choix 2), '
-          '"conseils": ["1 à 3 conseils d\'utilisation ou d\'entretien vraiment utiles"]}\n\nINFORMATIONS :\n')
+          '"conseils": ["1 à 3 conseils d\'utilisation ou d\'entretien vraiment utiles"], '
+          '"copie": true si l\'article imite une grande marque (boîte, logo ou nom de modèle d\'une autre marque que celle du titre ; marque connue vendue par une usine inconnue ; caractéristiques impossibles comme 16 Go + 1 To pour un petit prix), sinon false}\n\nINFORMATIONS :\n')
 
 def gemini_key():
     if time.time() - GEM['at'] > 1800 or not GEM['key']:
