@@ -16,7 +16,7 @@ def imp(op, **kw):
     for i in range(3):
         try:
             b = dict(kw, op=op)
-            r = urllib.request.Request(API, data=json.dumps(b).encode(), method='POST', headers={'Content-Type': 'application/json', 'X-GH-OIDC': oidc()})
+            r = urllib.request.Request(API, data=json.dumps(b).encode(), method='POST', headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + oidc()})
             return json.load(urllib.request.urlopen(r, timeout=120))
         except Exception as e:
             print('serveur :', op, e); time.sleep(15)
