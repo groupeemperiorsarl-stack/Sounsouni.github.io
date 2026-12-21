@@ -6,7 +6,7 @@ def ask(model, prompt, imgs=None, n=1200):
     if imgs: m['images'] = imgs
     b = {'model': model, 'messages': [m], 'stream': False, 'format': 'json', 'options': {'temperature': 0.2, 'num_predict': n, 'num_ctx': 8192}}
     r = urllib.request.Request(OL, data=json.dumps(b).encode(), headers={'Content-Type': 'application/json'})
-    return json.loads(json.load(urllib.request.urlopen(r, timeout=900))['message']['content'])
+    return json.loads(json.load(urllib.request.urlopen(r, timeout=2400))['message']['content'])
 def get(u):
     return urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0'}), timeout=60).read()
 pid = sys.argv[1]; urls = sys.argv[2].split(',')
@@ -20,7 +20,7 @@ for u in urls:
     t = time.time()
     try:
         img = base64.b64encode(get(u.replace('.jpg', '.jpg_640x640.jpg') if '_640x640' not in u else u)).decode()
-        o = ask('gemma3:4b', VIS, [img], 700)
+        o = ask('gemma3:4b', VIS, [img], 1200)
     except Exception as e:
         print('image ratée', u, e); continue
     ok = o.get('type') in ('produit', 'caracteristiques') and not o.get('contact')
@@ -41,6 +41,6 @@ W = ('Tu es rédacteur pour Sounsouni, boutique en ligne au Mali (clients simple
      '"choix": {"nom": "le vrai nom des choix proposés : Couleur, Modèle, Taille, Longueur, Puissance, Capacité… (\'Couleur\' seulement si ce sont vraiment des couleurs)", '
      '"explications": [{"valeur": "valeur exacte telle que proposée", "explication": "ce que ce choix veut dire pour le client, ou \'Information non précisée par l\'usine\'"}]}, '
      '"conseils": ["1 à 3 conseils d\'utilisation utiles"]}\n\nINFORMATIONS :\n')
-t = time.time(); f = ask('gemma3:12b', W + json.dumps(src, ensure_ascii=False), None, 1800)
+t = time.time(); f = ask(os.environ.get('WM', 'gemma3:4b'), W + json.dumps(src, ensure_ascii=False), None, 1500)
 print('rédaction :', round(time.time() - t), 's')
 print('FICHE ' + json.dumps({'id': pid, 'images_gardees': kept, 'fiche': f}, ensure_ascii=False))
