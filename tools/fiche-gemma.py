@@ -1,0 +1,133 @@
+# Fiches détaillées des articles (21/12/2026) :
+#  1) tri des images de description par l'IA locale gemma3:4b (garde produit/caractéristiques, retire pubs, contacts, usine, livraison) ;
+#  2) rédaction de la fiche en français par Gemini (clé gratuite), à partir du texte du fournisseur, des images gardées et des notes du tri.
+import base64, json, os, random, re, sys, time, urllib.request, urllib.error
+API = 'https://sns-api.sounsouni.workers.dev/imp'
+OL = 'http://127.0.0.1:11434/api/chat'
+END = time.time() + float(os.environ.get('BUDGET_MIN', '320')) * 60
+W = int(sys.argv[1]) if len(sys.argv) > 1 else 0
+
+def oidc():
+    u = os.environ['ACTIONS_ID_TOKEN_REQUEST_URL'] + '&audience=sns-api'
+    r = urllib.request.Request(u, headers={'Authorization': 'Bearer ' + os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']})
+    return json.load(urllib.request.urlopen(r, timeout=30))['value']
+
+def imp(op, **kw):
+    for i in range(3):
+        try:
+            b = dict(kw, op=op)
+            r = urllib.request.Request(API, data=json.dumps(b).encode(), method='POST', headers={'Content-Type': 'application/json', 'X-GH-OIDC': oidc()})
+            return json.load(urllib.request.urlopen(r, timeout=120))
+        except Exception as e:
+            print('serveur :', op, e); time.sleep(15)
+    return {}
+
+def get(u, n=60):
+    return urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0'}), timeout=n).read()
+
+def small(u):
+    # Vignette 640 px servie par Alibaba (plus légère) ; sinon l'image d'origine.
+    for v in ([u + '_640x640.jpg'] if 'alicdn.com' in u and '_640x640' not in u else []) + [u]:
+        try:
+            b = get(v)
+            if len(b) > 3000: return b
+        except Exception:
+            pass
+    return None
+
+def ollama(prompt, img, n=1200):
+    b = {'model': 'gemma3:4b', 'messages': [{'role': 'user', 'content': prompt, 'images': [img]}], 'stream': False, 'format': 'json', 'options': {'temperature': 0.1, 'num_predict': n, 'num_ctx': 4096}}
+    r = urllib.request.Request(OL, data=json.dumps(b).encode(), headers={'Content-Type': 'application/json'})
+    return json.loads(json.load(urllib.request.urlopen(r, timeout=600))['message']['content'])
+
+VIS = ('Tu regardes une image tirée de la description d\'un article vendu sur Alibaba. Réponds UNIQUEMENT en JSON : '
+       '{"type": "produit" | "caracteristiques" | "pub_fournisseur" | "entreprise" | "usine" | "livraison" | "certificat" | "autre", '
+       '"contact": true si on voit un numéro de téléphone, WhatsApp, WeChat, e-mail, site web ou QR code, sinon false, '
+       '"texte": "les informations techniques lisibles dans l\'image (dimensions, poids, puissance, batterie, contenu du colis, boutons, modèles…), en français, 600 caractères au plus ; vide s\'il n\'y en a pas"}')
+
+def trier(it):
+    kept, notes = [], []
+    for u in (it.get('imgs') or [])[:10]:
+        b = small(u)
+        if not b: continue
+        try:
+            o = ollama(VIS, base64.b64encode(b).decode())
+        except Exception as e:
+            print('  image non lue', str(e)[:80]); continue
+        ok = o.get('type') in ('produit', 'caracteristiques') and not o.get('contact')
+        if ok: kept.append(u)
+        t = str(o.get('texte') or '').strip()
+        if t and not o.get('contact') and o.get('type') in ('produit', 'caracteristiques'): notes.append(t[:900])
+    return kept, notes
+
+GEM = {'key': '', 'models': ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'], 'dead': set(), 'at': 0}
+PROMPT = ('Tu es rédacteur pour Sounsouni, boutique en ligne au Mali. Les clients lisent un français simple. '
+          'Écris la fiche de cet article à partir des informations ci-dessous et des images jointes (photos du produit, tableaux de caractéristiques). '
+          'RÈGLES : n\'invente RIEN — chaque information doit venir du texte ou des images ; si une information manque, ne la mets pas. '
+          'Ne cite jamais le nom, la ville, le site ni les contacts du fournisseur ou de l\'usine. Pas de prix, pas de livraison, pas de délai, pas de minimum de commande (déjà affichés ailleurs). '
+          'Unités en système métrique (cm, kg, °C…), avec l\'équivalent en pouces seulement si l\'image le donne ainsi. '
+          'Pour les CHOIX proposés : donne leur vrai nom (« Couleur » seulement si ce sont vraiment des couleurs ; sinon Modèle, Taille, Longueur, Puissance, Capacité, Tension, Quantité, Lot…) '
+          'et explique chaque valeur, telle qu\'elle est écrite, en une phrase claire pour le client ; si le texte et les images ne permettent pas de savoir, écris exactement « Information non précisée par l\'usine ». '
+          'Réponds UNIQUEMENT en JSON : {"resume": "2 à 4 phrases : ce que c\'est, à quoi ça sert, pour qui", '
+          '"caracteristiques": ["Nom : valeur"] (8 à 14, les plus utiles d\'abord), "dans_le_colis": ["…"] (seulement si connu), '
+          '"choix": {"nom": "…", "explications": [{"valeur": "…", "explication": "…"}]} (seulement s\'il y a des choix 1), '
+          '"choix_taille": {"nom": "…", "explications": [{"valeur": "…", "explication": "…"}]} (seulement s\'il y a des choix 2), '
+          '"conseils": ["1 à 3 conseils d\'utilisation ou d\'entretien vraiment utiles"]}\n\nINFORMATIONS :\n')
+
+def gemini_key():
+    if time.time() - GEM['at'] > 1800 or not GEM['key']:
+        g = imp('fiche_gem'); GEM['key'] = g.get('key') or ''; GEM['stop'] = g.get('stop') or 0; GEM['at'] = time.time()
+    return GEM['key'] if not GEM.get('stop') else ''
+
+def rediger(it):
+    key = gemini_key()
+    if not key: return None
+    src = {'titre': it.get('name'), 'rayon': it.get('cat'), 'choix 1': it.get('colors') or [], 'choix 2': it.get('sizes') or [],
+           'texte_du_fournisseur': (it.get('plain') or '')[:4500], 'notes_lues_dans_les_images': (it.get('tri') or {}).get('notes') or []}
+    parts = [{'text': PROMPT + json.dumps(src, ensure_ascii=False)}]
+    for u in ((it.get('tri') or {}).get('kept') or [])[:6]:
+        b = small(u)
+        if b: parts.append({'inline_data': {'mime_type': 'image/jpeg', 'data': base64.b64encode(b).decode()}})
+    body = {'contents': [{'parts': parts}], 'generationConfig': {'temperature': 0.2, 'responseMimeType': 'application/json', 'maxOutputTokens': 3000}}
+    for m in GEM['models']:
+        if m in GEM['dead']: continue
+        try:
+            r = urllib.request.Request('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', data=json.dumps(body).encode(), headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
+            j = json.load(urllib.request.urlopen(r, timeout=180))
+            t = j['candidates'][0]['content']['parts'][0]['text']
+            return json.loads(t)
+        except urllib.error.HTTPError as e:
+            msg = e.read().decode()[:300]
+            if e.code == 429:
+                if re.search('PerDay|per day|daily', msg, re.I): GEM['dead'].add(m); print('  quota du jour fini pour', m); continue
+                time.sleep(30); continue
+            if e.code in (400, 404) and 'not found' in msg.lower(): GEM['dead'].add(m); continue
+            print('  gemini', m, e.code, msg[:160]); return None
+        except Exception as e:
+            print('  gemini', m, str(e)[:120]); return None
+    if len(GEM['dead']) >= len(GEM['models']):
+        # Tous les quotas gratuits du jour sont épuisés : reprise demain (vers 8 h, heure de Bamako).
+        t = time.gmtime(); nxt = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 8, 5, 0, 0, 0, 0)) - time.timezone
+        if nxt < time.time(): nxt += 86400
+        imp('fiche_gemstop', until=int(nxt * 1000)); GEM['stop'] = nxt
+    return None
+
+done = tri = 0
+while time.time() < END:
+    did = False
+    if gemini_key():
+        for it in imp('fiche_jobs', stage='ecrire', n=3).get('items') or []:
+            f = rediger(it)
+            if f:
+                r = imp('fiche_put', id=it['id'], f=f, kept=(it.get('tri') or {}).get('kept') or [])
+                done += 1 if r.get('ok') else 0; print('fiche', it['id'], 'ok' if r.get('ok') else r)
+            else:
+                imp('fiche_fail', id=it['id'])
+            did = True
+    for it in imp('fiche_jobs', stage='tri', n=1).get('items') or []:
+        t0 = time.time(); kept, notes = trier(it)
+        imp('fiche_tri', id=it['id'], kept=kept, notes=notes); tri += 1; did = True
+        print('tri', it['id'], len(kept), '/', len(it.get('imgs') or []), 'images gardées', round(time.time() - t0), 's')
+    if not did:
+        time.sleep(120)
+print('fin : fiches', done, 'tris', tri)
