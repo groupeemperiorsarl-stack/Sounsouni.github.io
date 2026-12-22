@@ -29,3 +29,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: BUDGET_MIN=320 python3 -u tools/fiche-gemma.py ${{ matrix.w }}
+  relance:
+    needs: fiche
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run fiche-gemma.yml -R ${{ github.repository }} -f n=1
+        env:
+          GH_TOKEN: ${{ github.token }}

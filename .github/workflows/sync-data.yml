@@ -42,3 +42,14 @@ jobs:
           deno run -A /tmp/b.ts
           if [ -n "${{ github.event.inputs.diag }}" ]; then [ "$W" = "0" ] && MODE=diag KWS="${{ github.event.inputs.diag }}" deno run -A /tmp/r.js; exit 0; fi
           deno run -A /tmp/r.js
+  # 22/12/2026 : GitHub saute souvent les lancements programmés ; en fin de course, l'import se relance lui-même.
+  relance:
+    needs: run
+    if: ${{ !cancelled() && !github.event.inputs.diag }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run sync-data.yml -R ${{ github.repository }}
+        env:
+          GH_TOKEN: ${{ github.token }}
