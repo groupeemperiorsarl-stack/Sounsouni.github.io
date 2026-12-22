@@ -68,7 +68,8 @@ PROMPT = ('Tu es rédacteur pour Sounsouni, boutique en ligne au Mali. Les clien
           'TOUT en français (aucun mot anglais : traduis « water resistant », « assembled », « for a US quarter »…). Unités métriques (convertis les pouces en cm, les livres en kg). Pas de doublon (une caractéristique une seule fois). « Nom du produit » n\'est pas une caractéristique : écris plutôt « Modèle : … ». '
           'Pour les CHOIX proposés : donne leur vrai nom (« Couleur » seulement si ce sont vraiment des couleurs ; sinon Modèle, Taille, Longueur, Puissance, Capacité, Tension, Quantité, Lot…) '
           'et explique chaque valeur, telle qu\'elle est écrite, en une phrase claire et utile pour le client (ce qui change concrètement) ; si le texte et les images ne permettent pas de le savoir avec certitude, écris exactement « Information non précisée par l\'usine » — ne réponds jamais par une phrase vide comme « Option 3 M ». '
-          'Réponds UNIQUEMENT en JSON : {"resume": "2 à 4 phrases : ce que c\'est, à quoi ça sert, pour qui", '
+          'Les images sont numérotées (Image 1, Image 2…). Indique dans "images_a_garder" les numéros des images utiles au client : photos du produit, schémas, tableaux de caractéristiques, contenu du colis. NE GARDE JAMAIS une image qui montre un numéro de téléphone, WhatsApp, WeChat, e-mail, site web ou QR code, ni la présentation de l\'entreprise, l\'usine, les certificats, la livraison ou l\'emballage d\'expédition. '
+          'Réponds UNIQUEMENT en JSON : {"images_a_garder": [numéros], "resume": "2 à 4 phrases : ce que c\'est, à quoi ça sert, pour qui", '
           '"caracteristiques": ["Nom : valeur"] (8 à 14, les plus utiles d\'abord), "dans_le_colis": ["…"] (seulement si connu), '
           '"choix": {"nom": "…", "explications": [{"valeur": "…", "explication": "…"}]} (seulement s\'il y a des choix 1), '
           '"choix_taille": {"nom": "…", "explications": [{"valeur": "…", "explication": "…"}]} (seulement s\'il y a des choix 2), '
@@ -86,9 +87,13 @@ def rediger(it):
     src = {'titre': it.get('name'), 'rayon': it.get('cat'), 'choix 1': it.get('colors') or [], 'choix 2': it.get('sizes') or [],
            'texte_du_fournisseur': (it.get('plain') or '')[:4500], 'notes_lues_dans_les_images': (it.get('tri') or {}).get('notes') or []}
     parts = [{'text': PROMPT + json.dumps(src, ensure_ascii=False)}]
-    for u in ((it.get('tri') or {}).get('kept') or [])[:6]:
+    sent = []
+    pool = ((it.get('tri') or {}).get('kept') or []) if it.get('tri') else (it.get('imgs') or [])
+    for u in pool[:10]:
         b = small(u)
-        if b: parts.append({'inline_data': {'mime_type': 'image/jpeg', 'data': base64.b64encode(b).decode()}})
+        if b:
+            sent.append(u); parts.append({'text': 'Image %d :' % len(sent)}); parts.append({'inline_data': {'mime_type': 'image/jpeg', 'data': base64.b64encode(b).decode()}})
+    it['_sent'] = sent
     body = {'contents': [{'parts': parts}], 'generationConfig': {'temperature': 0.2, 'responseMimeType': 'application/json', 'maxOutputTokens': 12000}}
     for m in GEM['models']:
         if m in GEM['dead']: continue
@@ -114,22 +119,26 @@ def rediger(it):
         imp('fiche_gemstop', until=int(nxt * 1000)); GEM['stop'] = nxt
     return None
 
-done = tri = 0
+def gardees(it, f):
+    sent = it.get('_sent') or []
+    try: idx = [int(x) for x in (f.get('images_a_garder') or [])]
+    except Exception: idx = []
+    return [sent[i - 1] for i in idx if 1 <= i <= len(sent)][:8]
+
+done = 0
 while time.time() < END:
-    did = False
-    if gemini_key():
-        for it in imp('fiche_jobs', stage='ecrire', n=3).get('items') or []:
-            f = rediger(it)
-            if f:
-                r = imp('fiche_put', id=it['id'], f=f, kept=(it.get('tri') or {}).get('kept') or [])
-                done += 1 if r.get('ok') else 0; print('fiche', it['id'], 'ok' if r.get('ok') else r)
-            else:
-                imp('fiche_fail', id=it['id'])
-            did = True
-    for it in imp('fiche_jobs', stage='tri', n=1).get('items') or []:
-        t0 = time.time(); kept, notes = trier(it)
-        imp('fiche_tri', id=it['id'], kept=kept, notes=notes); tri += 1; did = True
-        print('tri', it['id'], len(kept), '/', len(it.get('imgs') or []), 'images gardées', round(time.time() - t0), 's')
-    if not did:
-        time.sleep(120)
-print('fin : fiches', done, 'tris', tri)
+    if not gemini_key():
+        time.sleep(600); GEM['at'] = 0; continue
+    items = (imp('fiche_jobs', stage='ecrire', n=3).get('items') or []) + (imp('fiche_jobs', stage='tri', n=3).get('items') or [])
+    if not items:
+        time.sleep(300); continue
+    for it in items:
+        if not gemini_key(): imp('fiche_fail', id=it['id']); continue
+        f = rediger(it)
+        if f:
+            r = imp('fiche_put', id=it['id'], f=f, kept=gardees(it, f))
+            done += 1 if r.get('ok') else 0; print('fiche', it['id'], 'ok' if r.get('ok') else r, len(gardees(it, f)), '/', len(it.get('_sent') or []), 'images')
+        else:
+            imp('fiche_fail', id=it['id'])
+        time.sleep(4)
+print('fin : fiches', done)

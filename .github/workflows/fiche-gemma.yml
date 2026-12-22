@@ -4,7 +4,7 @@ on:
     - cron: "23 */5 * * *"
   workflow_dispatch:
     inputs:
-      n: { description: "nombre d'ordinateurs", default: "4" }
+      n: { description: "nombre d'ordinateurs", default: "1" }
 permissions:
   id-token: write
   contents: read
@@ -15,7 +15,7 @@ jobs:
       m: ${{ steps.m.outputs.m }}
     steps:
       - id: m
-        run: python3 -c "import json;print('m='+json.dumps(list(range(int('${{ inputs.n || 4 }}')))))" >> $GITHUB_OUTPUT
+        run: python3 -c "import json;print('m='+json.dumps(list(range(int('${{ inputs.n || 1 }}')))))" >> $GITHUB_OUTPUT
   fiche:
     needs: plan
     runs-on: ubuntu-latest
@@ -28,6 +28,4 @@ jobs:
       group: fiche-${{ matrix.w }}
     steps:
       - uses: actions/checkout@v4
-      - run: curl -fsSL https://ollama.com/install.sh | sh
-      - run: (OLLAMA_NUM_PARALLEL=1 ollama serve > /tmp/ollama.log 2>&1 &) ; sleep 5 ; ollama pull gemma3:4b
       - run: BUDGET_MIN=320 python3 -u tools/fiche-gemma.py ${{ matrix.w }}
