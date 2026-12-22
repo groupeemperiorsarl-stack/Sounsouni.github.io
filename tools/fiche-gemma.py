@@ -97,21 +97,20 @@ def rediger(it):
     body = {'contents': [{'parts': parts}], 'generationConfig': {'temperature': 0.2, 'responseMimeType': 'application/json', 'maxOutputTokens': 12000}}
     for m in GEM['models']:
         if m in GEM['dead']: continue
-        try:
-            r = urllib.request.Request('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', data=json.dumps(body).encode(), headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
-            j = json.load(urllib.request.urlopen(r, timeout=300))
-            t = ''.join(p.get('text', '') for p in j['candidates'][0]['content']['parts'] if not p.get('thought'))
-            return json.loads(t)
-        except urllib.error.HTTPError as e:
-            msg = e.read().decode()[:300]
-            if e.code == 429:
-                if re.search('PerDay|per day|daily', msg, re.I): GEM['dead'].add(m); print('  quota du jour fini pour', m); continue
-                time.sleep(30); continue
-            if e.code == 404: GEM['dead'].add(m); continue
-            if e.code in (500, 503): time.sleep(20); continue
-            print('  gemini', m, e.code, msg[:160]); return None
-        except Exception as e:
-            print('  gemini', m, str(e)[:120]); return None
+        for essai in range(4):
+            try:
+                r = urllib.request.Request('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', data=json.dumps(body).encode(), headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
+                j = json.load(urllib.request.urlopen(r, timeout=300))
+                t = ''.join(p.get('text', '') for p in j['candidates'][0]['content']['parts'] if not p.get('thought'))
+                return json.loads(t)
+            except urllib.error.HTTPError as e:
+                msg = e.read().decode()[:300]
+                if e.code == 429 and re.search('PerDay|per day|daily', msg, re.I): GEM['dead'].add(m); print('  quota du jour fini pour', m); break
+                if e.code in (429, 500, 503): time.sleep(20 * (essai + 1)); continue   # limite par minute ou surcharge : on attend et on réessaie le même modèle
+                if e.code == 404: GEM['dead'].add(m); break
+                print('  gemini', m, e.code, msg[:160]); return None
+            except Exception as e:
+                print('  gemini', m, str(e)[:120]); return None
     if len(GEM['dead']) >= len(GEM['models']):
         # Tous les quotas gratuits du jour sont épuisés : reprise demain (vers 8 h, heure de Bamako).
         t = time.gmtime(); nxt = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 8, 5, 0, 0, 0, 0)) - time.timezone
