@@ -31,7 +31,7 @@ jobs:
       - run: BUDGET_MIN=320 python3 -u tools/fiche-gemma.py ${{ matrix.w }}
   relance:
     needs: fiche
-    if: ${{ !cancelled() }}
+    if: ${{ needs.fiche.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       actions: write
