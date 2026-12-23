@@ -76,14 +76,42 @@ PROMPT = ('Tu es rédacteur pour Sounsouni, boutique en ligne au Mali. Les clien
           '"conseils": ["1 à 3 conseils d\'utilisation ou d\'entretien vraiment utiles"], '
           '"copie": true si l\'article imite une grande marque (boîte, logo ou nom de modèle d\'une autre marque que celle du titre ; marque connue vendue par une usine inconnue ; caractéristiques impossibles comme 16 Go + 1 To pour un petit prix), sinon false}\n\nINFORMATIONS :\n')
 
+ZAI = {'key': '', 'pause': 0}
+
+def zai_ok():
+    return ZAI['key'] and time.time() > ZAI['pause']
+
+def dispo():
+    return gemini_key() or zai_ok()
+
+def zai(text, sent):
+    # Secours gratuit (Z.AI, GLM-4.6V-Flash) quand le quota Gemini du jour est fini. Souvent surchargé : on réessaie peu, puis pause 10 min.
+    content = [{'type': 'text', 'text': text}]
+    for i, u in enumerate(sent): content += [{'type': 'text', 'text': 'Image %d :' % (i + 1)}, {'type': 'image_url', 'image_url': {'url': u}}]
+    body = {'model': 'glm-4.6v-flash', 'messages': [{'role': 'user', 'content': content}], 'temperature': 0.2}
+    for essai in range(3):
+        try:
+            r = urllib.request.Request('https://api.z.ai/api/paas/v4/chat/completions', data=json.dumps(body).encode(), headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + ZAI['key'], 'User-Agent': 'sns-fiche/1.0'})
+            t = json.load(urllib.request.urlopen(r, timeout=300))['choices'][0]['message']['content']
+            t = re.sub(r'^```(json)?|```$', '', t.strip()).strip(); i, j = t.find('{'), t.rfind('}')
+            return json.loads(t[i:j + 1])
+        except urllib.error.HTTPError as e:
+            msg = e.read().decode()[:200]
+            if e.code in (429, 500, 502, 503): time.sleep(30 * (essai + 1)); continue
+            print('  zai', e.code, msg[:160]); ZAI['pause'] = time.time() + 3600; return None
+        except Exception as e:
+            print('  zai', str(e)[:120]); return None
+    print('  zai surchargé, pause 10 min'); ZAI['pause'] = time.time() + 600
+    return None
+
 def gemini_key():
     if time.time() - GEM['at'] > 1800 or not GEM['key']:
-        g = imp('fiche_gem'); GEM['key'] = g.get('key') or ''; GEM['stop'] = g.get('stop') or 0; GEM['at'] = time.time()
+        g = imp('fiche_gem'); GEM['key'] = g.get('key') or ''; GEM['stop'] = g.get('stop') or 0; GEM['at'] = time.time(); ZAI['key'] = g.get('zai') or ''
     return GEM['key'] if not GEM.get('stop') else ''
 
 def rediger(it):
     key = gemini_key()
-    if not key: return None
+    if not key and not zai_ok(): return None
     src = {'titre': it.get('name'), 'rayon': it.get('cat'), 'choix 1': it.get('colors') or [], 'choix 2': it.get('sizes') or [],
            'texte_du_fournisseur': (it.get('plain') or '')[:4500], 'notes_lues_dans_les_images': (it.get('tri') or {}).get('notes') or []}
     parts = [{'text': PROMPT + json.dumps(src, ensure_ascii=False)}]
@@ -94,6 +122,8 @@ def rediger(it):
         if b:
             sent.append(u); parts.append({'text': 'Image %d :' % len(sent)}); parts.append({'inline_data': {'mime_type': 'image/jpeg', 'data': base64.b64encode(b).decode()}})
     it['_sent'] = sent
+    if not key:
+        return zai(parts[0]['text'], sent)
     body = {'contents': [{'parts': parts}], 'generationConfig': {'temperature': 0.2, 'responseMimeType': 'application/json', 'maxOutputTokens': 12000}}
     for m in GEM['models']:
         if m in GEM['dead']: continue
@@ -116,6 +146,7 @@ def rediger(it):
         t = time.gmtime(); nxt = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 8, 5, 0, 0, 0, 0)) - time.timezone
         if nxt < time.time(): nxt += 86400
         imp('fiche_gemstop', until=int(nxt * 1000)); GEM['stop'] = nxt
+    if zai_ok(): return zai(parts[0]['text'], sent)
     return None
 
 def gardees(it, f):
@@ -126,13 +157,13 @@ def gardees(it, f):
 
 done = 0
 while time.time() < END:
-    if not gemini_key():
-        time.sleep(600); GEM['at'] = 0; continue
+    if not dispo():
+        time.sleep(300); GEM['at'] = 0; continue
     items = (imp('fiche_jobs', stage='ecrire', n=3).get('items') or []) + (imp('fiche_jobs', stage='tri', n=3).get('items') or [])
     if not items:
         time.sleep(300); continue
     for it in items:
-        if not gemini_key(): imp('fiche_fail', id=it['id']); continue
+        if not dispo(): imp('fiche_fail', id=it['id']); continue
         f = rediger(it)
         if f:
             r = imp('fiche_put', id=it['id'], f=f, kept=gardees(it, f))
