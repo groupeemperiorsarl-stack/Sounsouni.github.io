@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       n: { description: "nombre d'ordinateurs", default: "1" }
+      depart: { description: "reprise : articles à sauter", default: "" }
       hors: { description: "gemini ou zai : préparer dans un fichier sans écrire", default: "" }
 permissions:
   id-token: write
@@ -32,6 +33,7 @@ jobs:
       - run: BUDGET_MIN=300 python3 -u tools/fiche-gemma.py ${{ matrix.w }}
         env:
           HORS: ${{ inputs.hors }}
+          DEPART: ${{ inputs.depart }}
       - if: ${{ always() && inputs.hors != '' }}
         uses: actions/upload-artifact@v4
         with:

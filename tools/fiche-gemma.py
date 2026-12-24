@@ -162,7 +162,8 @@ def gardees(it, f):
 
 def hors():
     # Gemini prend le début de la file, Z.AI à partir du 1500e (la discussion Claude prend à partir du 3000e).
-    stages = [('ecrire', 0), ('tri', 0)] if HORS == 'gemini' else [('tri', 1500)]
+    dep = int(os.environ.get('DEPART') or 0)   # reprise : nombre d'articles déjà préparés à sauter
+    stages = [('ecrire', 0), ('tri', dep)] if HORS == 'gemini' else [('tri', 1500 + dep)]
     n_ok = rates = 0
     with open('fiches-%s.jsonl' % HORS, 'a') as out:
         for stage, off in stages:
