@@ -81,6 +81,8 @@ ZAI = {'key': '', 'pause': 0}
 def zai_ok():
     return ZAI['key'] and time.time() > ZAI['pause']
 
+HORS = os.environ.get('HORS', '')   # 'gemini' ou 'zai' : fiches rangées dans un fichier, rien n'est écrit dans la base
+
 def dispo():
     return gemini_key() or zai_ok()
 
@@ -106,11 +108,13 @@ def zai(text, sent):
 
 def gemini_key():
     if time.time() - GEM['at'] > 1800 or not GEM['key']:
-        g = imp('fiche_gem'); GEM['key'] = g.get('key') or ''; GEM['stop'] = g.get('stop') or 0; GEM['at'] = time.time(); ZAI['key'] = g.get('zai') or ''
+        g = imp('fiche_gem'); GEM['key'] = g.get('key') or ''; GEM['stop'] = 0 if HORS else g.get('stop') or 0; GEM['at'] = time.time(); ZAI['key'] = g.get('zai') or ''
     return GEM['key'] if not GEM.get('stop') else ''
 
 def rediger(it):
     key = gemini_key()
+    if HORS == 'zai': key = ''
+    if HORS == 'gemini': ZAI['key'] = ''
     if not key and not zai_ok(): return None
     src = {'titre': it.get('name'), 'rayon': it.get('cat'), 'choix 1': it.get('colors') or [], 'choix 2': it.get('sizes') or [],
            'texte_du_fournisseur': (it.get('plain') or '')[:4500], 'notes_lues_dans_les_images': (it.get('tri') or {}).get('notes') or []}
@@ -145,7 +149,8 @@ def rediger(it):
         # Tous les quotas gratuits du jour sont épuisés : reprise demain (vers 8 h, heure de Bamako).
         t = time.gmtime(); nxt = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 8, 5, 0, 0, 0, 0)) - time.timezone
         if nxt < time.time(): nxt += 86400
-        imp('fiche_gemstop', until=int(nxt * 1000)); GEM['stop'] = nxt
+        if not HORS: imp('fiche_gemstop', until=int(nxt * 1000))
+        GEM['stop'] = nxt
     if zai_ok(): return zai(parts[0]['text'], sent)
     return None
 
@@ -154,6 +159,34 @@ def gardees(it, f):
     try: idx = [int(x) for x in (f.get('images_a_garder') or [])]
     except Exception: idx = []
     return [sent[i - 1] for i in idx if 1 <= i <= len(sent)][:8]
+
+def hors():
+    # Gemini prend le début de la file, Z.AI à partir du 1500e (la discussion Claude prend à partir du 3000e).
+    stages = [('ecrire', 0), ('tri', 0)] if HORS == 'gemini' else [('tri', 1500)]
+    n_ok = rates = 0
+    with open('fiches-%s.jsonl' % HORS, 'a') as out:
+        for stage, off in stages:
+            while time.time() < END:
+                r = imp('fiche_lire', stage=stage, n=10, offset=off)
+                if not r.get('n'): break
+                off += r['n']
+                for it in r.get('items') or []:
+                    if time.time() >= END: break
+                    gemini_key()
+                    if HORS == 'gemini' and len(GEM['dead']) >= len(GEM['models']): print('quota Gemini du jour fini'); return n_ok
+                    if HORS == 'zai' and not zai_ok(): time.sleep(max(0, min(600, ZAI['pause'] - time.time())))
+                    f = rediger(it)
+                    if f:
+                        out.write(json.dumps({'id': it['id'], 'f': f, 'kept': gardees(it, f)}, ensure_ascii=False) + '\n'); out.flush()
+                        n_ok += 1; rates = 0; print('fiche', it['id'], 'prête', n_ok)
+                    else:
+                        rates += 1
+                        if rates >= 40: print('trop d\'échecs de suite, arrêt'); return n_ok
+                    time.sleep(4)
+    return n_ok
+
+if HORS:
+    print('fin : fiches préparées', hors()); sys.exit(0)
 
 done = 0
 while time.time() < END:

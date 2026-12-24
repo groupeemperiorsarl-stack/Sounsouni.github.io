@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       n: { description: "nombre d'ordinateurs", default: "1" }
+      hors: { description: "gemini ou zai : préparer dans un fichier sans écrire", default: "" }
 permissions:
   id-token: write
   contents: read
@@ -25,13 +26,20 @@ jobs:
       matrix:
         w: ${{ fromJson(needs.plan.outputs.m) }}
     concurrency:
-      group: fiche-${{ matrix.w }}
+      group: fiche-${{ matrix.w }}-${{ inputs.hors }}
     steps:
       - uses: actions/checkout@v4
-      - run: BUDGET_MIN=320 python3 -u tools/fiche-gemma.py ${{ matrix.w }}
+      - run: BUDGET_MIN=300 python3 -u tools/fiche-gemma.py ${{ matrix.w }}
+        env:
+          HORS: ${{ inputs.hors }}
+      - if: ${{ always() && inputs.hors != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: fiches-${{ inputs.hors }}-${{ github.run_id }}
+          path: fiches-*.jsonl
   relance:
     needs: fiche
-    if: ${{ needs.fiche.result == 'success' }}
+    if: ${{ needs.fiche.result == 'success' && !inputs.hors }}
     runs-on: ubuntu-latest
     permissions:
       actions: write
